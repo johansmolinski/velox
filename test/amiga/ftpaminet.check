@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""checks for ftpaminet.script"""
+import os
+import sys
+
+r = sys.argv[1]
+d = os.path.dirname(r)
+res = open(r).read()
+fail = [l for l in res.splitlines() if " rc=" in l and not l.endswith("rc=0")]
+ls = open(os.path.join(d, "fa-list.out"), encoding="latin-1").read()
+n = ls.count('<a href="') - 1
+print(f"listing: {n} entries; {ls[ls.find('<p>'):].strip()[:40]}")
+if n < 1000:
+    fail.append("listing short")
+rd = open(os.path.join(d, "fa-readme.out"), encoding="latin-1").read()
+print(rd.strip().replace("\n", "; "))
+if "type: text/plain" not in rd:
+    fail.append("readme: not text")
+if "url: ftp://main.aminet.net/comm/" not in open(os.path.join(d, "fa-redir.out")).read():
+    fail.append("redir")
+for x in fail:
+    print(x)
+sys.exit(1 if fail else 0)

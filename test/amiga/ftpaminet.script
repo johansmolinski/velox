@@ -1,0 +1,9 @@
+; ftpaminet (manual): ftp:// on the real Aminet, main.aminet.net
+Echo >VELOX:r/ftpaminet.txt "ftpaminet"
+VELOX:velox ftp://main.aminet.net/comm/tcp/ DUMP >VELOX:r/fa-list.out
+Echo >>VELOX:r/ftpaminet.txt "list rc=$RC"
+VELOX:velox ftp://main.aminet.net/comm/tcp/AbDial.readme INFO >VELOX:r/fa-readme.out
+Echo >>VELOX:r/ftpaminet.txt "readme rc=$RC"
+VELOX:velox ftp://main.aminet.net/comm INFO >VELOX:r/fa-redir.out
+Echo >>VELOX:r/ftpaminet.txt "redir rc=$RC"
+Echo >>VELOX:r/ftpaminet.txt "done"

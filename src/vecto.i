@@ -22,7 +22,7 @@ VECTO_I	SET	1
 VECTONAME	MACRO
 	dc.b	"vecto.library",0
 	ENDM
-VECTO_VERSION	equ	1
+VECTO_VERSION	equ	0
 
 ;--------------------------------------------------------------------
 ; Functions

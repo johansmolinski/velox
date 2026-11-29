@@ -175,7 +175,7 @@ LibNames:	VECTONAME
 		dc.b	"PROGDIR:Libs/vecto.library",0
 		dc.b	"PROGDIR:vecto.library",0
 		dc.b	0
-MsgNoLib:	dc.b	"ftp:// addresses need vecto.library 1, which comes "
+MsgNoLib:	dc.b	"ftp:// addresses need vecto.library, which comes "
 		dc.b	"with Vecto, the FTP client (Aminet: comm/tcp/vecto)",0
 	even
 

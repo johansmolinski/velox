@@ -36,6 +36,7 @@ VELOX_I	SET	1
 	include	"lvo_amisslmaster.i"
 	include	"lvo_amissl.i"
 	include	"tags.i"
+	include	"vectro.i"		; (vectro.library: ftp://)
 
 ; the version (a release raises the last digit) and its date, for $VER
 VERSION_STR	MACRO
@@ -58,6 +59,8 @@ LASTMOD_MAX	equ	40		; Last-Modified value kept
 DCPATH_MAX	equ	256		; disk cache: a file's path
 DCSTR_MAX	equ	URL_MAX+64+ETAG_MAX+LASTMOD_MAX+8 ; its strings
 NET_TIMEOUT	equ	60		; seconds without data before giving up
+FTPMSG_MAX	equ	256		; ftp.s: an error's text
+WHO_MAX		equ	VXU_USER*2+VXU_HOST+8	; ... user:password@host:port
 ; NavGo's flags (nav.s)
 NAV_HISTORY	equ	1
 NAV_CACHE	equ	2		; Back/Forward: from the cache if there
@@ -106,7 +109,16 @@ ERR_TLS		equ	12
 ERR_FILE	equ	13
 ERR_NOAMISSL	equ	14		; https without AmiSSL 6 or a proxy
 ERR_CERT	equ	15		; certificate not trusted
-ERR_COUNT	equ	16
+ERR_FTP		equ	16		; ftp://: the text in g_FtpMsg
+ERR_COUNT	equ	17
+
+; ftp.s's buffers (g_FtpMem)
+	RSRESET
+fm_Who		rs.b	WHO_MAX		; "user:password@host:port" of the session
+fm_Msg		rs.b	FTPMSG_MAX	; ERR_FTP's text
+fm_Tmp		rs.b	WHO_MAX+VXU_PATH ; a command, a login
+fm_Url		rs.b	VXU_SIZEOF	; the URL (vectro.library's parts)
+FM_SIZEOF	rs.b	0
 
 ; disk cache entry (diskcache.s): the header of an entry file
 	RSRESET
@@ -592,6 +604,11 @@ g_DOSBase	rs.l	1
 g_IntuitionBase	rs.l	1
 g_GfxBase	rs.l	1
 g_SocketBase	rs.l	1		; opened on first network use
+g_VxBase	rs.l	1		; ftp.s: vectro.library, opened when used
+g_FtpSess	rs.l	1		; ... its session (kept for the next page)
+g_FtpLock	rs.l	1		; ... a tab's loader uses it
+g_FtpCount	rs.l	1		; ... a listing's entries
+g_FtpMem	rs.l	1		; ... its buffers (fm_, allocated)
 g_WBMsg		rs.l	1		; WBStartup message, 0 when run from CLI
 g_StdOut	rs.l	1		; Output() handle for CLI printing
 g_AppPool	rs.l	1		; memory for the life of the program

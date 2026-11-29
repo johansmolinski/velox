@@ -1,0 +1,6 @@
+; ftpgui: ftp:// pages in the window, links followed (ftpgui.host)
+Echo >VELOX:r/ftpgui.txt "ftpgui"
+Echo >VELOX:r/ftpgui.start ""
+VELOX:velox ftp://127.0.0.1:2121/pub/ LOG=VELOX:r/ftpgui.log
+Echo >>VELOX:r/ftpgui.txt "exit rc=$RC"
+Echo >>VELOX:r/ftpgui.txt "done"

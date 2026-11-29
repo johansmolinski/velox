@@ -98,6 +98,7 @@ if [ -d "$SYS/AmiSSL/Certs" ]; then
 	cp "$B/tls/ca.pem" "$SYS/AmiSSL/Certs/$(openssl x509 -hash -noout -in "$B/tls/ca.pem").0"
 fi
 
+rm -f "$B/ftp.log"
 rm -rf "$B/r" "$B/t" "$B/Cache" "$B/shot.req" "$B/autotest" "$B/alldone" "$B/screenshot.png"
 if [ $AUTO = 1 ]; then
 	mkdir -p "$B/r" "$B/t"
@@ -151,12 +152,26 @@ window_width = 960
 window_height = 600
 EOF
 
+# ftp:// (ftp.s): vectro.library next to velox (PROGDIR:) and Vectro's
+# test FTP server on 2121, if Vectro is checked out (VECTRO, default
+# ../vectro)
+VECTRO=${VECTRO:-$ROOT/../vectro}
+if [ -d "$VECTRO" ]; then
+	make -s -C "$VECTRO" build/vectro.library
+	cp "$VECTRO/build/vectro.library" "$B/vectro.library"
+	rm -rf "$B/ftproot"
+	cp -r "$VECTRO/test/ftproot" "$B/ftproot"
+	python3 "$VECTRO/test/mkroot.py" "$B/ftproot"
+	python3 "$VECTRO/test/ftpserver.py" 2121 "$B/ftproot" --log "$B/ftp.log" 2>"$B/ftp.err" &
+	FTPSRV=$!
+fi
+
 # test server: http on 8080, https on 8443; and the proxy
 python3 "$ROOT/test/server.py" 8080 "$ROOT/test/www" 8443 "$B/tls/cert.pem" "$B/tls/key.pem" \
 	2>"$B/server.log" &
 SRV=$!
 python3 "$ROOT/tools/velox-proxy.py" --port 8888 --insecure 2>"$B/proxy.log" &
-SRV="$SRV $!"
+SRV="$SRV $! ${FTPSRV:-}"
 XVFB=""
 if [ $AUTO = 1 ]; then
 	# automated runs use a private X display: nothing appears on the

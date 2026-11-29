@@ -323,7 +323,12 @@ LogEvent:
 ; Out: a0 = message
 ;--------------------------------------------------------------------
 ErrorText:
-	cmp.l	#ERR_COUNT,d0
+	cmp.l	#ERR_FTP,d0		; (ftp.s: its own text)
+	bne.s	.n
+	move.l	g_FtpMem(a4),a0
+	lea	fm_Msg(a0),a0
+	rts
+.n:	cmp.l	#ERR_COUNT,d0
 	blo.s	.ok
 	moveq	#0,d0
 .ok:	lea	ErrTab(pc),a0

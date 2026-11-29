@@ -15,7 +15,7 @@
 	xref	ConnOpen,ConnClose,ConnWrite,ConnRead,ConnReadLine
 	xref	BufAppend,BufAppendByte,BufAppendStr,BufClear,BufReserve
 	xref	StrCopyN,StrIPrefix,StrIFind,SkipSpace,ParseDec,ParseHex,FmtDec
-	xref	CookieSet,CookieHeader
+	xref	CookieSet,CookieHeader,FtpGet
 
 	section	code,code
 
@@ -33,7 +33,17 @@ HttpGet:
 	jsr	StrCopyN
 	moveq	#0,d3			; redirects followed
 .again:
-	lea	r_Url(a3),a0
+	lea	r_Url(a3),a0		; ftp://: vectro.library (ftp.s)
+	lea	SchFtp(pc),a1
+	jsr	StrIPrefix
+	beq.s	.http
+	jsr	FtpGet
+	move.l	d0,d2
+	beq	.fail
+	cmp.l	#301,d2			; (a directory: with its /)
+	beq.s	.redir
+	bra.s	.nost
+.http:	lea	r_Url(a3),a0
 	lea	g_Parts(a4),a1
 	jsr	UrlParse
 	beq	.fail
@@ -497,6 +507,7 @@ AppendHostPort:
 .x:	rts
 
 SchHttpP:	dc.b	"http://",0
+SchFtp:		dc.b	"ftp:",0
 SchHttpsP:	dc.b	"https://",0
 HexDigits:	dc.b	"0123456789ABCDEF"
 RqGet:		dc.b	"GET ",0

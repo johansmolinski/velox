@@ -147,6 +147,21 @@ Host names that were already looked up are cached, because
 crypto (a handshake: seconds; a 16 KB record: half a second with
 ChaCha20 on a stock A1200) runs in the TLS process.
 
+### ftp://
+
+HttpGet hands ftp:// addresses to FtpGet (ftp.s), which answers as a
+server would: a file as the body (its type from its name: HTML, text,
+pictures, else a download), a directory as a generated page (a `<pre>`
+listing, quick to lay out even with thousands of entries), a directory
+named without its `/` as a 301 to it. The FTP engine is vectro.library
+(Vectro's), opened when ftp:// is first used; without it the error page
+says where to get it. Its session uses Velox's socket library and waits
+through `WaitSocket`, so the loader yields as for http. It is kept for
+the next page (like keep-alive), made again if the server closed it,
+and the tabs' loaders take turns with it (`g_FtpLock`). ftp:// responses
+are not cached (listings change). Its buffers are allocated: the global
+block has little room left below 32 KB, where `d16(a4)` reaches.
+
 ### Disk cache
 
 diskcache.s keeps pages and style sheets on disk as they came, with
@@ -467,6 +482,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 | url.s       | parsing, resolving (RFC 3986), fixing typed addresses           |
 | conn.s      | sockets (non-blocking), AmiSSL, DNS cache, I/O through `WaitSelect` |
 | http.s      | requests, responses, redirects, keep-alive                      |
+| ftp.s       | ftp:// through vectro.library (Vectro's engine): files, listings as pages |
 | task.s      | the loaders (one a tab): coroutines of the event loop, the scheduler |
 | tabs.s      | tabs: their globals swapped in and out of G, new, shown, closed |
 | keep.s      | pages kept for Back/Forward                                     |

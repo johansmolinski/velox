@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""checks for ftp.script"""
+import os
+import sys
+
+r = sys.argv[1]
+d = os.path.dirname(r)
+res = open(r).read()
+fail = []
+
+
+def out(name):
+    return open(os.path.join(d, f"ftp-{name}.out"), "rb").read()
+
+
+def rc(name, want):
+    if f"{name} rc={want}" not in res.splitlines():
+        fail.append(f"{name}: expected rc={want}, got {[l for l in res.splitlines() if l.startswith(name + ' ')]}")
+
+
+rc("hello", 0)
+if out("hello") != b"Hello from the Vectro test server\n":
+    fail.append(f"hello: {out('hello')!r}")
+rc("list", 0)
+ls = out("list").decode("latin-1")
+for want in ('<a href="aminet/">aminet/</a>', '<a href="with%20space.txt">with space.txt</a>',
+             '<a href="../">', "292 KB", "<title>/pub/ on 127.0.0.1</title>"):
+    if want not in ls:
+        fail.append(f"list: no {want!r}")
+rc("redir", 0)
+if b"url: ftp://127.0.0.1:2121/pub/\n" not in out("redir"):
+    fail.append(f"redir: {out('redir')!r}")
+rc("missing", 20)
+if out("missing") != b"velox: 550 missing.txt: No such file\n":
+    fail.append(f"missing: {out('missing')!r}")
+rc("big", 0)
+big = bytes((i * 7 + 13) % 251 for i in range(300000))
+if out("big") != big:
+    fail.append(f"big: {len(out('big'))} bytes")
+rc("type", 0)
+if b"type: text/plain\n" not in out("type"):
+    fail.append(f"type: {out('type')!r}")
+rc("login", 20)
+if b"530" not in out("login"):
+    fail.append(f"login: {out('login')!r}")
+rc("nolib", 20)
+if b"vectro.library" not in out("nolib"):
+    fail.append(f"nolib: {out('nolib')!r}")
+mem = {k: v for k, v in (l.split() for l in res.splitlines() if l.startswith("mem_"))}
+print(f"memory: before={mem.get('mem_before')} after={mem.get('mem_after')}")
+if mem.get("mem_before") != mem.get("mem_after"):
+    fail.append("memory not fully returned")
+for f in fail:
+    print(f)
+sys.exit(1 if fail else 0)

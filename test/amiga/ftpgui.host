@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Host side of ftpgui.script: an FTP listing, a link, Back, a text file."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "ftpgui.log")
+out = open(os.path.join(r, "ftpgui.driver"), "w")
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+try:
+    a = Amiga()
+    wait_log(log, "page ftp://127.0.0.1:2121/pub/")
+    time.sleep(1)
+    a.shot(os.path.join(r, "ftpgui-pub.png"))
+    step("listing shown")
+    a.key("Tab", 2)                  # Up one level, aminet/
+    wait_log(log, "focus aminet/")
+    a.key("Return")
+    wait_log(log, "page ftp://127.0.0.1:2121/pub/aminet/")
+    step("followed aminet/")
+    a.key("BackSpace")
+    wait_log(log, "page ftp://127.0.0.1:2121/pub/", 2)
+    step("back")
+    a.key("ctrl+l"); a.key("amiga+x")
+    a.type("ftp://127.0.0.1:2121/pub/readme.txt")
+    a.key("Return")
+    wait_log(log, "page ftp://127.0.0.1:2121/pub/readme.txt")
+    time.sleep(1)
+    a.shot(os.path.join(r, "ftpgui-text.png"))
+    step("text file shown")
+    a.key("ctrl+q")
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        Amiga().shot(os.path.join(r, "ftpgui-fail.png"))
+        Amiga().key("ctrl+q")
+    except Exception:
+        pass

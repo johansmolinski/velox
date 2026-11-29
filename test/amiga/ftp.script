@@ -1,0 +1,31 @@
+; ftp: ftp:// with vectro.library (Vectro's test FTP server on 2121)
+Echo >VELOX:r/ftp.txt "ftp"
+VELOX:velox ftp://127.0.0.1:2121/hello.txt DUMP >VELOX:r/ftp-hello.out
+Echo >>VELOX:r/ftp.txt "hello rc=$RC"
+VELOX:velox ftp://127.0.0.1:2121/pub/ DUMP >VELOX:r/ftp-list.out
+Echo >>VELOX:r/ftp.txt "list rc=$RC"
+VELOX:velox ftp://127.0.0.1:2121/pub INFO >VELOX:r/ftp-redir.out
+Echo >>VELOX:r/ftp.txt "redir rc=$RC"
+VELOX:velox ftp://127.0.0.1:2121/missing.txt INFO >VELOX:r/ftp-missing.out
+Echo >>VELOX:r/ftp.txt "missing rc=$RC"
+VELOX:velox ftp://127.0.0.1:2121/pub/big.bin DUMP >VELOX:r/ftp-big.out
+Echo >>VELOX:r/ftp.txt "big rc=$RC"
+VELOX:velox ftp://test:secret@127.0.0.1:2121/pub/readme.txt INFO >VELOX:r/ftp-type.out
+Echo >>VELOX:r/ftp.txt "type rc=$RC"
+VELOX:velox ftp://bad:login@127.0.0.1:2121/ INFO >VELOX:r/ftp-login.out
+Echo >>VELOX:r/ftp.txt "login rc=$RC"
+Rename VELOX:vectro.library VELOX:vectro.off
+Avail >NIL: FLUSH
+VELOX:velox ftp://127.0.0.1:2121/ INFO >VELOX:r/ftp-nolib.out
+Echo >>VELOX:r/ftp.txt "nolib rc=$RC"
+Rename VELOX:vectro.off VELOX:vectro.library
+Avail >NIL: FLUSH
+Echo >>VELOX:r/ftp.txt "mem_before " NOLINE
+Avail >>VELOX:r/ftp.txt TOTAL
+VELOX:velox ftp://127.0.0.1:2121/pub/ DUMP >NIL:
+VELOX:velox ftp://127.0.0.1:2121/pub/big.bin DUMP >NIL:
+VELOX:velox ftp://127.0.0.1:2121/missing INFO >NIL:
+Avail >NIL: FLUSH
+Echo >>VELOX:r/ftp.txt "mem_after " NOLINE
+Avail >>VELOX:r/ftp.txt TOTAL
+Echo >>VELOX:r/ftp.txt "done"

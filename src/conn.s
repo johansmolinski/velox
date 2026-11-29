@@ -20,12 +20,12 @@
 	include	"velox.i"
 	include	"dos/dostags.i"
 
-	xdef	NetExit,ConnOpen,ConnOpenFile,ConnClose,TlsExit
+	xdef	NetExit,ConnOpen,ConnOpenFile,ConnClose,TlsExit,NetOpen,WaitSocket
 	xdef	ConnWrite,ConnRead,ConnGetByte,ConnReadLine
 	IFD	PROFILE
 	xref	ProfRead
 	ENDC
-	xref	Alloc,Free,HttpCloseKept,LogEvent,G,TaskWaitSig,GuiBusy,StrCopyN
+	xref	Alloc,Free,HttpCloseKept,LogEvent,G,TaskWaitSig,GuiBusy,StrCopyN,FtpExit
 
 AmiSSL_SocketBase	equ	TAG_USER+$01
 AmiSSL_ErrNoPtr		equ	TAG_USER+$0b
@@ -99,6 +99,7 @@ TlsChildName:	dc.b	"Velox TLS",0
 ; NetExit - close bsdsocket.library
 ;--------------------------------------------------------------------
 NetExit:
+	jsr	FtpExit			; (its sockets are Velox's)
 	jsr	HttpCloseKept		; connections first,
 	bsr	TlsExit			; AmiSSL uses the socket library
 	move.l	g_SocketBase(a4),d0

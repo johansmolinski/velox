@@ -12,6 +12,8 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
 - A TCP/IP stack with bsdsocket.library (Roadshow, AmiTCP, Miami)
 - For https: AmiSSL 6, or `velox-proxy.py` running on a modern
   machine
+- For `ftp://`: `vectro.library` (it comes with Vectro, the FTP client;
+  in `LIBS:` or in Velox's drawer)
 - Nothing more for images: Velox decodes JPEG, PNG, GIF and WebP
   and draws SVG itself. Other formats (ILBM, BMP ...) go through the picture
   datatypes the system has.
@@ -56,6 +58,9 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
 - http and https (AmiSSL with certificate checks, or through a proxy),
   keep-alive connections, redirects, chunked transfers, cookies
 - Password protected pages (HTTP Basic): `http://user:password@host/`
+- `ftp://` with vectro.library (Vectro's FTP engine): directories as
+  pages to click through, files shown or saved, logins
+  (`ftp://user:password@host/`), the connection kept for the next page
 - A memory cache: Back and Forward, style sheets and images do not
   fetch again (Reload does)
 - Downloads of anything that is not a page, with a file requester

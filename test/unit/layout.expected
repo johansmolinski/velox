@@ -325,3 +325,19 @@ text 70 8 32 10 8 f1 s0 c000000 "icon"
 text 90 8 8 10 8 f1 s0 c000000 "c"
 text 110 8 8 10 8 f1 s0 c000000 "h"
 
+# an inline-block holding a floated image and two block lines (amiget.org's
+# download button): as tall as the image (it contains its floats); its
+# borders coloured by side (border-color: white black black white)
+layout test/unit/layout/dlbox.html 640 => 
+height 105
+rect 8 178 284 52 0 f0 s0 cafafaf
+img  8 180 48 48 48 f1 s0 c000000 L
+text 8 234 120 12 10 f2 s2 c000000 L "Download Amiget"
+text 20 234 216 10 8 f1 s0 c000000 L "0.1.0-preview1, LhA, 141\xa0KB"
+rect 6 176 288 2 0 f0 s0 cffffff
+rect 60 176 288 2 0 f0 s0 c000000
+rect 6 176 2 56 0 f0 s0 cffffff
+rect 6 462 2 56 0 f0 s0 c000000
+text 65 256 128 10 8 f1 s1 c0000ee L "Source on GitHub"
+text 85 8 40 10 8 f1 s0 c000000 "After"
+

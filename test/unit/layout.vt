@@ -39,3 +39,7 @@ layout test/unit/layout/anim.html 400
 # code points left out), attr(), quotes, several tokens; their own style
 # (colour); display: none, empty content: no box
 layout test/unit/layout/pseudo.html 400
+# an inline-block holding a floated image and two block lines (amiget.org's
+# download button): as tall as the image (it contains its floats); its
+# borders coloured by side (border-color: white black black white)
+layout test/unit/layout/dlbox.html 640

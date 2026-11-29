@@ -361,7 +361,7 @@ text 18 8 88 10 8 f1 s0 c000000 "Side border"
 rect 18 381 11 10 0 f0 s0 c007b9c
 text 29 8 112 10 8 f1 s0 c000000 "Top and bottom"
 rect 28 8 384 1 0 f0 s0 c00ff00
-rect 39 8 384 1 0 f0 s0 c00ff00
+rect 39 8 384 1 0 f0 s0 c000000
 text 40 8 168 10 8 f1 s0 c000000 "No border: style none"
 text 50 8 152 10 8 f1 s0 c000000 "No border: no style"
 text 70 8 16 10 8 f1 s0 c000000 "An"

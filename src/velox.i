@@ -335,6 +335,8 @@ st_GridR	rs.l	1		; line, 0 auto), end.w (a line, 0 auto,
 st_GridN	rs.l	1		; ... grid-area: its name (text) or 0
 st_Content	rs.l	1		; content: the value's text, or 0 (not
 					; inherited; ::before, ::after)
+st_EdgeS	rs.l	4		; border colours t r b l (-1: st_Edge;
+					; not inherited)
 STYLE_SIZEOF	rs.b	0
 GSPAN		equ	$4000
 SK_GEN		equ	0		; n_Style (style.s): g_StyleGen,
@@ -493,6 +495,7 @@ br_Right	rs.l	1
 br_Bottom	rs.l	1
 br_Colour	rs.l	1
 br_W		rs.b	4		; widths t r b l
+br_Sides	rs.l	1		; colours t r b l (-1: br_Colour), or 0
 BR_SIZEOF	rs.b	0
 
 ;--------------------------------------------------------------------
@@ -743,12 +746,16 @@ g_MarkerNum	rs.l	1
 g_ListNum	rs.l	1		; counter of the innermost list
 g_LayDepth	rs.l	1
 g_FlexDepth	rs.l	1		; flex.s: flex containers we are in
+g_LayContain	rs.l	1		; layout.s: the next LayoutBlock contains
+					; its floats (inline-blocks, items)
 g_CssPseudo	rs.l	1		; css.s: the rules being added are for
 					; ::before (1), ::after (2)
 g_GridDepth	rs.l	1		; grid.s: grid containers we are in
 g_MeasMin	rs.l	1		; table measuring
 g_MeasPref	rs.l	1
 g_MeasLine	rs.l	1
+g_MeasFloat	rs.l	1		; a float's width (and margins) beside
+					; the lines measured now
 g_EditField	rs.l	1		; text control being edited or 0
 g_FormBuf	rs.b	BUF_SIZEOF	; encoded form data
 g_PageCharset	rs.l	1		; CS_xxx the page was decoded from

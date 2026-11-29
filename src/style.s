@@ -164,6 +164,11 @@ StyleCompute:
 	clr.l	st_GridR(a3)
 	clr.l	st_GridN(a3)
 	clr.l	st_Content(a3)
+	moveq	#-1,d0			; (border colours: the box's)
+	move.l	d0,st_EdgeS(a3)
+	move.l	d0,st_EdgeS+4(a3)
+	move.l	d0,st_EdgeS+8(a3)
+	move.l	d0,st_EdgeS+12(a3)
 	and.b	#(~(SF_MAUTO|SF_FLOATL|SF_FLOATR|SF_MAUTOL|SF_MAUTOR|SF_TFIXED|SF_IBLK))&$ff,st_Flags(a3)
 
 	; user agent defaults

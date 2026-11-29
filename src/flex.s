@@ -686,6 +686,7 @@ ItemAt:
 	beq.s	.go
 .rect:	bset	#31,d5
 .go:	move.l	a2,a0
+	st	g_LayContain+3(a4)	; (its floats within it)
 	jsr	LayoutBlock
 .done:	jsr	ClearFloats		; (and contains them)
 	move.l	(sp)+,g_FlLBot(a4)

@@ -184,6 +184,7 @@ InlineBlock:
 .blk:	and.b	#(~(SF_FLOATL|SF_FLOATR))&$ff,ib_Style+st_Flags(a2)	clr.w	ib_Style+st_Width(a2)
 	move.l	a5,a0
 	lea	ib_Style(a2),a1
+	st	g_LayContain+3(a4)	; (its floats within it)
 	jsr	LayoutBlock
 	jsr	ClearFloats		; (it contains them)
 	move.l	g_LayY(a4),d6

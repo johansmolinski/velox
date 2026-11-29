@@ -2813,6 +2813,11 @@ PseudoApply:
 	clr.l	st_MaxW(a3)
 	clr.l	st_BW(a3)
 	clr.l	st_Content(a3)
+	moveq	#-1,d0
+	move.l	d0,st_EdgeS(a3)
+	move.l	d0,st_EdgeS+4(a3)
+	move.l	d0,st_EdgeS+8(a3)
+	move.l	d0,st_EdgeS+12(a3)
 	and.b	#(~(SF_MAUTO|SF_FLOATL|SF_FLOATR|SF_MAUTOL|SF_MAUTOR|SF_TFIXED|SF_IBLK))&$ff,st_Flags(a3)
 	clr.l	g_CssHidden(a4)		; (as CssApply: its box)
 	lea	g_CssBox(a4),a0
@@ -4431,8 +4436,23 @@ BorderSides:
 .w:	tst.l	d4			; no style: none
 	bpl.s	.s
 	moveq	#0,d4
-.s:	move.l	d5,st_Edge(a3)
-	lea	g_CssBox+32(a4),a0
+.s:	cmp.l	#15,d6			; all sides: the box's colour
+	bne.s	.one
+	move.l	d5,st_Edge(a3)
+	moveq	#-1,d0
+	move.l	d0,st_EdgeS(a3)
+	move.l	d0,st_EdgeS+4(a3)
+	move.l	d0,st_EdgeS+8(a3)
+	move.l	d0,st_EdgeS+12(a3)
+	bra.s	.bx
+.one:	moveq	#0,d0			; some: theirs (none given: the text's)
+.os:	btst	d0,d6
+	beq.s	.on
+	move.l	d5,st_EdgeS(a3,d0.w*4)
+.on:	addq.w	#1,d0
+	cmp.w	#4,d0
+	blo.s	.os
+.bx:	lea	g_CssBox+32(a4),a0
 	moveq	#0,d0
 .side:	btst	d0,d6
 	beq.s	.sn
@@ -4528,14 +4548,75 @@ PBSideS:
 
 ; PBColor - border-color (its first colour), border-top-color ..: the
 ; one colour of the borders
-PBColor:
-	move.l	a2,a0
+PBColor:				; border-color: 1 - 4 colours (t r b l
+	movem.l	d3-d4,-(sp)		;  as margins); border-*-color: one
+	move.l	a2,a0			; side's
 	bsr	SkipWs
-	jsr	ParseColor
+	cmp.w	#CP_BCOLOR,d2
+	beq.s	.all
+	jsr	ParseColor		; one side: d2 - CP_BTC
 	tst.l	d0
 	bmi.s	.x
+	move.l	d2,d1
+	sub.w	#CP_BTC,d1
+	and.l	#3,d1
+	move.l	d0,st_EdgeS(a3,d1.l*4)
+	bra.s	.x
+.all:	lea	-16(sp),sp		; the colours given (-1: none)
+	moveq	#0,d3			; d3 = how many
+.c:	cmp.l	#4,d3
+	bhs.s	.cd
+	move.l	a0,-(sp)		; (a0 may not stay)
+	jsr	ParseColor
+	move.l	(sp)+,a0
+	tst.l	d0
+	bmi.s	.cd
+	move.l	d0,(sp,d3.l*4)
+	addq.l	#1,d3
+	bsr	NextColour
+	bra.s	.c
+.cd:	tst.l	d3
+	beq.s	.cx
+	move.l	(sp),d0			; the box's: the first
 	move.l	d0,st_Edge(a3)
-.x:	rts
+	moveq	#-1,d4			; sides: 1 all the same (-1), 2 t/b
+	move.l	d4,st_EdgeS(a3)		; r/l, 3 t r/l b, 4 t r b l
+	move.l	d4,st_EdgeS+4(a3)
+	move.l	d4,st_EdgeS+8(a3)
+	move.l	d4,st_EdgeS+12(a3)
+	cmp.l	#2,d3
+	blo.s	.cx
+	move.l	(sp),st_EdgeS(a3)	; top
+	move.l	4(sp),st_EdgeS+4(a3)	; right
+	move.l	(sp),st_EdgeS+8(a3)	; bottom (2: as top)
+	move.l	4(sp),st_EdgeS+12(a3)	; left (2, 3: as right)
+	cmp.l	#3,d3
+	blo.s	.cx
+	move.l	8(sp),st_EdgeS+8(a3)
+	cmp.l	#4,d3
+	blo.s	.cx
+	move.l	12(sp),st_EdgeS+12(a3)
+.cx:	lea	16(sp),sp
+.x:	movem.l	(sp)+,d3-d4
+	rts
+
+; NextColour - (PBColor) a0 past a colour (its parentheses) and blanks
+NextColour:
+	moveq	#0,d1
+.l:	move.b	(a0),d0
+	beq.s	.x
+	cmp.b	#'(',d0
+	bne.s	.c
+	addq.l	#1,d1
+.c:	cmp.b	#')',d0
+	bne.s	.b
+	subq.l	#1,d1
+.b:	addq.l	#1,a0
+	tst.l	d1
+	bgt.s	.l
+	cmp.b	#' ',(a0)
+	bhi.s	.l
+.x:	bra	SkipWs
 
 ; BWidthTok - a border width at a2 (thin, medium, thick, a length):
 ; Out: d0 = px (0 - 255), or -1 (CCR set)

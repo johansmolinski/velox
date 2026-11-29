@@ -584,7 +584,9 @@ AnName:	dc.b	"name",0
 ;--------------------------------------------------------------------
 LayoutBlock:
 	movem.l	d2-d7/a2-a3/a5,-(sp)
-	subq.l	#4,sp			; (sp): its border's top, or -1
+	subq.l	#8,sp			; (sp): its border's top, or -1;
+	move.l	g_LayContain(a4),4(sp)	; 4(sp): it contains its floats
+	clr.l	g_LayContain(a4)	;  (an inline-block, an item)
 	move.l	a0,a5
 	move.l	a1,a3
 	cmp.b	#DISP_TABLE,st_Display(a3)	; a CSS table without rows or
@@ -731,7 +733,10 @@ LayoutBlock:
 	bra.s	.after
 .kids:	bsr	LayoutChildren
 .after:	bsr	FlushLine
-	tst.l	d7
+	tst.l	4(sp)			; (its floats: within it)
+	beq.s	.ncf
+	bsr	ClearFloats
+.ncf:	tst.l	d7
 	bmi.s	.norect
 	move.l	d7,d0
 	bsr	LayRunPtr
@@ -759,7 +764,7 @@ LayoutBlock:
 	moveq	#0,d0
 	move.w	st_MBottom(a3),d0
 	bsr	AddMargin
-	addq.l	#4,sp
+	addq.l	#8,sp
 	movem.l	(sp)+,d2-d7/a2-a3/a5
 	rts
 
@@ -792,6 +797,15 @@ BlockBorder:
 	bsr	EdgeColour
 	move.l	d0,br_Colour(sp)
 	move.l	st_BW(a3),br_W(sp)
+	clr.l	br_Sides(sp)		; colours of their own?
+	moveq	#3,d0
+	lea	st_EdgeS(a3),a0
+.cs:	tst.l	(a0,d0.w*4)
+	bpl.s	.own
+	dbf	d0,.cs
+	bra.s	.go
+.own:	move.l	a0,br_Sides(sp)
+.go:
 	move.l	sp,a0
 	bsr.s	BorderRects
 	lea	BR_SIZEOF(sp),sp
@@ -806,10 +820,11 @@ BorderRects:
 	movem.l	d2-d7/a2,-(sp)
 	move.l	a0,a2
 	movem.l	(a2),d3-d6		; d3 left, d4 top, d5 right, d6 bottom
-	move.l	br_Colour(a2),d7
 	moveq	#0,d2			; top: across, its width high
 	move.b	br_W(a2),d2
 	beq.s	.b
+	moveq	#0,d0
+	bsr.s	.col
 	move.l	d3,d0
 	move.l	d4,d1
 	bsr.s	.run
@@ -820,6 +835,8 @@ BorderRects:
 	move.w	d2,ru_H(a0)
 .b:	move.b	br_W+2(a2),d2		; bottom
 	beq.s	.lf
+	moveq	#2,d0
+	bsr.s	.col
 	move.l	d3,d0
 	move.l	d6,d1
 	sub.l	d2,d1
@@ -831,6 +848,8 @@ BorderRects:
 	move.w	d2,ru_H(a0)
 .lf:	move.b	br_W+3(a2),d2		; left: down, its width wide
 	beq.s	.r
+	moveq	#3,d0
+	bsr.s	.col
 	move.l	d3,d0
 	move.l	d4,d1
 	bsr.s	.run
@@ -841,6 +860,8 @@ BorderRects:
 	move.w	d0,ru_H(a0)
 .r:	move.b	br_W+1(a2),d2		; right
 	beq.s	.x
+	moveq	#1,d0
+	bsr.s	.col
 	move.l	d5,d0
 	sub.l	d2,d0
 	move.l	d4,d1
@@ -852,6 +873,15 @@ BorderRects:
 	move.w	d0,ru_H(a0)
 .x:	movem.l	(sp)+,d2-d7/a2
 	rts
+; .col - d7 = the colour of side d0 (0 - 3: t r b l)
+.col:	move.l	br_Colour(a2),d7
+	move.l	br_Sides(a2),d1
+	beq.s	.cx
+	move.l	d1,a0
+	move.l	(a0,d0.w*4),d1
+	bmi.s	.cx
+	move.l	d1,d7
+.cx:	rts
 ; .run - a RECT run at x d0, y d1, colour d7: Out: a0, Z set if no
 ; memory
 .run:	movem.l	d0-d1,-(sp)

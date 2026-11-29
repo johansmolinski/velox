@@ -550,6 +550,11 @@ LayoutTable:
 	move.l	tb_CellStyle+st_BW(a3),(a0,d4.l*4)
 	move.l	tb_CellStyle+st_Edge(a3),d0
 	bpl.s	.cbc
+	lea	tb_CellStyle+st_EdgeS(a3),a0	; (one colour: a side's set,
+	moveq	#3,d1				;  else the text's)
+.cs:	move.l	(a0)+,d0
+	bpl.s	.cbc
+	dbf	d1,.cs
 	move.l	tb_CellStyle+st_Color(a3),d0
 .cbc:	lea	tb_CBC(a3),a0
 	move.l	d0,(a0,d4.l*4)
@@ -761,6 +766,7 @@ CellBorder:
 	move.l	d0,br_W(sp)
 	lea	tb_CBC(a3),a0
 	move.l	(a0,d4.l*4),br_Colour(sp)
+	clr.l	br_Sides(sp)		; (one colour)
 	lea	tb_CBX(a3),a0
 	move.l	(a0,d4.l*4),d0
 	moveq	#0,d1
@@ -1472,6 +1478,8 @@ MeasureItem:
 ; MeasureCell - In: a0 = cell, a1 = its style
 ; Out: d0 = minimum width, d1 = preferred width
 MeasureCell:
+	move.l	g_MeasFloat(a4),-(sp)	; (its floats: its own)
+	clr.l	g_MeasFloat(a4)
 	clr.l	g_MeasMin(a4)
 	clr.l	g_MeasPref(a4)
 	clr.l	g_MeasLine(a4)
@@ -1479,6 +1487,7 @@ MeasureCell:
 	bsr	MeasBreak
 	move.l	g_MeasMin(a4),d0
 	move.l	g_MeasPref(a4),d1
+	move.l	(sp)+,g_MeasFloat(a4)
 	rts
 
 ; CellMeasure - (LayoutTable) cell a0, style a1 (an anonymous one: its
@@ -1585,7 +1594,18 @@ MeasureNode:
 	ble.s	.ialt
 	tst.w	st_Height(a3)
 	ble.s	.ialt
-.iword:	moveq	#0,d1
+.iword:	move.b	st_Flags(a3),d1		; floated: beside the lines after it
+	and.b	#SF_FLOATL|SF_FLOATR,d1	; too
+	beq.s	.inf
+	moveq	#0,d1
+	move.w	st_MLeft(a3),d1
+	add.w	st_MRight(a3),d1
+	ext.l	d1
+	add.l	d0,d1
+	cmp.l	g_MeasFloat(a4),d1
+	ble.s	.inf
+	move.l	d1,g_MeasFloat(a4)
+.inf:	moveq	#0,d1
 	bsr	MeasWord
 	bra	.pop
 .ialt:	move.l	a5,a0			; or their alt text
@@ -1657,13 +1677,21 @@ MeasureNode:
 	move.l	g_MeasPref(a4),d3
 	clr.l	g_MeasMin(a4)
 	clr.l	g_MeasPref(a4)
+	move.l	g_MeasFloat(a4),-(sp)	; (its floats: its own)
+	clr.l	g_MeasFloat(a4)
 	move.l	a5,a0
 	move.l	a3,a1
 	bsr	MeasureChildren
 	bsr	MeasBreak
+	move.l	(sp)+,d1		; (a float before it: beside it)
+	move.l	d1,g_MeasFloat(a4)
 	moveq	#0,d0
-	move.w	st_MLeft(a3),d0
-	add.w	st_MRight(a3),d0
+	move.w	st_MLeft(a3),d0		; its left margin, or the float's width
+	ext.l	d0
+	cmp.l	d1,d0
+	bge.s	.ml
+	move.l	d1,d0
+.ml:	add.w	st_MRight(a3),d0
 	ext.l	d0
 	move.l	g_MeasMin(a4),d4
 	add.l	d0,d4

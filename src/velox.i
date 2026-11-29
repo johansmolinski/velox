@@ -40,10 +40,10 @@ VELOX_I	SET	1
 
 ; the version (a release raises the last digit) and its date, for $VER
 VERSION_STR	MACRO
-	dc.b	"0.1.4"
+	dc.b	"0.1.5"
 	ENDM
 VERSION_DATE	MACRO
-	dc.b	"27.11.2026"
+	dc.b	"29.11.2026"
 	ENDM
 
 URL_MAX		equ	2048		; max URL length incl. NUL

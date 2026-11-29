@@ -17,13 +17,16 @@ Features
 - HTML with a tolerant HTML5-style parser; UTF-8, Latin-1 and
   Windows-1252 pages
 - CSS: selectors with specificity, colours, fonts, margins, padding,
-  borders, widths, alignment, floats, media queries
+  borders, widths, alignment, floats, media queries, flexbox, grid,
+  CSS tables, ::before and ::after
 - Tables, lists, forms (GET and POST), frames (each scrolling on its
   own), image maps, background images
 - Images decoded by Velox itself: JPEG (also progressive), PNG, GIF,
   WebP and SVG, dithered to the screen's colours; other formats through the
   picture datatypes
-- Tabs, each loading on its own, all at once
+- Animated GIFs, <blink> and <marquee>, painted without flicker
+- Tabs, each loading on its own, all at once, with the sites' icons
+- An ARexx port (also for password managers) and a Rexx menu
 - ftp:// with vecto.library (from Vecto, the FTP client):
   directories as pages, files shown or saved, logins
 - http and https (AmiSSL 6, with certificate checks), keep-alive,
@@ -71,6 +74,10 @@ pages visited that match are listed under the address field as you
 type); CSS custom properties (var()), rgb()/hsl() colours with calc(),
 flexbox, CSS tables, inline-blocks, borders, image sizes from CSS,
 table heights; pages shown before their style sheets come; style
-sheets parsed 15 times faster; a missing <body> made as HTML5 does;
-animated GIFs of any size (their first picture); Velox.guide, this
-documentation as an AmigaGuide; icons in MagicWB's colours.
+sheets parsed 15 times faster, and kept parsed in the disk cache; a
+missing <body> made as HTML5 does; SVG images (also inline <svg> and
+data: URLs); favicons in the tabs; CSS grid; ::before and ::after;
+animated GIFs, <blink> and <marquee>; an ARexx port and a Rexx menu;
+ftp:// with vecto.library; files sent with forms; lazy-loaded images;
+border colours per side; Velox.guide, this documentation as an
+AmigaGuide; icons in MagicWB's colours.

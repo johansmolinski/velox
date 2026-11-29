@@ -1227,6 +1227,8 @@ PgStart:
 	VERSION_STR
 	dc.b	".</p>"
 	dc.b	"<h3>Places to start</h3><ul>"
+	dc.b	'<li><a href="http://amiget.org/">Amiget</a> - the home of '
+	dc.b	"Velox, and a package manager for AmigaOS"
 	dc.b	'<li><a href="http://frogfind.com/">FrogFind</a> - search the '
 	dc.b	"web, simplified for vintage computers"
 	dc.b	'<li><a href="http://68k.news/">68k.news</a> - news for old '

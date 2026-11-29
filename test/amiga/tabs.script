@@ -1,6 +1,7 @@
 ; tabs: pages loading in several tabs at once (test/amiga/tabs.host;
 ; the mouse commands it writes, tabs.goN, run here); no memory may be
-; lost when tabs close (a first run, the address list opened in it too,
+; lost when tabs close (a first run, the address list and images.html
+; with its pictures opened in it too,
 ; leaves what the OS keeps once out of the count)
 Echo >VELOX:r/tabs.txt "tabs"
 FailAt 21

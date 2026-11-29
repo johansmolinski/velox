@@ -1,6 +1,6 @@
 ;
-; vectro.i - the interface of vectro.library, the FTP engine shared by
-;            Vectro (the FTP client) and Velox (ftp:// pages)
+; vecto.i - the interface of vecto.library, the FTP engine shared by
+;            Vecto (the FTP client) and Velox (ftp:// pages)
 ;
 ; Copy this file into a program that uses the library; it needs nothing
 ; but the NDK's exec/types.i.
@@ -16,13 +16,13 @@
 ; never calls them from another task.
 ;
 
-	IFND	VECTRO_I
-VECTRO_I	SET	1
+	IFND	VECTO_I
+VECTO_I	SET	1
 
-VECTRONAME	MACRO
-	dc.b	"vectro.library",0
+VECTONAME	MACRO
+	dc.b	"vecto.library",0
 	ENDM
-VECTRO_VERSION	equ	1
+VECTO_VERSION	equ	1
 
 ;--------------------------------------------------------------------
 ; Functions
@@ -202,4 +202,4 @@ vxu_Host		rs.b	VXU_HOST
 vxu_Path		rs.b	VXU_PATH		; decoded; "" = the login directory
 VXU_SIZEOF	rs.b	0
 
-	ENDC	; VECTRO_I
+	ENDC	; VECTO_I

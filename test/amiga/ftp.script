@@ -1,4 +1,4 @@
-; ftp: ftp:// with vectro.library (Vectro's test FTP server on 2121)
+; ftp: ftp:// with vecto.library (Vecto's test FTP server on 2121)
 Echo >VELOX:r/ftp.txt "ftp"
 VELOX:velox ftp://127.0.0.1:2121/hello.txt DUMP >VELOX:r/ftp-hello.out
 Echo >>VELOX:r/ftp.txt "hello rc=$RC"
@@ -14,11 +14,11 @@ VELOX:velox ftp://test:secret@127.0.0.1:2121/pub/readme.txt INFO >VELOX:r/ftp-ty
 Echo >>VELOX:r/ftp.txt "type rc=$RC"
 VELOX:velox ftp://bad:login@127.0.0.1:2121/ INFO >VELOX:r/ftp-login.out
 Echo >>VELOX:r/ftp.txt "login rc=$RC"
-Rename VELOX:vectro.library VELOX:vectro.off
+Rename VELOX:vecto.library VELOX:vecto.off
 Avail >NIL: FLUSH
 VELOX:velox ftp://127.0.0.1:2121/ INFO >VELOX:r/ftp-nolib.out
 Echo >>VELOX:r/ftp.txt "nolib rc=$RC"
-Rename VELOX:vectro.off VELOX:vectro.library
+Rename VELOX:vecto.off VELOX:vecto.library
 Avail >NIL: FLUSH
 Echo >>VELOX:r/ftp.txt "mem_before " NOLINE
 Avail >>VELOX:r/ftp.txt TOTAL

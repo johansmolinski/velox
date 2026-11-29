@@ -24,7 +24,7 @@ Features
   WebP and SVG, dithered to the screen's colours; other formats through the
   picture datatypes
 - Tabs, each loading on its own, all at once
-- ftp:// with vectro.library (from Vectro, the FTP client):
+- ftp:// with vecto.library (from Vecto, the FTP client):
   directories as pages, files shown or saved, logins
 - http and https (AmiSSL 6, with certificate checks), keep-alive,
   cookies, a memory and a disk cache, Back and Forward from pages kept

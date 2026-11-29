@@ -153,8 +153,8 @@ HttpGet hands ftp:// addresses to FtpGet (ftp.s), which answers as a
 server would: a file as the body (its type from its name: HTML, text,
 pictures, else a download), a directory as a generated page (a `<pre>`
 listing, quick to lay out even with thousands of entries), a directory
-named without its `/` as a 301 to it. The FTP engine is vectro.library
-(Vectro's), opened when ftp:// is first used; without it the error page
+named without its `/` as a 301 to it. The FTP engine is vecto.library
+(Vecto's), opened when ftp:// is first used; without it the error page
 says where to get it. Its session uses Velox's socket library and waits
 through `WaitSocket`, so the loader yields as for http. It is kept for
 the next page (like keep-alive), made again if the server closed it,
@@ -482,7 +482,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 | url.s       | parsing, resolving (RFC 3986), fixing typed addresses           |
 | conn.s      | sockets (non-blocking), AmiSSL, DNS cache, I/O through `WaitSelect` |
 | http.s      | requests, responses, redirects, keep-alive                      |
-| ftp.s       | ftp:// through vectro.library (Vectro's engine): files, listings as pages |
+| ftp.s       | ftp:// through vecto.library (Vecto's engine): files, listings as pages |
 | task.s      | the loaders (one a tab): coroutines of the event loop, the scheduler |
 | tabs.s      | tabs: their globals swapped in and out of G, new, shown, closed |
 | keep.s      | pages kept for Back/Forward                                     |

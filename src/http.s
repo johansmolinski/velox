@@ -33,7 +33,7 @@ HttpGet:
 	jsr	StrCopyN
 	moveq	#0,d3			; redirects followed
 .again:
-	lea	r_Url(a3),a0		; ftp://: vectro.library (ftp.s)
+	lea	r_Url(a3),a0		; ftp://: vecto.library (ftp.s)
 	lea	SchFtp(pc),a1
 	jsr	StrIPrefix
 	beq.s	.http

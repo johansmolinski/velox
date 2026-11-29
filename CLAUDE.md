@@ -27,12 +27,12 @@ and a single event dispatch point.
   used after a call, routines whose callers test flags not set from d0).
   It must stay clean. A routine that keeps or returns d1/a1 says so in
   its header ("Out: ... d1 = ...", "(d1 kept)"), which the lint reads.
-- `ftp://` (ftp.s) uses vectro.library, the FTP engine of Vectro
-  (`../vectro`, `VECTRO=`): `src/vectro.i` is a copy of Vectro's
-  `include/vectro.i` (copy it again when that changes). `test/emu.sh`
-  puts Vectro's `build/vectro.library` next to velox and runs Vectro's
-  test FTP server (`test/ftpserver.py`, on 2121) when Vectro is checked
-  out; the `ftp` and `ftpgui` tests need it. Never run Vectro's
+- `ftp://` (ftp.s) uses vecto.library, the FTP engine of Vecto
+  (`../vecto`, `VECTO=`): `src/vecto.i` is a copy of Vecto's
+  `include/vecto.i` (copy it again when that changes). `test/emu.sh`
+  puts Vecto's `build/vecto.library` next to velox and runs Vecto's
+  test FTP server (`test/ftpserver.py`, on 2121) when Vecto is checked
+  out; the `ftp` and `ftpgui` tests need it. Never run Vecto's
   emulator tests at the same time (the same port).
 - `make test`: headless golden tests. `build/vtest` runs each
   `test/unit/*.vt` script under vamos, and the output is diffed against

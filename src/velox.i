@@ -36,7 +36,7 @@ VELOX_I	SET	1
 	include	"lvo_amisslmaster.i"
 	include	"lvo_amissl.i"
 	include	"tags.i"
-	include	"vectro.i"		; (vectro.library: ftp://)
+	include	"vecto.i"		; (vecto.library: ftp://)
 
 ; the version (a release raises the last digit) and its date, for $VER
 VERSION_STR	MACRO
@@ -117,7 +117,7 @@ ERR_COUNT	equ	17
 fm_Who		rs.b	WHO_MAX		; "user:password@host:port" of the session
 fm_Msg		rs.b	FTPMSG_MAX	; ERR_FTP's text
 fm_Tmp		rs.b	WHO_MAX+VXU_PATH ; a command, a login
-fm_Url		rs.b	VXU_SIZEOF	; the URL (vectro.library's parts)
+fm_Url		rs.b	VXU_SIZEOF	; the URL (vecto.library's parts)
 FM_SIZEOF	rs.b	0
 
 ; disk cache entry (diskcache.s): the header of an entry file
@@ -604,7 +604,7 @@ g_DOSBase	rs.l	1
 g_IntuitionBase	rs.l	1
 g_GfxBase	rs.l	1
 g_SocketBase	rs.l	1		; opened on first network use
-g_VxBase	rs.l	1		; ftp.s: vectro.library, opened when used
+g_VxBase	rs.l	1		; ftp.s: vecto.library, opened when used
 g_FtpSess	rs.l	1		; ... its session (kept for the next page)
 g_FtpLock	rs.l	1		; ... a tab's loader uses it
 g_FtpCount	rs.l	1		; ... a listing's entries

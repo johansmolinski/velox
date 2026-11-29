@@ -1,6 +1,6 @@
 ;
-; ftp.s - ftp:// pages through vectro.library, the FTP engine of
-;         Vectro (an FTP client in 68k assembly, also on Aminet)
+; ftp.s - ftp:// pages through vecto.library, the FTP engine of
+;         Vecto (an FTP client in 68k assembly, also on Aminet)
 ;
 ; FtpGet answers for HttpGet: a file comes into g_Resp as the body of
 ; a response (its type from its name), a directory as a generated page
@@ -12,12 +12,12 @@
 ; go through WaitSocket, so the window is served and Stop works.  The
 ; loaders of two tabs take turns with it (g_FtpLock).
 ;
-; vectro.library is opened when an ftp:// address is first used; Velox
+; vecto.library is opened when an ftp:// address is first used; Velox
 ; works without it (ftp:// pages then say where to get it).
 ;
 
 	include	"velox.i"
-	include	"vectro.i"
+	include	"vecto.i"
 
 	xdef	FtpGet,FtpExit
 	xref	G,NetOpen,WaitSocket,GuiProgress,TaskWaitLock,LogEvent
@@ -69,7 +69,7 @@ FtpGet:
 	clr.b	r_LastMod(a3)
 	lea	r_Body(a3),a0
 	jsr	BufClear
-	bsr	OpenSession		; vectro.library, a session (kept)
+	bsr	OpenSession		; vecto.library, a session (kept)
 	beq	.fail
 	lea	r_Url(a3),a0
 	lea	fm_Url(a5),a1
@@ -121,7 +121,7 @@ FtpGet:
 	rts
 
 ;--------------------------------------------------------------------
-; OpenSession - vectro.library open, the session made (once)
+; OpenSession - vecto.library open, the session made (once)
 ; Out: d0 = 0 if not (g_Error)
 ;--------------------------------------------------------------------
 ;      a5 = g_FtpMem (the buffers)
@@ -143,7 +143,7 @@ OpenSession:
 	bne.s	.lib
 	lea	LibNames(pc),a2
 .l:	move.l	a2,a1
-	moveq	#VECTRO_VERSION,d0
+	moveq	#VECTO_VERSION,d0
 	EXEC	OpenLibrary
 	move.l	d0,g_VxBase(a4)
 	bne.s	.lib
@@ -171,12 +171,12 @@ OpenSession:
 .no:	moveq	#0,d0
 	bra.s	.x
 
-LibNames:	VECTRONAME
-		dc.b	"PROGDIR:Libs/vectro.library",0
-		dc.b	"PROGDIR:vectro.library",0
+LibNames:	VECTONAME
+		dc.b	"PROGDIR:Libs/vecto.library",0
+		dc.b	"PROGDIR:vecto.library",0
 		dc.b	0
-MsgNoLib:	dc.b	"ftp:// addresses need vectro.library 1, which comes "
-		dc.b	"with Vectro, the FTP client (Aminet: comm/tcp/vectro)",0
+MsgNoLib:	dc.b	"ftp:// addresses need vecto.library 1, which comes "
+		dc.b	"with Vecto, the FTP client (Aminet: comm/tcp/vecto)",0
 	even
 
 ; WaitHook - the session's waits: Velox's (the loader yields, the
@@ -693,7 +693,7 @@ Safe:	dc.b	"-._~",0
 
 ;--------------------------------------------------------------------
 ; FmtSize - d0 bytes as "999 B", "12.3 KB", "4.5 MB" at a0 (after
-; Vectro's out.s).  Out: a0 at the NUL
+; Vecto's out.s).  Out: a0 at the NUL
 ;--------------------------------------------------------------------
 FmtSize:
 	move.l	d2,-(sp)

@@ -19,7 +19,7 @@ def rc(name, want):
 
 
 rc("hello", 0)
-if out("hello") != b"Hello from the Vectro test server\n":
+if out("hello") != b"Hello from the Vecto test server\n":
     fail.append(f"hello: {out('hello')!r}")
 rc("list", 0)
 ls = out("list").decode("latin-1")
@@ -44,7 +44,7 @@ rc("login", 20)
 if b"530" not in out("login"):
     fail.append(f"login: {out('login')!r}")
 rc("nolib", 20)
-if b"vectro.library" not in out("nolib"):
+if b"vecto.library" not in out("nolib"):
     fail.append(f"nolib: {out('nolib')!r}")
 mem = {k: v for k, v in (l.split() for l in res.splitlines() if l.startswith("mem_"))}
 print(f"memory: before={mem.get('mem_before')} after={mem.get('mem_after')}")

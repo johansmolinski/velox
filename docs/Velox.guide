@@ -51,7 +51,7 @@ It shows the web of today as far as an Amiga can: HTML with a tolerant parser, m
   - A 68020 or better (68030, 68040, 68060, an emulated CPU)
   - A TCP/IP stack with bsdsocket.library: Roadshow, AmiTCP, Miami...
   - For https: AmiSSL 6, or velox-proxy.py running on another computer (see @{" https and the proxy " link Https})
-  - For ftp:// addresses: vectro.library, which comes with Vectro, the FTP client (in LIBS:, or in Velox's drawer)
+  - For ftp:// addresses: vecto.library, which comes with Vecto, the FTP client (in LIBS:, or in Velox's drawer)
   - Fast RAM: pages, their images and the pages kept for Back live there. With Chip RAM alone, as on a stock A1200, few pages fit. A few MB will do without https; with AmiSSL, 8 MB or more (AmiSSL alone takes about 4 MB)
 
 Nothing more is needed for images: Velox decodes JPEG, PNG, GIF and WebP and draws SVG itself. Other formats (ILBM, BMP...) go through the picture datatypes the system has.
@@ -313,7 +313,7 @@ ARexx (RexxMast) must run for both.
   - Frames, each scrolling on its own; links into a frame load that frame only
   - Image maps, client and server side
   - http and https, keep-alive, redirects, chunked transfers, cookies, pages with a password (http://user:password@host/)
-  - ftp:// with vectro.library: a directory is shown as a page of links (in the server's order, with sizes and dates), a file as a page or text, or offered for saving; ftp://user:password@host/ logs in; the connection is kept for the next page of the server
+  - ftp:// with vecto.library: a directory is shown as a page of links (in the server's order, with sizes and dates), a file as a page or text, or offered for saving; ftp://user:password@host/ logs in; the connection is kept for the next page of the server
   - <meta> refresh, find in page, view source, local file: pages
 
 @endnode

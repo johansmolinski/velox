@@ -152,17 +152,17 @@ window_width = 960
 window_height = 600
 EOF
 
-# ftp:// (ftp.s): vectro.library next to velox (PROGDIR:) and Vectro's
-# test FTP server on 2121, if Vectro is checked out (VECTRO, default
-# ../vectro)
-VECTRO=${VECTRO:-$ROOT/../vectro}
-if [ -d "$VECTRO" ]; then
-	make -s -C "$VECTRO" build/vectro.library
-	cp "$VECTRO/build/vectro.library" "$B/vectro.library"
+# ftp:// (ftp.s): vecto.library next to velox (PROGDIR:) and Vecto's
+# test FTP server on 2121, if Vecto is checked out (VECTO, default
+# ../vecto)
+VECTO=${VECTO:-$ROOT/../vecto}
+if [ -d "$VECTO" ]; then
+	make -s -C "$VECTO" build/vecto.library
+	cp "$VECTO/build/vecto.library" "$B/vecto.library"
 	rm -rf "$B/ftproot"
-	cp -r "$VECTRO/test/ftproot" "$B/ftproot"
-	python3 "$VECTRO/test/mkroot.py" "$B/ftproot"
-	python3 "$VECTRO/test/ftpserver.py" 2121 "$B/ftproot" --log "$B/ftp.log" 2>"$B/ftp.err" &
+	cp -r "$VECTO/test/ftproot" "$B/ftproot"
+	python3 "$VECTO/test/mkroot.py" "$B/ftproot"
+	python3 "$VECTO/test/ftpserver.py" 2121 "$B/ftproot" --log "$B/ftp.log" 2>"$B/ftp.err" &
 	FTPSRV=$!
 fi
 

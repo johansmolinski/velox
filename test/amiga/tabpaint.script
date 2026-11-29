@@ -1,0 +1,10 @@
+; tabpaint: a tab shown again is painted whole, even when the painting
+; is cut short by keys and an animation goes on meanwhile (the bands not
+; painted yet were taken for painted: parts of the other tab stayed).
+; The unthrottled emulator paints too fast for the animation's tick to
+; come between: SPEED=real test/emu.sh --auto tabpaint shows the bug
+Echo >VELOX:r/tabpaint.txt "tabpaint"
+Echo >VELOX:r/tabpaint.start ""
+VELOX:velox http://127.0.0.1:8080/tabpaint.html LOG=VELOX:r/tabpaint.log
+Echo >>VELOX:r/tabpaint.txt "exit rc=$RC"
+Echo >>VELOX:r/tabpaint.txt "done"

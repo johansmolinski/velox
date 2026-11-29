@@ -1577,8 +1577,11 @@ GuiAnimTick:
 	move.w	ru_W(a2),d2
 	add.l	d0,d2			; right
 	bsr	PaintRect
+	bset	#31,d7			; (painted: the bands at the end)
 	bra.s	.l
-.d:	bsr	BandsSync
+.d:	bclr	#31,d7			; (something painted: the bands)
+	beq.s	.x
+	bsr	BandsSync
 .x:	move.l	d7,d0
 	movem.l	(sp)+,d2-d7/a2
 	tst.l	d0
@@ -1837,10 +1840,14 @@ StripUnclip:
 .x:	rts
 
 ; BandsSync - what is on the screen now is what the runs show: the
-; band hashes of the view (so that GuiRefresh does not paint it again)
+; band hashes of the view (so that GuiRefresh does not paint it again);
+; not while a refresh cut short is still to be finished (what it has
+; not painted yet would be taken for painted: the page before stays)
 BandsSync:
 	tst.l	g_BandsOk(a4)
 	beq.s	.x
+	tst.l	g_RefreshPend(a4)
+	bne.s	.x
 	lea	g_Bands(a4),a0
 	bsr	ViewBands
 .x:	rts

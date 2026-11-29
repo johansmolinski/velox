@@ -21,14 +21,15 @@ _K = {
     "l": 38, ";": 39, "'": 40, "`": 41, "Shift_L": 42, "\\": 43, "z": 44,
     "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50, ",": 51, ".": 52,
     "/": 53, "space": 57, "Up": 103, "Left": 105, "Right": 106, "Down": 108,
-    "Super_R": 126,
+    "Super_L": 125, "Super_R": 126,
 }
 _SHIFTED = {
     "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7",
     "*": "8", "(": "9", ")": "0", "_": "-", "+": "=", "{": "[", "}": "]",
     ":": ";", '"': "'", "~": "`", "|": "\\", "<": ",", ">": ".", "?": "/",
 }
-_MODS = {"ctrl": "Control_L", "shift": "Shift_L", "amiga": "Super_R"}
+_MODS = {"ctrl": "Control_L", "shift": "Shift_L", "amiga": "Super_R",
+         "lamiga": "Super_L"}  # (left Amiga: requesters, V and B)
 
 
 class Amiga:

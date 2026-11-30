@@ -1,0 +1,25 @@
+# SHA-256: FIPS 180-4's examples, and lengths around the block's end
+sha256 ""
+sha256 abc
+sha256 abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sha256 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+# Anubis challenges (botcheck.s): the URL that answers them
+botcheck test/unit/html/anubis.html https://eab.abime.net/
+botcheck test/unit/html/anubis.html https://eab.abime.net/showthread.php?t=1&page=2#post5
+# 3 zero digits, "slow", data that is not whole blocks
+botcheck test/unit/html/anubis3.html http://h.example/
+# before v1.21: the challenge a string, no id
+botcheck test/unit/html/anubisold.html http://h.example/a
+# below a path, on a host of its own (the redir parameter goes on)
+botcheck test/unit/html/anubispub.html https://anubis.example.com/.within.website/?redir=https%3A%2F%2Fapp.example.com%2Fx&x=1
+botcheck test/unit/html/anubispub.html https://app.example.com/x
+# not done: another kind of work; no challenge
+botcheck test/unit/html/anubisargon.html http://h.example/
+botcheck test/unit/html/basic.html http://h.example/

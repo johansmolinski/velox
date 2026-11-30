@@ -5,8 +5,10 @@ usage: server.py PORT [DOCROOT] [TLSPORT CERT KEY]
 
 Fixed routes are below; anything else is served from DOCROOT (test/www).
 """
+import hashlib
 import http.server
 import os
+import urllib.parse
 import sys
 import time
 
@@ -15,6 +17,16 @@ HELLO = b"Hello from the Velox test server\n"
 SLOW_HITS = {}                  # requests for each /slow/ image
 LM_HITS = {}                    # requests for each file?lm
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
+ANUBIS = {"n": 0, "issued": {}, "passed": 0, "rejected": 0}  # /anubis/
+ANUBIS_PAGE = """<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title>\
+<script id="anubis_challenge" type="application/json">\
+{"rules":{"algorithm":"fast","difficulty":3},"challenge":{"metadata":{"X-Real-IP":"192.0.2.1"},\
+"id":"%s","method":"fast","randomData":"%s","difficulty":3,"spent":false}}
+</script><script id="anubis_base_prefix" type="application/json">""
+</script><script id="anubis_public_url" type="application/json">""
+</script></head><body><h1>Making sure you&#39;re not a bot!</h1><p id="status">Loading...</p>\
+<noscript><p>Sadly, you must enable JavaScript to get past this challenge.</p></noscript></body></html>
+"""
 DOCROOT = sys.argv[2] if len(sys.argv) > 2 else "test/www"
 
 
@@ -173,6 +185,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(302, b"", headers=[("Location", "/loop")])
         elif p == "/big":
             self.send(200, BIG, "application/octet-stream")
+        elif p.startswith("/anubis/"):
+            # behind a (fake) Anubis: its challenge until it is solved
+            cookie = self.headers.get("Cookie", "")
+            if "anubis-auth=ok" in cookie:
+                self.send(200, b"<title>Past Anubis</title><p>Let in.", "text/html")
+                return
+            ANUBIS["n"] += 1
+            cid = "019ad7a2-0000-7000-8000-%012d" % ANUBIS["n"]
+            data = hashlib.sha512(b"%d" % ANUBIS["n"]).hexdigest()
+            ANUBIS["issued"][cid] = data
+            self.send(200, (ANUBIS_PAGE % (cid, data)).encode(), "text/html; charset=utf-8",
+                      headers=[("Cache-Control", "no-store"),
+                               ("Set-Cookie", "techaro.lol-anubis-cookie-verification=%s; Path=/; "
+                                "SameSite=None; Partitioned" % cid)])
+        elif p.startswith("/anubisstat"):
+            self.send(200, b"passed %d rejected %d" % (ANUBIS["passed"], ANUBIS["rejected"]))
+        elif p.startswith("/.within.website/x/cmd/anubis/api/pass-challenge?"):
+            q = dict(urllib.parse.parse_qsl(p.split("?", 1)[1]))
+            cid = q.get("id", "")
+            data = ANUBIS["issued"].get(cid)
+            h = hashlib.sha256((str(data) + q.get("nonce", "")).encode()).hexdigest()
+            if (data and "verification=" + cid in self.headers.get("Cookie", "")
+                    and h == q.get("response") and h.startswith("000")
+                    and q.get("elapsedTime", "").isdigit()
+                    and q.get("redir", "").startswith("http://127.0.0.1:8080/anubis/")):
+                ANUBIS["passed"] += 1
+                self.send(302, b"", headers=[("Location", q["redir"]),
+                                             ("Set-Cookie", "techaro.lol-anubis-auth=ok%s; Path=/" % ("x" * 400))])
+            else:
+                ANUBIS["rejected"] += 1
+                self.send(403, b"<title>Oh noes!</title><p>Invalid response.", "text/html")
         elif p.startswith("/echo"):
             # body = request line + headers as received
             lines = [self.requestline] + [f"{k}: {v}" for k, v in self.headers.items()]

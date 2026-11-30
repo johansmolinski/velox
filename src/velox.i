@@ -644,6 +644,8 @@ g_TkSigs	rs.l	1		; LS_SIG: the signals,
 g_TkGot		rs.l	1		; those received
 g_TkLock	rs.l	1		; LS_LOCK: the lock (a long, free at 0)
 g_RefreshTicks	rs.l	1		; meta refresh: ticks to go (0 = none)
+g_BotNode	rs.l	1		; an Anubis challenge on the page (botcheck.s)
+g_BotRun	rs.l	1		; 1: the last page was one, solved
 g_TkEnd		rs.l	0		; (save areas begin with these)
 g_Error		rs.l	1		; last ERR_xxx
 g_AbortMask	rs.l	1		; signals that interrupt network waits

@@ -18,6 +18,9 @@
 ;   decode FILE OUT [W]  decode an image file with Velox's decoders
 ;                        (width W wanted); OUT gets width.l, height.l
 ;                        and the ARGB pixels
+;   sha256 TEXT          the SHA-256 digest of TEXT
+;   botcheck FILE URL    the Anubis challenge of page FILE (at URL)
+;                        solved: the URL to go on to (elapsedTime left out)
 ;
 
 	include	"velox.i"
@@ -32,6 +35,7 @@
 	xref	CookieSet,CookieHeader,UrlParse,BufFree,PageFixups,PfBuild,PfApply
 	xref	CssAddSheet,CssInvalidate,PageAlloc,KeepCopy,Alloc,Free
 	xref	TabSave,TabLoad
+	xref	Sha256Init,Sha256Final,BotSolve,StrLen,StrCopy,StrIFind
 	xref	StrIPrefix,VisitAdd,VisitMatch
 	xref	EdMove,EdType,EdBack,EdDel,EdSelAll,EdUndo,EdRedo,EdHit,EdForget,EdNextLine,EdWidths
 
@@ -190,6 +194,8 @@ Commands:
 	dc.w	CnEdit-Commands,CmdEdit-Commands
 	dc.w	CnVisit-Commands,CmdVisit-Commands
 	dc.w	CnComplete-Commands,CmdComplete-Commands
+	dc.w	CnSha256-Commands,CmdSha256-Commands
+	dc.w	CnBotCheck-Commands,CmdBotCheck-Commands
 	dc.w	0
 
 CnParse:	dc.b	"parse",0
@@ -210,6 +216,8 @@ CnTabSwap:	dc.b	"tabswap",0
 CnEdit:		dc.b	"edit",0
 CnVisit:	dc.b	"visit",0
 CnComplete:	dc.b	"complete",0
+CnSha256:	dc.b	"sha256",0
+CnBotCheck:	dc.b	"botcheck",0
 Empty:		dc.b	0
 ResultSep:	dc.b	" => ",0
 MsgUnknown:	dc.b	"unknown command",0
@@ -1707,6 +1715,70 @@ CmdComplete:
 .x:	movem.l	(sp)+,d2/a2
 	rts
 
+; sha256 TEXT - its digest, in hex
+CmdSha256:
+	movem.l	d2/a2,-(sp)
+	lea	T_Sha,a0
+	jsr	Sha256Init
+	move.l	T_Words+4,a0
+	jsr	StrLen
+	move.l	d0,d1
+	lea	T_Sha,a0
+	move.l	T_Words+4,a1
+	jsr	Sha256Final
+	lea	T_Sha,a2
+	moveq	#31,d2
+.l:	moveq	#0,d0
+	move.b	(a2)+,d0
+	lsr.b	#4,d0
+	move.b	Hex(pc,d0.w),d0
+	jsr	PutChar
+	moveq	#0,d0
+	move.b	-1(a2),d0
+	and.b	#15,d0
+	move.b	Hex(pc,d0.w),d0
+	jsr	PutChar
+	dbf	d2,.l
+	movem.l	(sp)+,d2/a2
+	rts
+
+; botcheck FILE URL - the page's Anubis challenge (PageFixups notes it)
+; solved: g_RefreshUrl, up to its elapsedTime (which varies)
+CmdBotCheck:
+	move.l	T_Words+4,a0
+	bsr	LoadPage
+	beq	PutError
+	move.l	g_PageSrc+buf_Data(a4),a0
+	jsr	HtmlParse
+	tst.l	d0
+	beq	PutError
+	move.l	T_Words+8,a0
+	lea	g_PageUrl(a4),a1
+	jsr	StrCopy
+	jsr	PageFixups
+	move.l	g_BotNode(a4),d0
+	beq.s	.none
+	clr.l	g_BotNode(a4)
+	move.l	d0,a0
+	jsr	BotSolve
+	beq.s	.no
+	lea	g_RefreshUrl(a4),a0
+	lea	SElapsed(pc),a1
+	jsr	StrIFind
+	beq.s	.out
+	clr.b	(a0)
+.out:	lea	g_RefreshUrl(a4),a0
+	jmp	PutStr
+.none:	lea	MsgNoChal(pc),a0
+	jmp	PutStr
+.no:	lea	MsgNotSolved(pc),a0
+	jmp	PutStr
+
+SElapsed:	dc.b	"&elapsedtime=",0
+MsgNoChal:	dc.b	"no challenge",0
+MsgNotSolved:	dc.b	"not solved",0
+	even
+
 	section	bss,bss
 ;====================================================================
 G:		ds.b	g_SIZEOF
@@ -1719,6 +1791,7 @@ T_FrName:	ds.b	256		; ... a frame's file
 T_Sums:		ds.l	8		; PageSum: its parts (DOM, runs), before and now
 T_NoBody:	ds.b	2
 T_Words:	ds.l	T_MAXWORDS
+T_Sha:		ds.l	8
 T_EDMAX		equ	400
 T_Fs:		ds.b	FS_SIZEOF
 T_Found:	ds.l	8

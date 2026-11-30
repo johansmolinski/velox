@@ -1,0 +1,707 @@
+;
+; botcheck.s - Anubis bot checks (https://github.com/TecharoHQ/anubis)
+;
+; Sites behind Anubis answer a browser (a User-Agent with "Mozilla")
+; with a page whose script proves work: it finds a nonce for which
+; SHA-256(randomData + nonce in decimal) begins with `difficulty` zero
+; hex digits, then goes to .../api/pass-challenge, which sets the
+; cookie that lets it in.  Velox does that work itself: PageFixups
+; notes the challenge (BotNote), the loader solves it once the page is
+; shown (BotCheck) and goes on there as a meta refresh would.
+;
+
+	include	"velox.i"
+
+	xdef	BotNote,BotCheck,BotSolve,Sha256Init,Sha256Block,Sha256Final
+	xref	DomGetAttr,StrIPrefix,StrIFind,StrCopy,SkipSpace,ParseDec
+	xref	FmtUDec,TaskPoll,TaskNow,GuiStatus,LogEvent
+
+	section	code,code
+
+;--------------------------------------------------------------------
+; BotNote - (PageFixups) a <script>: is it Anubis's challenge?
+; In: a0 = the element
+;--------------------------------------------------------------------
+BotNote:
+	move.l	a0,-(sp)
+	lea	AnId(pc),a1
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.x
+	move.l	d0,a0
+	lea	IdChal(pc),a1
+	jsr	StrIPrefix
+	beq.s	.x
+	tst.b	(a0)
+	bne.s	.x
+	move.l	(sp),g_BotNode(a4)
+.x:	addq.l	#4,sp
+	rts
+
+;--------------------------------------------------------------------
+; BotCheck - (loader, the page shown) a challenge on it: solved, and
+; the pass-challenge URL is then the meta refresh due now.  Not when
+; the last page of the tab was a challenge solved too (its answer was
+; not taken: no loop).
+;--------------------------------------------------------------------
+BotCheck:
+	move.l	g_BotNode(a4),d0
+	bne.s	.chal
+	clr.l	g_BotRun(a4)		; an ordinary page
+	rts
+.chal:	clr.l	g_BotNode(a4)
+	tst.l	g_TkAbort(a4)		; (stopped while it was shown)
+	bne.s	.x
+	tst.l	g_BotRun(a4)
+	bne.s	.again
+	move.l	d0,a0
+	bsr	BotSolve
+	beq.s	.x
+	moveq	#1,d0
+	move.l	d0,g_BotRun(a4)
+	move.l	d0,g_RefreshTicks(a4)
+.x:	rts
+.again:	clr.l	g_BotRun(a4)		; (Reload tries again)
+	lea	MsgFailed(pc),a0
+	jmp	GuiStatus
+
+;--------------------------------------------------------------------
+; BotSolve - solve the challenge: the nonce, then the URL to go to
+; (relative to g_PageUrl) in g_RefreshUrl.  Gives the window a turn now
+; and then (TaskPoll); the status line counts the hashes.
+; In:  a0 = the <script id="anubis_challenge"> element
+; Out: d0 = 1 if solved, 0 if not (an unknown kind, or stopped)
+;--------------------------------------------------------------------
+	RSRESET
+bs_Node		rs.l	1		; the challenge's <script>
+bs_T0		rs.l	1		; when the work began (ticks)
+bs_Mid		rs.l	8		; the hash after the data's full blocks
+bs_Work		rs.l	8		; the hash of a try
+bs_Tail		rs.b	80		; the rest of the data, then the nonce
+bs_Id		rs.b	68		; the challenge's id
+BS_SIZE		rs.b	0
+
+BotSolve:
+	movem.l	d2-d7/a2-a3/a5,-(sp)
+	lea	-BS_SIZE(sp),sp
+	move.l	sp,a5			; a5 = the frame
+	move.l	a0,bs_Node(a5)
+	bsr	ScriptText
+	beq	.fail
+	move.l	d0,a2			; a2 = the JSON
+	lea	(a2,d1.l),a3		; a3 = its end
+	lea	JAlgo(pc),a1		; SHA-256: "fast" or "slow"
+	bsr	.find
+	beq	.fail
+	move.l	d0,a0
+	move.l	(a0),d0
+	cmp.l	#'fast',d0
+	beq.s	.alg
+	cmp.l	#'slow',d0
+	bne	.fail
+.alg:	cmp.b	#'"',4(a0)
+	bne	.fail
+	lea	JDiff(pc),a1		; zero hex digits wanted
+	bsr	.find
+	beq	.fail
+	move.l	d0,a0
+	jsr	ParseDec
+	tst.l	d1
+	beq	.fail
+	cmp.l	#8,d0			; (8: 4 billion tries on average)
+	bhi	.fail
+	moveq	#0,d3			; d3 = the bits of the hash's first
+	lsl.l	#2,d0			;      long that must be 0
+	beq.s	.d0
+	moveq	#32,d1
+	sub.l	d0,d1
+	moveq	#-1,d3
+	lsl.l	d1,d3
+.d0:	lea	JRandom(pc),a1		; the data (before v1.21: "challenge")
+	bsr	.find
+	bne.s	.dat
+	lea	JChal(pc),a1
+	bsr	.find
+	beq	.fail
+.dat:	move.l	d0,a0
+	bsr	.slen
+	beq	.fail
+	move.l	a0,d6			; d6 = the data
+	move.l	d0,d7			; d7 = its length
+	clr.b	bs_Id(a5)		; its id (since v1.21)
+	lea	JId(pc),a1
+	bsr	.find
+	beq.s	.noid
+	move.l	d0,a0
+	bsr	.slen
+	cmp.l	#64,d0
+	bhi	.fail
+	lea	bs_Id(a5),a1
+	bra.s	.ice
+.ic:	move.b	(a0)+,(a1)+
+.ice:	dbf	d0,.ic
+	clr.b	(a1)
+.noid:	lea	bs_Mid(a5),a0		; the data's full blocks: once
+	bsr	Sha256Init
+	move.l	d6,a2
+	moveq	#63,d4
+	and.l	d7,d4			; d4 = the bytes after them
+	move.l	d7,d5
+	sub.l	d4,d5			; d5 = the bytes in them
+	move.l	d5,d2
+.blk:	tst.l	d2
+	beq.s	.rest
+	lea	bs_Mid(a5),a0
+	move.l	a2,a1
+	bsr	Sha256Block
+	lea	64(a2),a2
+	moveq	#64,d0
+	sub.l	d0,d2
+	bra.s	.blk
+.rest:	lea	bs_Tail(a5),a1
+	move.l	d4,d0
+	bra.s	.rce
+.rc:	move.b	(a2)+,(a1)+
+.rce:	dbf	d0,.rc
+	jsr	TaskNow
+	move.l	d0,bs_T0(a5)
+	moveq	#0,d2			; d2 = the nonce
+	bsr	.status
+.try:	lea	bs_Tail(a5,d4.l),a0
+	move.l	d2,d0
+	jsr	FmtUDec
+	move.l	a0,d6
+	lea	bs_Tail(a5),a1
+	sub.l	a1,d6			; d6 = the bytes to hash now
+	lea	bs_Mid(a5),a0
+	lea	bs_Work(a5),a1
+	moveq	#7,d0
+.cpw:	move.l	(a0)+,(a1)+
+	dbf	d0,.cpw
+	lea	bs_Work(a5),a0
+	lea	bs_Tail(a5),a1
+	move.l	d6,d0
+	move.l	d5,d1
+	add.l	d6,d1
+	bsr	Sha256Final
+	move.l	bs_Work(a5),d0
+	and.l	d3,d0
+	beq.s	.found
+	addq.l	#1,d2
+	moveq	#63,d0
+	and.l	d2,d0
+	bne.s	.try
+	jsr	TaskPoll		; (stopped: the page stays)
+	bne	.fail
+	move.l	d2,d0
+	and.w	#1023,d0
+	bne.s	.try
+	bsr	.status
+	bra.s	.try
+
+	; the URL: [prefix]/.within.website/x/cmd/anubis/api/pass-challenge
+	; ?id=ID&response=HASH&nonce=N&redir=URL&elapsedTime=MS
+.found:	lea	LogBot(pc),a0		; (for tests)
+	suba.l	a1,a1
+	move.l	d2,d0
+	jsr	LogEvent
+	lea	g_RefreshUrl(a4),a2	; a2 = where it goes on
+	lea	g_RefreshUrl+URL_MAX-1(a4),a3	; a3 = the end
+	lea	IdBase(pc),a1		; Anubis below a path
+	bsr	.sib
+	beq.s	.nob
+	move.l	d0,a0
+	bsr	.jval
+	bsr	PutN
+.nob:	lea	SPass(pc),a0
+	bsr	PutS
+	tst.b	bs_Id(a5)
+	beq.s	.nid
+	lea	SId(pc),a0
+	bsr	PutS
+	lea	bs_Id(a5),a0
+	bsr	PutEnc
+	moveq	#'&',d0
+	bsr	PutC
+.nid:	lea	SResp(pc),a0
+	bsr	PutS
+	moveq	#0,d6
+.hx:	move.b	bs_Work(a5,d6.l),d0
+	bsr	PutHex
+	addq.l	#1,d6
+	cmp.w	#32,d6
+	blo.s	.hx
+	lea	SNonce(pc),a0
+	bsr	PutS
+	move.l	d2,d0
+	bsr	PutD
+	lea	SRedir(pc),a0
+	bsr	PutS
+	lea	IdPublic(pc),a1		; Anubis on a host of its own: the
+	bsr	.sib			; page's redir parameter
+	beq.s	.href
+	move.l	d0,a0
+	bsr	.jval
+	beq.s	.href
+	lea	g_PageUrl(a4),a1
+	subq.l	#1,d0
+.pub:	cmpm.b	(a0)+,(a1)+
+	dbne	d0,.pub
+	bne.s	.href
+	lea	g_PageUrl(a4),a0
+	lea	SQRedir(pc),a1
+	jsr	StrIFind
+	bne.s	.rcp
+	lea	g_PageUrl(a4),a0
+	lea	SARedir(pc),a1
+	jsr	StrIFind
+	bne.s	.rcp
+	lea	SSlash(pc),a0		; (none: the site's root)
+	bsr	PutEnc
+	bra.s	.el
+.rcp:	move.b	(a0)+,d0		; (encoded already)
+	beq.s	.el
+	cmp.b	#'&',d0
+	beq.s	.el
+	cmp.b	#'#',d0
+	beq.s	.el
+	bsr	PutC
+	bra.s	.rcp
+.href:	lea	g_PageUrl(a4),a0
+	bsr	PutEnc
+.el:	lea	SElapsed(pc),a0
+	bsr	PutS
+	jsr	TaskNow			; (ticks: 20 ms)
+	sub.l	bs_T0(a5),d0
+	bpl.s	.ms
+	moveq	#0,d0			; (past midnight)
+.ms:	mulu.l	#20,d0
+	bsr	PutD
+	cmp.l	a3,a2			; (full: cut short)
+	bhs.s	.fail
+	clr.b	(a2)
+	moveq	#1,d0
+	bra.s	.x
+.fail:	moveq	#0,d0
+.x:	lea	BS_SIZE(sp),sp
+	movem.l	(sp)+,d2-d7/a2-a3/a5
+	rts
+
+; .find - the value after "key": (needle a1) in the JSON a2 .. a3
+; Out: d0 = where it begins, or 0
+.find:	move.l	a2,a0
+	move.l	a3,d0
+	sub.l	a2,d0
+	bra	JFind
+
+; .slen - the length of the string a0 (after its '"') up to its '"'
+; Out: d0 = length, 0 if there is no end before a3
+.slen:	move.l	a0,a1
+.sl:	cmp.l	a3,a1
+	bhs.s	.sn
+	cmp.b	#'"',(a1)+
+	bne.s	.sl
+	move.l	a1,d0
+	sub.l	a0,d0
+	subq.l	#1,d0
+	rts
+.sn:	moveq	#0,d0
+	rts
+
+; .status - "Anubis bot check: N hashes"
+.status:
+	lea	g_StatusBuf(a4),a1
+	lea	MsgCheck(pc),a0
+	jsr	StrCopy
+	move.l	a1,a0
+	move.l	d2,d0
+	jsr	FmtUDec
+	move.l	a0,a1
+	lea	MsgHashes(pc),a0
+	jsr	StrCopy
+	lea	g_StatusBuf(a4),a0
+	jmp	GuiStatus
+
+; .sib - the text of the <script> next to the challenge with id a1
+; Out: d0 = the text or 0, d1 = its length
+.sib:	move.l	a1,d7			; d7 = the id
+	move.l	bs_Node(a5),a0
+	move.l	n_Parent(a0),d0
+	beq.s	.sbx
+	move.l	d0,a0
+	move.l	n_First(a0),d6		; d6 = each node
+.sbl:	beq.s	.sbx
+	move.l	d6,a0
+	cmp.b	#DN_ELEMENT,n_Type(a0)
+	bne.s	.sbn
+	cmp.w	#TAG_SCRIPT,n_Tag(a0)
+	bne.s	.sbn
+	lea	AnId(pc),a1
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.sbn
+	move.l	d0,a0
+	move.l	d7,a1
+	jsr	StrIPrefix
+	beq.s	.sbn
+	tst.b	(a0)
+	bne.s	.sbn
+	move.l	d6,a0
+	bra	ScriptText
+.sbn:	move.l	d6,a0
+	move.l	n_Next(a0),d6
+	bra.s	.sbl
+.sbx:	moveq	#0,d0
+	rts
+
+; .jval - the JSON string at a0 (after blanks)
+; Out: a0 = its text, d0 = its length (0: none, or empty)
+.jval:	jsr	SkipSpace
+	cmp.b	#'"',(a0)+
+	bne.s	.jv0
+	moveq	#0,d0
+.jvl:	cmp.b	#'"',(a0,d0.l)
+	beq.s	.jvx
+	addq.l	#1,d0
+	cmp.w	#256,d0
+	blo.s	.jvl
+.jv0:	moveq	#0,d0
+.jvx:	tst.l	d0
+	rts
+
+HexL:		dc.b	"0123456789abcdef"
+AnId:		dc.b	"id",0
+IdChal:		dc.b	"anubis_challenge",0
+IdBase:		dc.b	"anubis_base_prefix",0
+IdPublic:	dc.b	"anubis_public_url",0
+JAlgo:		dc.b	'"algorithm":"',0
+JDiff:		dc.b	'"difficulty":',0
+JRandom:	dc.b	'"randomData":"',0
+JChal:		dc.b	'"challenge":"',0
+JId:		dc.b	'"id":"',0
+SPass:		dc.b	"/.within.website/x/cmd/anubis/api/pass-challenge?",0
+SId:		dc.b	"id=",0
+SResp:		dc.b	"response=",0
+SNonce:		dc.b	"&nonce=",0
+SRedir:		dc.b	"&redir=",0
+SElapsed:	dc.b	"&elapsedTime=",0
+SQRedir:	dc.b	"?redir=",0
+SARedir:	dc.b	"&redir=",0
+SSlash:		dc.b	"/",0
+MsgCheck:	dc.b	"Anubis bot check: ",0
+MsgHashes:	dc.b	" hashes",0
+MsgFailed:	dc.b	"Anubis bot check: the answer was not taken",0
+LogBot:		dc.b	"botcheck",0
+	even
+
+;--------------------------------------------------------------------
+; Building BotSolve's URL: a2 = where it goes on, a3 = its end (kept
+; there: nothing is written beyond it)
+;--------------------------------------------------------------------
+
+; PutN - append d0 bytes from a0
+PutN:	bra.s	.pne
+.pn:	cmp.l	a3,a2
+	bhs.s	.pnx
+	move.b	(a0)+,(a2)+
+.pne:	dbf	d0,.pn
+.pnx:	rts
+
+; PutS - append string a0
+PutS:	move.b	(a0)+,d0
+	beq.s	.psx
+	cmp.l	a3,a2
+	bhs.s	.psx
+	move.b	d0,(a2)+
+	bra.s	PutS
+.psx:	rts
+
+; PutD - append d0 in decimal
+PutD:	lea	-12(sp),sp
+	move.l	sp,a0
+	jsr	FmtUDec
+	move.l	sp,a0
+	bsr.s	PutS
+	lea	12(sp),sp
+	rts
+
+; PutEnc - append string a0 URL-encoded, as a query value (d6/d7 used)
+PutEnc:	move.l	a0,d7			; d7 = the string,
+	moveq	#0,d6			; d6 = where in it
+.en:	move.l	d7,a0
+	move.b	(a0,d6.l),d0
+	beq.s	.x
+	addq.l	#1,d6
+	move.b	d0,d1
+	sub.b	#'0',d1
+	cmp.b	#9,d1
+	bls.s	.lit
+	move.b	d0,d1
+	or.b	#$20,d1
+	sub.b	#'a',d1
+	cmp.b	#25,d1
+	bls.s	.lit
+	cmp.b	#'-',d0
+	beq.s	.lit
+	cmp.b	#'.',d0
+	beq.s	.lit
+	cmp.b	#'_',d0
+	beq.s	.lit
+	moveq	#'%',d0
+	bsr.s	PutC
+	move.l	d7,a0
+	move.b	-1(a0,d6.l),d0
+	bsr.s	PutHex
+	bra.s	.en
+.lit:	bsr.s	PutC
+	bra.s	.en
+.x:	rts
+
+; PutHex - append byte d0 as two hex digits
+PutHex:	move.b	d0,-(sp)
+	lsr.b	#4,d0
+	bsr.s	PutHexD
+	move.b	(sp)+,d0
+PutHexD:
+	and.w	#15,d0
+	move.b	HexL(pc,d0.w),d0
+; PutC - append d0
+PutC:	cmp.l	a3,a2
+	bhs.s	.pcx
+	move.b	d0,(a2)+
+.pcx:	rts
+
+;--------------------------------------------------------------------
+; ScriptText - the text of a <script>
+; In:  a0 = the element
+; Out: d0 = the text or 0, d1 = its length
+;--------------------------------------------------------------------
+ScriptText:
+	move.l	n_First(a0),d0
+	beq.s	.x
+	move.l	d0,a0
+	cmp.b	#DN_TEXT,n_Type(a0)
+	bne.s	.no
+	move.l	n_Data2(a0),d1
+	move.l	n_Data(a0),d0
+	rts
+.no:	moveq	#0,d0
+.x:	rts
+
+;--------------------------------------------------------------------
+; JFind - find a string in text that is not NUL terminated
+; In:  a0 = text, d0 = its length, a1 = string (NUL terminated)
+; Out: d0 = the end of its first match in the text, or 0
+;--------------------------------------------------------------------
+JFind:
+	movem.l	d2/a2,-(sp)
+	move.l	a0,a2			; a2 = where it is tried
+	lea	(a0,d0.l),a0
+	move.l	a0,d2			; d2 = the text's end
+.p:	cmp.l	d2,a2
+	bhs.s	.no
+	move.l	a2,a0
+	move.l	a1,a6
+.c:	move.b	(a6)+,d0
+	beq.s	.yes
+	cmp.l	d2,a0
+	bhs.s	.no
+	cmp.b	(a0)+,d0
+	beq.s	.c
+	addq.l	#1,a2
+	bra.s	.p
+.yes:	move.l	a0,d0
+	bra.s	.x
+.no:	moveq	#0,d0
+.x:	movem.l	(sp)+,d2/a2
+	rts
+
+;--------------------------------------------------------------------
+; SHA-256 (FIPS 180-4).  A state is its 8 longs, the digest at the end.
+;--------------------------------------------------------------------
+
+; Sha256Init - In: a0 = the state, set to the initial hash
+Sha256Init:
+	lea	ShaIV(pc),a1
+	moveq	#7,d0
+.l:	move.l	(a1)+,(a0)+
+	dbf	d0,.l
+	rts
+
+;--------------------------------------------------------------------
+; Sha256Final - hash the last bytes of a message and pad it: the state
+; is its digest then
+; In: a0 = the state, a1 = the bytes, d0 = how many, d1 = the length
+;     of the whole message (bytes)
+;--------------------------------------------------------------------
+Sha256Final:
+	movem.l	d2-d3/a2-a3,-(sp)
+	lea	-128(sp),sp
+	move.l	a0,a2
+	move.l	a1,a3
+	move.l	d0,d2
+	move.l	d1,d3
+.full:	moveq	#64,d0			; whole blocks as they are
+	cmp.l	d0,d2
+	blo.s	.pad
+	sub.l	d0,d2
+	move.l	a2,a0
+	move.l	a3,a1
+	bsr.s	Sha256Block
+	lea	64(a3),a3
+	bra.s	.full
+.pad:	move.l	sp,a0
+	moveq	#31,d0
+.clr:	clr.l	(a0)+
+	dbf	d0,.clr
+	move.l	sp,a0
+	move.l	d2,d0
+	bra.s	.cpe
+.cp:	move.b	(a3)+,(a0)+
+.cpe:	dbf	d0,.cp
+	move.b	#$80,(a0)
+	lea	56(sp),a0		; the length in bits, at the end of
+	moveq	#56,d0			; the block (or of a second one)
+	cmp.l	d0,d2
+	blo.s	.len
+	lea	64(a0),a0
+.len:	move.l	d3,d0
+	rol.l	#3,d0
+	moveq	#7,d1
+	and.l	d0,d1
+	move.l	d1,(a0)+
+	eor.l	d1,d0
+	move.l	d0,(a0)
+	move.l	a2,a0
+	move.l	sp,a1
+	bsr.s	Sha256Block
+	moveq	#56,d0
+	cmp.l	d0,d2
+	blo.s	.x
+	move.l	a2,a0
+	lea	64(sp),a1
+	bsr.s	Sha256Block
+.x:	lea	128(sp),sp
+	movem.l	(sp)+,d2-d3/a2-a3
+	rts
+
+;--------------------------------------------------------------------
+; Sha256Block - hash one block of 64 bytes into the state.  The round
+; loop fits in the 68020's instruction cache.
+; In: a0 = the state, a1 = the block
+;--------------------------------------------------------------------
+Sha256Block:
+	movem.l	d2-d7/a2-a3/a5,-(sp)
+	lea	-256(sp),sp		; W[0..63]
+	move.l	a0,-(sp)
+	lea	4(sp),a0
+	moveq	#15,d0
+.ld:	move.l	(a1)+,(a0)+
+	dbf	d0,.ld
+	lea	4+256(sp),a1
+.sch:	move.l	-8(a0),d2		; W[t-2]
+	move.l	d2,d3
+	lsr.l	#8,d3
+	lsr.l	#2,d3
+	swap	d2
+	ror.l	#1,d2			; ror 17
+	eor.l	d2,d3
+	ror.l	#2,d2			; ror 19
+	eor.l	d2,d3			; s1
+	add.l	-28(a0),d3		; W[t-7]
+	add.l	-64(a0),d3		; W[t-16]
+	move.l	-60(a0),d2		; W[t-15]
+	move.l	d2,d4
+	lsr.l	#3,d4
+	ror.l	#7,d2
+	eor.l	d2,d4
+	ror.l	#8,d2
+	ror.l	#3,d2			; ror 18
+	eor.l	d2,d4			; s0
+	add.l	d4,d3
+	move.l	d3,(a0)+
+	cmp.l	a1,a0
+	bne.s	.sch
+	move.l	(sp),a0			; a b c in d0-d2, d in a2,
+	movem.l	(a0),d0-d2/a2		; e f g in d3-d5, h in a3
+	movem.l	16(a0),d3-d5/a3
+	lea	4(sp),a0		; a0 = W[t]
+	lea	ShaK(pc),a1		; a1 = K[t]
+	lea	256(a1),a5
+.rnd:	move.l	d3,d6			; T1 = h + S1(e) + Ch(e,f,g) + K + W
+	ror.l	#6,d6
+	move.l	d6,d7
+	ror.l	#5,d6			; ror 11
+	eor.l	d6,d7
+	swap	d6
+	rol.l	#2,d6			; ror 25
+	eor.l	d6,d7
+	move.l	d4,d6
+	eor.l	d5,d6
+	and.l	d3,d6
+	eor.l	d5,d6
+	add.l	d6,d7
+	add.l	a3,d7
+	add.l	(a0)+,d7
+	add.l	(a1)+,d7
+	move.l	d5,a3			; h = g, g = f, f = e
+	move.l	d4,d5
+	move.l	d3,d4
+	move.l	a2,d3			; e = d + T1
+	add.l	d7,d3
+	move.l	d2,a2			; d = c
+	move.l	d0,d6			; + Maj(a,b,c)
+	or.l	d1,d6
+	and.l	d2,d6
+	move.l	d0,d2
+	and.l	d1,d2
+	or.l	d2,d6
+	add.l	d6,d7
+	move.l	d0,d6			; + S0(a)
+	ror.l	#2,d6
+	move.l	d6,d2
+	swap	d6			; ror 18
+	ror.l	#4,d6			; ror 22
+	eor.l	d6,d2
+	rol.l	#8,d6
+	rol.l	#1,d6			; ror 13
+	eor.l	d6,d2
+	add.l	d2,d7
+	move.l	d1,d2			; c = b, b = a, a = T1 + T2
+	move.l	d0,d1
+	move.l	d7,d0
+	cmp.l	a5,a1
+	bne.s	.rnd
+	move.l	(sp)+,a0
+	add.l	d0,(a0)+
+	add.l	d1,(a0)+
+	add.l	d2,(a0)+
+	move.l	a2,d0
+	add.l	d0,(a0)+
+	add.l	d3,(a0)+
+	add.l	d4,(a0)+
+	add.l	d5,(a0)+
+	move.l	a3,d0
+	add.l	d0,(a0)
+	lea	256(sp),sp
+	movem.l	(sp)+,d2-d7/a2-a3/a5
+	rts
+
+ShaIV:	dc.l	$6a09e667,$bb67ae85,$3c6ef372,$a54ff53a
+	dc.l	$510e527f,$9b05688c,$1f83d9ab,$5be0cd19
+ShaK:	dc.l	$428a2f98,$71374491,$b5c0fbcf,$e9b5dba5
+	dc.l	$3956c25b,$59f111f1,$923f82a4,$ab1c5ed5
+	dc.l	$d807aa98,$12835b01,$243185be,$550c7dc3
+	dc.l	$72be5d74,$80deb1fe,$9bdc06a7,$c19bf174
+	dc.l	$e49b69c1,$efbe4786,$0fc19dc6,$240ca1cc
+	dc.l	$2de92c6f,$4a7484aa,$5cb0a9dc,$76f988da
+	dc.l	$983e5152,$a831c66d,$b00327c8,$bf597fc7
+	dc.l	$c6e00bf3,$d5a79147,$06ca6351,$14292967
+	dc.l	$27b70a85,$2e1b2138,$4d2c6dfc,$53380d13
+	dc.l	$650a7354,$766a0abb,$81c2c92e,$92722c85
+	dc.l	$a2bfe8a1,$a81a664b,$c24b8b70,$c76c51a3
+	dc.l	$d192e819,$d6990624,$f40e3585,$106aa070
+	dc.l	$19a4c116,$1e376c08,$2748774c,$34b0bcb5
+	dc.l	$391c0cb3,$4ed8aa4a,$5b9cca4f,$682e6ff3
+	dc.l	$748f82ee,$78a5636f,$84c87814,$8cc70208
+	dc.l	$90befffa,$a4506ceb,$bef9a3f7,$c67178f2

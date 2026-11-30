@@ -20,7 +20,7 @@
 	xdef	NavTabFree,NavTarget,NavIsHome
 	xref	FormCopy,VisitAdd,ToLower
 	xref	TabNew,TabShow,TabByName,FrTargetOf,KeepFreeAll,PageFree,DcImgFree
-	xref	FindAnchor
+	xref	FindAnchor,BotNote,BotCheck
 	xref	ClipCopy
 	xref	GuiStatus,GuiSetUrl,GuiSetTitle,GuiRefresh,GuiNetHook
 	xref	GuiPageWidth,GuiScrollTo,LogEvent,CssLoad,BufFree,ImagesStart
@@ -883,6 +883,7 @@ NavLoad:
 	lea	MsgAuth(pc),a0
 	jsr	GuiStatus
 .hist:	bsr	NavHistory
+	jsr	BotCheck		; an Anubis challenge: solved
 .img:	moveq	#-1,d0
 	move.l	d0,g_NavUndo(a4)
 	clr.l	g_NoCache(a4)
@@ -1244,10 +1245,12 @@ PgStart:
 
 ;--------------------------------------------------------------------
 ; PageFixups - after parsing: frames and iframes become links to their
-; documents, and a <meta http-equiv="refresh"> is noted
+; documents, a <meta http-equiv="refresh"> and an Anubis challenge are
+; noted
 ;--------------------------------------------------------------------
 PageFixups:
 	movem.l	a2,-(sp)
+	clr.l	g_BotNode(a4)
 	jsr	FramesCompose		; a frameset: its frames' documents
 	move.l	g_Doc(a4),d0
 	beq.s	.x
@@ -1271,7 +1274,12 @@ PageFixups:
 	bra.s	.frame
 .nfr:	cmp.w	#TAG_IFRAME,d0
 	beq.s	.frame
-	cmp.w	#TAG_META,d0
+	cmp.w	#TAG_SCRIPT,d0
+	bne.s	.nsc
+	move.l	a2,a0
+	jsr	BotNote
+	bra.s	.walk
+.nsc:	cmp.w	#TAG_META,d0
 	bne.s	.walk
 	bsr	MetaRefresh
 	bra.s	.walk

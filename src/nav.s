@@ -17,7 +17,8 @@
 	xref	ProfRead,ProfLog
 	ENDC
 	xdef	NavRefresh,PageFixups,CopyAddress,ViewSource,FragCheck
-	xdef	NavTabFree,NavTarget,NavIsHome
+	xdef	NavTabFree,NavTarget,NavIsHome,UrlHash
+	xref	PicInfo
 	xref	FormCopy,VisitAdd,ToLower
 	xref	TabNew,TabShow,TabByName,FrTargetOf,KeepFreeAll,PageFree,DcImgFree
 	xref	FindAnchor,BotNote,BotCheck
@@ -1031,7 +1032,18 @@ TakeResponse:
 	lea	CtText(pc),a1
 	jsr	StrIPrefix
 	bne.s	.plain
+	move.l	a2,a0			; an image: image/..., or a file of
+	lea	CtImage(pc),a1		; a format Velox decodes (sent as
+	jsr	StrIPrefix		; application/octet-stream ...)
+	bne.s	.img
+	move.l	g_PageSrc+buf_Data(a4),a0
+	move.l	g_PageSrc+buf_Len(a4),d0
+	jsr	PicInfo
+	tst.l	d0
+	bne.s	.img
 	bsr	BinaryPage
+	bra.s	.x
+.img:	bsr	ImagePage
 	bra.s	.x
 .plain:	bsr	PlainPage
 	bra.s	.x
@@ -1043,6 +1055,7 @@ TakeResponse:
 CtHtml:		dc.b	"text/html",0
 CtXhtml:	dc.b	"application/xhtml",0
 CtText:		dc.b	"text/",0
+CtImage:	dc.b	"image/",0
 CtPlain:	dc.b	"text/plain",0
 	even
 
@@ -1178,17 +1191,7 @@ PgErr3:	dc.b	"</p><p>Check the address, or use Reload to try again.</p>",0
 BinaryPage:
 	movem.l	d2,-(sp)
 	move.l	g_PageSrc+buf_Len(a4),d2
-	lea	g_Download(a4),a0	; the body becomes the download
-	jsr	BufFree
-	lea	g_PageSrc(a4),a0
-	lea	g_Download(a4),a1
-	move.l	(a0),(a1)+
-	move.l	4(a0),(a1)+
-	move.l	8(a0),(a1)+
-	clr.l	(a0)+
-	clr.l	(a0)+
-	clr.l	(a0)+
-	bsr	DownloadName
+	bsr	TakeDownload
 	bsr	GenStart
 	lea	PgBin1(pc),a1
 	bsr	Gen
@@ -1208,6 +1211,62 @@ BinaryPage:
 	bsr	GenEnd
 	movem.l	(sp)+,d2
 	rts
+
+; TakeDownload - the body (g_PageSrc) becomes the download (Amiga+S),
+; named after the URL; not an image shown as a page (g_DlHash)
+TakeDownload:
+	clr.l	g_DlHash(a4)
+	lea	g_Download(a4),a0
+	jsr	BufFree
+	lea	g_PageSrc(a4),a0
+	lea	g_Download(a4),a1
+	move.l	(a0),(a1)+
+	move.l	4(a0),(a1)+
+	move.l	8(a0),(a1)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	bra	DownloadName
+
+; ImagePage - an image on its own, shown as browsers do: a page of it.
+; Its file becomes the download (Amiga+S saves it), and the <img> takes
+; it from there (img.s, ImgFromPage: not fetched again).
+ImagePage:
+	bsr	TakeDownload
+	lea	g_Resp+r_Url(a4),a0
+	bsr	UrlHash
+	move.l	d0,g_DlHash(a4)
+	bsr	GenStart
+	lea	PgImg1(pc),a1
+	bsr	Gen
+	lea	g_DownloadName(a4),a1
+	bsr	GenEsc
+	lea	PgImg2(pc),a1
+	bsr	Gen
+	lea	g_Resp+r_Url(a4),a1
+	bsr	GenEsc
+	lea	PgImg3(pc),a1
+	bsr	Gen
+	lea	g_DownloadName(a4),a1
+	bsr	GenEsc
+	lea	PgImg4(pc),a1
+	bsr	Gen
+	bra	GenEnd
+
+; UrlHash - a hash of URL a0, never 0 (ImagePage, ImgFromPage)
+; Out: d0 = it
+UrlHash:
+	jsr	StrLen
+	jsr	DcHash
+	moveq	#1,d1
+	or.l	d1,d0
+	rts
+
+PgImg1:	dc.b	"<html><head><title>",0
+PgImg2:	dc.b	"</title></head><body><center><img src=",34,0
+PgImg3:	dc.b	34," alt=",34,0
+PgImg4:	dc.b	34,"></center></body></html>",0
+	even
 
 PgBin1:	dc.b	"<title>File</title><h2>This is not a web page</h2><p>Type: <b>",0
 PgBin2:	dc.b	"</b><br>Size: ",0
@@ -2504,6 +2563,7 @@ NavTabFree:
 	jsr	BufFree
 	lea	g_Download(a4),a0
 	jsr	BufFree
+	clr.l	g_DlHash(a4)
 	clr.l	g_PostData(a4)
 	jmp	DcImgFree
 

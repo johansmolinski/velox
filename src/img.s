@@ -40,7 +40,7 @@ bmh_Height		equ	2
 	ENDC
 	xdef	ImagesStop,ImagesStart,ImagesStep,ImagesPending,ImagesFree,ImagePaint
 	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy,ImgNoteBasis
-	xref	DomAddAttr,AtLayW
+	xref	DomAddAttr,AtLayW,UrlHash
 	xref	KeepEvict,DcPeek
 	xref	PageAlloc,DomGetAttr,UrlResolve,HttpGetCached,ParseDec,BufFree
 	xref	GuiProgSet,GuiBgCame
@@ -2299,6 +2299,35 @@ InlineIs:
 	rts
 
 ;--------------------------------------------------------------------
+; ImgFromPage - (InlineBody) is <img> a5's URL (g_ImgUrl) the file the
+; page is (an image shown as a page: nav.s ImagePage kept it in
+; g_Download, its URL's hash in g_DlHash)?  Then a copy of it into
+; g_Resp+r_Body: not fetched again.
+; Out: d0 = 1 if so (CCR set)
+;--------------------------------------------------------------------
+ImgFromPage:
+	tst.l	g_DlHash(a4)
+	beq.s	.no
+	tst.l	g_Download+buf_Len(a4)
+	beq.s	.no
+	lea	g_ImgUrl(a4),a0
+	jsr	UrlHash
+	cmp.l	g_DlHash(a4),d0
+	bne.s	.no
+	lea	g_Resp+r_Body(a4),a0
+	jsr	BufClear
+	lea	g_Resp+r_Body(a4),a0
+	move.l	g_Download+buf_Data(a4),a1
+	move.l	g_Download+buf_Len(a4),d0
+	jsr	BufAppend
+	tst.l	d0
+	beq.s	.no
+	moveq	#1,d0
+	rts
+.no:	moveq	#0,d0
+	rts
+
+;--------------------------------------------------------------------
 ; InlineBody - the file of an image in the page (InlineIs) into
 ; g_Resp+r_Body: an <svg>'s markup (its attributes, its text colour as
 ; color= for currentColor, its content), a data: URL's data (base64 or
@@ -2307,6 +2336,8 @@ InlineIs:
 ;--------------------------------------------------------------------
 InlineBody:
 	movem.l	d2-d3/a2-a3,-(sp)
+	bsr	ImgFromPage		; (the page's own file)
+	bne	.x
 	bsr	InlineIs
 	beq	.x
 	move.l	a0,a2			; (a2 = the data: URL)

@@ -1,0 +1,7 @@
+; imgpage: a link to an image shows it as a page (image/jpeg, and a PNG
+; sent as application/octet-stream), fetched once (test/amiga/imgpage.host)
+Echo >VELOX:r/imgpage.txt "imgpage"
+Echo >VELOX:r/imgpage.start ""
+VELOX:velox http://127.0.0.1:8080/imglink.html LOG=VELOX:r/imgpage.log
+Echo >>VELOX:r/imgpage.txt "exit rc=$RC"
+Echo >>VELOX:r/imgpage.txt "done"

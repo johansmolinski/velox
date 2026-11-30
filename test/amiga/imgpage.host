@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Host side of imgpage.script: Tab and Return follow each link to an
+image; it is shown as a page (its title the file's name, the image
+decoded), and fetched once."""
+import os
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "imgpage.log")
+out = open(os.path.join(r, "imgpage.driver"), "w")
+U = "http://127.0.0.1:8080/"
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def lines():
+    return open(log, "rb").read().decode("latin-1").split("\n")
+
+
+def count(prefix):
+    return len([x for x in lines() if x.startswith(prefix)])
+
+
+def follow(tabs, url, title):
+    """the link `tabs` Tabs down: its image shown as a page"""
+    n = count("images ")
+    for _ in range(tabs):
+        a.key("Tab")
+        time.sleep(0.5)
+    a.key("Return")
+    wait_log(log, "page " + U + url, timeout=30)
+    wait_log(log, "images ", n + 1, timeout=60)
+    time.sleep(1)
+    ls = lines()
+    t = [x for x in ls if x.startswith("title ")][-1]
+    if t != "title " + title:
+        raise AssertionError("the page's title: %r" % t)
+    sz = [x for x in ls if x.startswith("imgsize ")]
+    if not sz:
+        raise AssertionError("no image decoded")
+    return sz[-1].split()[1]
+
+
+try:
+    a = Amiga()
+    wait_log(log, "page " + U + "imglink.html", timeout=60)
+    time.sleep(1)
+    s = follow(1, "imgpage/photo.jpg", "photo.jpg")
+    hits = urllib.request.urlopen(U + "imgpage-count/photo.jpg").read()
+    if hits != b"1":
+        raise AssertionError("photo.jpg fetched %s times" % hits.decode())
+    a.shot(os.path.join(r, "imgpage.png"))
+    step("image/jpeg: shown as a page (%s), fetched once" % s)
+    n = count("page " + U + "imglink.html")
+    a.key("BackSpace")
+    wait_log(log, "page " + U + "imglink.html", n + 1, timeout=30)
+    time.sleep(1)
+    s = follow(1, "photo.png", "photo.png")      # (Back: the focus kept)
+    step("a PNG as application/octet-stream: shown as a page (%s)" % s)
+    a.key("ctrl+q")
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        Amiga().key("ctrl+q")
+    except Exception:
+        pass

@@ -794,6 +794,8 @@ g_LazyRuns	rs.l	1		; LazyMark: the runs, scroll position and
 g_LazyY		rs.l	1		; view height it marked for
 g_LazyH		rs.l	1
 g_Download	rs.b	BUF_SIZEOF	; the last file that was not a page
+g_DlHash	rs.l	1		; an image shown as a page: its URL's
+					; hash (UrlHash; else 0)
 g_DownloadName	rs.b	108
 g_NoCache	rs.l	1		; Reload: fetch everything anew
 g_KeepHost	rs.b	HOST_MAX

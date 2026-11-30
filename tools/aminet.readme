@@ -74,3 +74,7 @@ decoded at that size. CSS lengths take calc(), and colours #rrggbbaa
 and #rgba (translucent: mixed with white). A later opacity or position
 in the cascade now undoes an earlier one. Inline-blocks with a percent
 width no longer lay out their content in that percent of themselves.
+An image opened on its own (a link to it, or its address) is shown as
+a page, as other browsers do, not offered for saving: image/... files,
+and files of the formats Velox decodes whatever type the server says.
+It is fetched once, and Amiga+S saves it.

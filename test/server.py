@@ -16,6 +16,7 @@ BIG = bytes((i * 7 + 13) % 251 for i in range(100000))
 HELLO = b"Hello from the Velox test server\n"
 SLOW_HITS = {}                  # requests for each /slow/ image
 LM_HITS = {}                    # requests for each file?lm
+IMG_HITS = {}                   # requests for each /imgpage/ file
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
 LAZY_HITS = []                  # /lazyimg/: the images asked for
 ANUBIS = {"n": 0, "issued": {}, "meta": {}, "old": set(), "opassed": 0, "passed": 0, "rejected": 0, "mpassed": 0, "mrejected": 0}  # /anubis/
@@ -145,6 +146,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif p == "/cached-bump":
             CACHED["v"] += 1
             self.send(200, b"%d" % CACHED["v"])
+        elif p.startswith("/imgpage/"):
+            # an image as image/...; its requests counted (imgpage test:
+            # shown as a page, fetched once)
+            name = p[len("/imgpage/"):]
+            IMG_HITS[name] = IMG_HITS.get(name, 0) + 1
+            ext = name.rsplit(".", 1)[-1]
+            ctype = {"jpg": "image/jpeg", "svg": "image/svg+xml"}.get(ext, "image/" + ext)
+            with open(os.path.join(DOCROOT, os.path.basename(name)), "rb") as f:
+                self.send(200, f.read(), ctype)
+        elif p.startswith("/imgpage-count/"):
+            self.send(200, b"%d" % IMG_HITS.get(p[len("/imgpage-count/"):], 0))
         elif p == "/cached-count":
             self.send(200, b"200:%d 304:%d" % (CACHED["200"], CACHED["304"]))
         elif p == "/bigslow":

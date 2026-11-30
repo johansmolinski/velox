@@ -1,0 +1,6 @@
+#!/bin/sh
+# checks for imgpage.script; $1 = result file
+d=$(dirname "$1")
+sed 's/^/driver: /' "$d/imgpage.driver"
+grep -qx ok "$d/imgpage.driver" || exit 1
+grep -q '^exit rc=0' "$1" || { echo "velox exit code: $(grep exit "$1")"; exit 1; }

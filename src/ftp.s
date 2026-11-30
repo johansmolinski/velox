@@ -65,6 +65,7 @@ FtpGet:
 	clr.l	r_Date(a3)
 	clr.b	r_CType(a3)
 	clr.b	r_Location(a3)
+	clr.b	r_Refresh(a3)
 	clr.b	r_ETag(a3)
 	clr.b	r_LastMod(a3)
 	lea	r_Body(a3),a0

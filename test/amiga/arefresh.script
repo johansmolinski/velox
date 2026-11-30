@@ -1,0 +1,10 @@
+; arefresh: Anubis's metarefresh method (test/server.py's fake one): the
+; refresh to pass-challenge as a Refresh header, then as a <meta>
+; (test/amiga/arefresh.host)
+Echo >VELOX:r/arefresh.txt "arefresh"
+Echo >VELOX:r/arefresh.start ""
+VELOX:velox http://127.0.0.1:8080/anubismeta/hdr/page.html LOG=VELOX:r/arefresh1.log
+Echo >>VELOX:r/arefresh.txt "exit rc=$RC"
+VELOX:velox http://127.0.0.1:8080/anubismeta/tag/page.html LOG=VELOX:r/arefresh2.log
+Echo >>VELOX:r/arefresh.txt "exit rc=$RC"
+Echo >>VELOX:r/arefresh.txt "done"

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Host side of arefresh.script: a page behind Anubis's metarefresh
+method, its refresh once a Refresh header, once a <meta>: Velox goes on
+after 2 s to pass-challenge and is let in (no work: nothing solved)."""
+import os
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+out = open(os.path.join(r, "arefresh.driver"), "w")
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+try:
+    for n, mode in ((1, "hdr"), (2, "tag")):
+        log = os.path.join(r, "arefresh%d.log" % n)
+        lines = wait_log(log, "title Past Anubis " + mode, timeout=120)
+        step("%s: let in" % mode)
+        if any(l.startswith("botcheck ") for l in lines):
+            raise AssertionError("worked on a metarefresh challenge")
+        time.sleep(1)
+        Amiga().key("ctrl+q")
+        time.sleep(3)
+    stat = urllib.request.urlopen("http://127.0.0.1:8080/anubismetastat").read().decode()
+    step("server: " + stat)
+    if stat != "passed 2 rejected 0":
+        raise AssertionError("not let in once each")
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        Amiga().key("ctrl+q")
+    except Exception:
+        pass

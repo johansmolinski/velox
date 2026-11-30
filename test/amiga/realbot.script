@@ -1,0 +1,7 @@
+; realbot (manual): live sites behind bot checks, needs internet - run
+; with: test/emu.sh --auto realbot (the log tells where it stops)
+Echo >VELOX:r/realbot.txt "realbot"
+Echo >VELOX:r/realbot.start ""
+VELOX:velox https://anubis.techaro.lol/ LOG=VELOX:r/realbot.log
+Echo >>VELOX:r/realbot.txt "exit rc=$RC"
+Echo >>VELOX:r/realbot.txt "done"

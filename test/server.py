@@ -18,7 +18,7 @@ SLOW_HITS = {}                  # requests for each /slow/ image
 LM_HITS = {}                    # requests for each file?lm
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
 LAZY_HITS = []                  # /lazyimg/: the images asked for
-ANUBIS = {"n": 0, "issued": {}, "passed": 0, "rejected": 0}  # /anubis/
+ANUBIS = {"n": 0, "issued": {}, "meta": {}, "passed": 0, "rejected": 0, "mpassed": 0, "mrejected": 0}  # /anubis/
 BGCHECK = {"n": 0, "issued": set(), "passed": 0, "rejected": 0}  # /bgcheck/
 BGCHECK_PAGE = """<!doctype html><html lang="sv"><head><meta charset="utf-8">
 <title>Kontrollerar webbl\u00e4saren</title></head><body><main><h1>Ett \u00f6gonblick</h1>
@@ -218,8 +218,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ANUBIS["n"] += 1
             cid = "019ad7a2-0000-7000-8000-%012d" % ANUBIS["n"]
             data = hashlib.sha512(b"%d" % ANUBIS["n"]).hexdigest()
-            ANUBIS["issued"][cid] = data
-            self.send(200, (ANUBIS_PAGE % (cid, data)).encode(), "text/html; charset=utf-8",
+            page = ANUBIS_PAGE % (cid, data)
+            if p.startswith("/anubis/sha/"):   # "sha256": bytes, 12 zero bits
+                page = page.replace('"fast"', '"sha256"').replace('"difficulty":3', '"difficulty":12')
+                ANUBIS["issued"][cid] = ("sha256", data)
+            else:
+                ANUBIS["issued"][cid] = data
+            self.send(200, page.encode(), "text/html; charset=utf-8",
                       headers=[("Cache-Control", "no-store"),
                                ("Set-Cookie", "techaro.lol-anubis-cookie-verification=%s; Path=/; "
                                 "Expires=%s; SameSite=None; Partitioned"
@@ -240,8 +245,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 BGCHECK["passed"] += 1
                 self.send(200, b"<title>Past the check</title><p>Let in.", "text/html")
                 return
-            if v:
-                BGCHECK["rejected"] += 1
+            if v.rsplit(".", 1)[0] in BGCHECK["issued"]:
+                BGCHECK["rejected"] += 1    # (not one of an earlier run's)
             BGCHECK["n"] += 1
             chal = "1797764652.%s" % hashlib.sha256(b"bg%d" % BGCHECK["n"]).hexdigest()
             BGCHECK["issued"].add(chal)
@@ -249,15 +254,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
                       headers=[("Cache-Control", "no-store")])
         elif p.startswith("/bgstat"):
             self.send(200, b"passed %d rejected %d" % (BGCHECK["passed"], BGCHECK["rejected"]))
+        elif p.startswith("/anubismeta/"):
+            # Anubis's metarefresh method: no work, a refresh after 2 s to
+            # pass-challenge, as a Refresh header (hdr) or a <meta> (tag)
+            mode = p.split("/")[2]
+            if "anubis-auth-%s=ok" % mode in self.headers.get("Cookie", ""):
+                self.send(200, b"<title>Past Anubis %s</title><p>Let in." % mode.encode(), "text/html")
+                return
+            ANUBIS["n"] += 1
+            cid = "019ad7a2-0000-7000-9000-%012d" % ANUBIS["n"]
+            data = hashlib.sha512(b"m%d" % ANUBIS["n"]).hexdigest()
+            ANUBIS["meta"][cid] = data
+            to = ("/.within.website/x/cmd/anubis/api/pass-challenge?challenge=%s&id=%s&redir=%s"
+                  % (data, cid, urllib.parse.quote(p, safe="")))
+            chal = ('{"rules":{"algorithm":"metarefresh","difficulty":1},"challenge":{"id":"%s",'
+                    '"method":"metarefresh","randomData":"%s","difficulty":1}}' % (cid, data))
+            body = ('<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title>'
+                    '<script id="anubis_challenge" type="application/json">%s\n</script></head><body>'
+                    '<h1>Making sure you&#39;re not a bot!</h1>%s</body></html>'
+                    % (chal, '<meta http-equiv="refresh" content="2; url=%s">' % to.replace("&", "&amp;")
+                       if mode == "tag" else ""))
+            hdrs = [("Cache-Control", "no-store"),
+                    ("Set-Cookie", "techaro.lol-anubis-cookie-verification=%s; Path=/; Expires=%s"
+                     % (cid, self.date_time_string(time.time() + 1800)))]
+            if mode == "hdr":
+                hdrs.append(("Refresh", "2; url=" + to))
+            self.send(200, body.encode(), "text/html; charset=utf-8", headers=hdrs)
+        elif p.startswith("/anubismetastat"):
+            self.send(200, b"passed %d rejected %d" % (ANUBIS["mpassed"], ANUBIS["mrejected"]))
         elif p.startswith("/anubisstat"):
             self.send(200, b"passed %d rejected %d" % (ANUBIS["passed"], ANUBIS["rejected"]))
         elif p.startswith("/.within.website/x/cmd/anubis/api/pass-challenge?"):
             q = dict(urllib.parse.parse_qsl(p.split("?", 1)[1]))
             cid = q.get("id", "")
+            if "challenge" in q:        # metarefresh: the data back, no work
+                if (ANUBIS["meta"].get(cid) == q["challenge"]
+                        and "verification=" + cid in self.headers.get("Cookie", "")
+                        and q.get("redir", "").startswith("/anubismeta/")):
+                    ANUBIS["mpassed"] += 1
+                    mode = q["redir"].split("/")[2]
+                    self.send(302, b"", headers=[("Location", q["redir"]),
+                                                 ("Set-Cookie", "techaro.lol-anubis-auth-%s=ok; Path=/" % mode)])
+                else:
+                    ANUBIS["mrejected"] += 1
+                    self.send(403, b"<title>Oh noes!</title><p>Invalid response.", "text/html")
+                return
             data = ANUBIS["issued"].get(cid)
-            h = hashlib.sha256((str(data) + q.get("nonce", "")).encode()).hexdigest()
+            if isinstance(data, tuple):   # "sha256": the data's bytes, the
+                b = bytes.fromhex(data[1])    # nonce 4 bytes (LE if the last
+                n = int(q.get("nonce", "0")) & 0xffffffff     # byte >= $80)
+                h = hashlib.sha256(b + n.to_bytes(4, "little" if b[-1] >= 0x80 else "big")).hexdigest()
+                zeros = int(h, 16) >> (256 - 12) == 0
+            else:
+                h = hashlib.sha256((str(data) + q.get("nonce", "")).encode()).hexdigest()
+                zeros = h.startswith("000")
             if (data and "verification=" + cid in self.headers.get("Cookie", "")
-                    and h == q.get("response") and h.startswith("000")
+                    and h == q.get("response") and zeros
                     and q.get("elapsedTime", "").isdigit()
                     and q.get("redir", "").startswith("http://127.0.0.1:8080/anubis/")):
                 ANUBIS["passed"] += 1

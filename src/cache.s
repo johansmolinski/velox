@@ -110,6 +110,7 @@ HttpGetCached:
 	move.l	#URL_MAX-1,d0
 	jsr	StrCopyN
 	clr.b	g_Resp+r_Location(a4)
+	clr.b	g_Resp+r_Refresh(a4)
 	moveq	#1,d0
 	move.l	d0,g_RespFrom(a4)
 	lea	LogCached(pc),a0

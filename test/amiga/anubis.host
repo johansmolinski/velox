@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Host side of anubis.script: the challenge page comes, Velox finds the
 nonce, the server takes the answer and sets its cookie, and the page
-itself comes then (once: no second challenge)."""
+itself comes then (once: no second challenge); as "fast" (text), then as
+"sha256" (bytes)."""
 import os
 import sys
 import time
@@ -11,7 +12,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from xdrive import Amiga, wait_log  # noqa: E402
 
 r = sys.argv[1]
-log = os.path.join(r, "anubis.log")
 out = open(os.path.join(r, "anubis.driver"), "w")
 
 
@@ -21,18 +21,23 @@ def step(msg):
 
 
 try:
-    lines = wait_log(log, "title Past Anubis", timeout=120)
-    time.sleep(1)
-    bot = [l for l in lines if l.startswith("botcheck ")]
-    step("solved: " + " | ".join(bot))
+    for name, kind in (("anubis", "fast"), ("anubis2", "sha256")):
+        lines = wait_log(os.path.join(r, name + ".log"), "title Past Anubis", timeout=120)
+        bot = [l for l in lines if l.startswith("botcheck ")]
+        step("%s solved: %s" % (kind, " | ".join(bot)))
+        if len(bot) != 1:
+            raise AssertionError("expected one challenge solved")
+        time.sleep(1)
+        Amiga().key("ctrl+q")
+        time.sleep(3)
     stat = urllib.request.urlopen("http://127.0.0.1:8080/anubisstat").read().decode()
     step("server: " + stat)
-    if len(bot) != 1:
-        raise AssertionError("expected one challenge solved")
-    if stat != "passed 1 rejected 0":
-        raise AssertionError("the answer was not taken once")
+    if stat != "passed 2 rejected 0":
+        raise AssertionError("the answers were not taken once each")
     step("ok")
 except Exception as e:
     step("FAIL " + repr(e))
-finally:
-    Amiga().key("ctrl+q")
+    try:
+        Amiga().key("ctrl+q")
+    except Exception:
+        pass

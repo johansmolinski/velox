@@ -549,6 +549,7 @@ HttpReadResponse:
 	clr.l	r_Chunked(a3)
 	clr.b	r_CType(a3)
 	clr.b	r_Location(a3)
+	clr.b	r_Refresh(a3)
 	clr.b	r_ETag(a3)
 	clr.b	r_LastMod(a3)
 	moveq	#-1,d0
@@ -635,7 +636,15 @@ HttpReadResponse:
 	moveq	#ETAG_MAX-1,d0
 	jsr	StrCopyN
 	bra	.hdr
-.h7:	lea	HLastMod(pc),a1
+.h7:	lea	HRefresh(pc),a1		; Refresh: as a meta refresh (the
+	jsr	StrIPrefix		; page's: NavLoad)
+	beq.s	.h7b
+	jsr	SkipSpace
+	lea	r_Refresh(a3),a1
+	move.l	#REFRESH_MAX-1,d0
+	jsr	StrCopyN
+	bra	.hdr
+.h7b:	lea	HLastMod(pc),a1
 	jsr	StrIPrefix
 	beq.s	.h8
 	jsr	SkipSpace
@@ -875,6 +884,7 @@ HLastMod:		dc.b	"last-modified:",0
 HDate:			dc.b	"date:",0
 HExpires:		dc.b	"expires:",0
 HCacheCtl:		dc.b	"cache-control:",0
+HRefresh:		dc.b	"refresh:",0
 SNoStore:		dc.b	"no-store",0
 SNoCache:		dc.b	"no-cache",0
 SMaxAge:		dc.b	"max-age=",0

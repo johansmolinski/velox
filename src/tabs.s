@@ -70,7 +70,8 @@ TabTab:
 	TS	g_Resp+r_Url,g_Resp+r_Location
 	TS	g_Resp+r_Location,g_Resp+r_ETag
 	TS	g_Resp+r_ETag,g_Resp+r_LastMod
-	TS	g_Resp+r_LastMod,g_Resp+r_MaxAge
+	TS	g_Resp+r_LastMod,g_Resp+r_Refresh
+	TS	g_Resp+r_Refresh,g_Resp+r_MaxAge
 	TB	g_Resp+r_MaxAge,g_DcETag
 	TS	g_DcETag,g_DcLM
 	TS	g_DcLM,g_CondETag
@@ -98,7 +99,8 @@ TO_FRAG	equ	TBBIN-(g_PageUrl-g_FragName)	; (TabHistBase)
 	TS	g_RespSave+r_Url,g_RespSave+r_Location
 	TS	g_RespSave+r_Location,g_RespSave+r_ETag
 	TS	g_RespSave+r_ETag,g_RespSave+r_LastMod
-	TS	g_RespSave+r_LastMod,g_RespSave+r_MaxAge
+	TS	g_RespSave+r_LastMod,g_RespSave+r_Refresh
+	TS	g_RespSave+r_Refresh,g_RespSave+r_MaxAge
 	TB	g_RespSave+r_MaxAge,g_ImgUrl
 	TS	g_ImgUrl,g_ImgKey
 	TS	g_ImgKey,g_RefreshUrl

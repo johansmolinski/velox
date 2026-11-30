@@ -27,3 +27,8 @@ botcheck test/unit/html/basic.html http://h.example/
 # with challenge.nonce, then the page again
 botcheck test/unit/html/bgcheck.html https://www.99musik.se/
 cookies https://www.99musik.se/
+# Anubis's "sha256" (WebAssembly in browsers): the data hex-decoded, the
+# nonce 4 bytes after it, little-endian if the data's last byte is from
+# $80 (here), else big-endian; the difficulty in zero bits (8 here)
+botcheck test/unit/html/anubissha.html https://anubis.techaro.lol/
+botcheck test/unit/html/anubisshabe.html https://anubis.techaro.lol/

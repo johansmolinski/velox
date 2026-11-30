@@ -98,6 +98,9 @@ bs_Id		rs.b	68		; Anubis: the challenge's id
 bs_Sep		rs.b	8		; cfg: between the data and the nonce,
 bs_Chal		rs.b	164		; the data,
 bs_Tpl		rs.b	192		; the cookie (%s: data, separator, nonce)
+bs_Bin		rs.w	1		; Anubis's "sha256": the data hex-decoded
+					; (in bs_Chal), the nonce 4 bytes: 1 big-,
+					; 2 little-endian (0: text, decimal)
 BS_SIZE		rs.b	0
 
 BotSolve:
@@ -111,28 +114,40 @@ BotSolve:
 	lea	(a2,d1.l),a3		; a3 = its end
 	clr.b	bs_Sep(a5)
 	clr.b	bs_Tpl(a5)
+	clr.w	bs_Bin(a5)
 	lea	MkCfg(pc),a1		; a cfg challenge?
 	bsr	.find
 	bne	.cfg
-	lea	JAlgo(pc),a1		; SHA-256: "fast" or "slow"
-	bsr	.find
-	beq	.fail
+	lea	JAlgo(pc),a1		; SHA-256: "fast" or "slow" (the data
+	bsr	.find			; as text, the nonce in decimal), or
+	beq	.fail			; "sha256" (bytes: bs_Bin)
 	move.l	d0,a0
 	move.l	(a0),d0
 	cmp.l	#'fast',d0
 	beq.s	.alg
 	cmp.l	#'slow',d0
+	beq.s	.alg
+	cmp.l	#'sha2',d0
 	bne	.fail
+	cmp.w	#'56',4(a0)
+	bne	.fail
+	addq.l	#2,a0
+	move.w	#1,bs_Bin(a5)
 .alg:	cmp.b	#'"',4(a0)
 	bne	.fail
-	lea	JDiff(pc),a1		; zero hex digits wanted
-	bsr	.find
+	lea	JDiff(pc),a1		; zero hex digits wanted ("sha256":
+	bsr	.find			; zero bits)
 	beq	.fail
 	move.l	d0,a0
 	jsr	ParseDec
 	tst.l	d1
 	beq	.fail
+	tst.w	bs_Bin(a5)
+	bne.s	.bits
 	cmp.l	#8,d0			; (8: 4 billion tries on average)
+	bhi	.fail
+	lsl.l	#2,d0
+.bits:	cmp.l	#32,d0
 	bhi	.fail
 	bsr	DiffMask
 	lea	JRandom(pc),a1		; the data (before v1.21: "challenge")
@@ -159,7 +174,31 @@ BotSolve:
 .ic:	move.b	(a0)+,(a1)+
 .ice:	dbf	d0,.ic
 	clr.b	(a1)
-.noid:	lea	bs_Mid(a5),a0		; the data's full blocks: once
+.noid:	tst.w	bs_Bin(a5)		; "sha256": the data's bytes
+	beq.s	.hashp
+	cmp.l	#160,d7
+	bhi	.fail
+	move.l	d6,a0
+	lea	bs_Chal(a5),a1
+	move.l	a1,d6
+	lsr.l	#1,d7
+	beq	.fail
+	move.l	d7,d1
+	bra.s	.hde
+.hd:	move.b	(a0)+,d0
+	bsr	HexNib
+	bmi	.fail
+	lsl.b	#4,d0
+	move.b	d0,(a1)
+	move.b	(a0)+,d0
+	bsr	HexNib
+	bmi	.fail
+	or.b	d0,(a1)+
+.hde:	dbf	d1,.hd
+	tst.b	-1(a1)			; the last byte from $80: little-endian
+	bpl.s	.hashp
+	move.w	#2,bs_Bin(a5)
+.hashp:	lea	bs_Mid(a5),a0		; the data's full blocks: once
 	bsr	Sha256Init
 	move.l	d6,a2
 	moveq	#63,d4
@@ -194,8 +233,17 @@ BotSolve:
 	bsr	.status
 .try:	lea	bs_Tail(a5,d4.l),a0
 	move.l	d2,d0
+	move.w	bs_Bin(a5),d1
+	bne.s	.nb
 	jsr	FmtUDec
-	move.l	a0,d6
+	bra.s	.nt
+.nb:	subq.w	#1,d1			; 4 bytes, big- or little-endian
+	beq.s	.nbe
+	ror.w	#8,d0
+	swap	d0
+	ror.w	#8,d0
+.nbe:	move.l	d0,(a0)+
+.nt:	move.l	a0,d6
 	lea	bs_Tail(a5),a1
 	sub.l	a1,d6			; d6 = the bytes to hash now
 	lea	bs_Mid(a5),a0
@@ -372,6 +420,7 @@ BotSolve:
 	beq	.fail
 	cmp.l	#8,d0
 	bhi	.fail
+	lsl.l	#2,d0
 	bsr	DiffMask
 	bra	.noid
 
@@ -524,17 +573,39 @@ LogBot:		dc.b	"botcheck",0
 
 ;--------------------------------------------------------------------
 ; DiffMask - (BotSolve) d3 = the bits of a hash's first long that must
-; be 0 for d0 zero hex digits (8 at most)
+; be 0 for d0 zero bits (32 at most)
 ;--------------------------------------------------------------------
 DiffMask:
 	moveq	#0,d3
-	lsl.l	#2,d0
+	tst.l	d0
 	beq.s	.x
 	moveq	#32,d1
 	sub.l	d0,d1
 	moveq	#-1,d3
 	lsl.l	d1,d3
 .x:	rts
+
+;--------------------------------------------------------------------
+; HexNib - a hex digit's value (d1, a1 kept)
+; In: d0.b = the digit; Out: d0 = 0-15, or -1 if it is none (CCR set)
+;--------------------------------------------------------------------
+HexNib:
+	cmp.b	#'0',d0
+	blo.s	.no
+	cmp.b	#'9',d0
+	bls.s	.dig
+	or.b	#$20,d0			; (A-F as a-f)
+	cmp.b	#'a',d0
+	blo.s	.no
+	cmp.b	#'f',d0
+	bhi.s	.no
+	sub.b	#'a'-10,d0
+	bra.s	.y
+.dig:	sub.b	#'0',d0
+.y:	and.l	#15,d0
+	rts
+.no:	moveq	#-1,d0
+	rts
 
 ;--------------------------------------------------------------------
 ; Building BotSolve's URL: a2 = where it goes on, a3 = its end (kept

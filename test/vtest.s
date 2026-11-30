@@ -1794,11 +1794,24 @@ CmdBotCheck:
 .none:	lea	MsgNoChal(pc),a0
 	jmp	PutStr
 .no:	lea	MsgNotSolved(pc),a0
-	jmp	PutStr
+	jsr	PutStr
+	move.l	g_RefreshTicks(a4),d0	; (a refresh it has instead)
+	beq.s	.nr
+	lea	MsgRefresh(pc),a0
+	jsr	PutStr
+	move.l	g_RefreshTicks(a4),d0
+	jsr	PutNum
+	moveq	#' ',d0
+	jsr	PutChar
+	lea	g_RefreshUrl(a4),a0
+	jsr	PutStr
+.nr:	clr.l	g_RefreshTicks(a4)
+	rts
 
 SElapsed:	dc.b	"&elapsedtime=",0
 MsgNoChal:	dc.b	"no challenge",0
 MsgNotSolved:	dc.b	"not solved",0
+MsgRefresh:	dc.b	", refresh in ticks: ",0
 	even
 
 	section	bss,bss

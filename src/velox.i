@@ -47,6 +47,7 @@ VERSION_DATE	MACRO
 	ENDM
 
 URL_MAX		equ	2048		; max URL length incl. NUL
+REFRESH_MAX	equ	512		; a Refresh header (r_Refresh)
 LINE_MAX	equ	1024		; max HTTP header line we keep
 HOST_MAX	equ	256
 CONN_BUFSIZE	equ	4096
@@ -195,6 +196,7 @@ r_Url		rs.b	URL_MAX		; final URL after redirects
 r_Location	rs.b	URL_MAX		; Location header
 r_ETag		rs.b	ETAG_MAX	; ETag (for the disk cache)
 r_LastMod	rs.b	LASTMOD_MAX	; Last-Modified
+r_Refresh	rs.b	REFRESH_MAX	; Refresh header ("2; url=...")
 r_MaxAge	rs.l	1		; Cache-Control max-age (s), -1 none
 r_NoStore	rs.l	1		; Cache-Control: no-store
 r_Date		rs.l	1		; Date (seconds since 1978) or 0

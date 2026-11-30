@@ -27,3 +27,8 @@ botcheck test/unit/html/basic.html http://h.example/ => no challenge
 # with challenge.nonce, then the page again
 botcheck test/unit/html/bgcheck.html https://www.99musik.se/ => https://www.99musik.se/
 cookies https://www.99musik.se/ => Cookie: _bg=1797764652.ca73c04edd22653216914cc85c4f912ceb549f1dc117883379ecf9bbf5ee3ff7.154
+# Anubis's "sha256" (WebAssembly in browsers): the data hex-decoded, the
+# nonce 4 bytes after it, little-endian if the data's last byte is from
+# $80 (here), else big-endian; the difficulty in zero bits (8 here)
+botcheck test/unit/html/anubissha.html https://anubis.techaro.lol/ => /.within.website/x/cmd/anubis/api/pass-challenge?id=01a22ca3-3ce8-7919-b4fa-7ef9b0b07369&response=0087ed8f2d8098864c5bbad496ca22dd08143388899f455f11c1cfdf3478c383&nonce=199&redir=https%3a%2f%2fanubis.techaro.lol%2f&elapsedTime=
+botcheck test/unit/html/anubisshabe.html https://anubis.techaro.lol/ => /.within.website/x/cmd/anubis/api/pass-challenge?id=01a22ca3-3ce8-7919-b4fa-7ef9b0b07369&response=00b48d7a3a351c6034a88c3881dd821d2ed4b3024b4bd261ec07046d4964d0cf&nonce=296&redir=https%3a%2f%2fanubis.techaro.lol%2f&elapsedTime=

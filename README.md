@@ -82,7 +82,7 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
   window's scroller move; a link with a target loads that frame only
   (also one set by an `onclick="target='main';"`, as old framed sites
   do), and Back undoes that. Iframes are links to their
-  pages. `<meta>` refresh redirects
+  pages. `<meta>` refresh and Refresh header redirects
 - Tabs, each loading on its own, all at once (pages, style sheets,
   images, frames): Shift-click or the middle button opens a link in a
   tab behind, `target="_blank"` in a new tab, and a target name in the

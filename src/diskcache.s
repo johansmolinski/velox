@@ -515,6 +515,7 @@ DcLoad:
 	moveq	#63,d0
 	jsr	StrCopyN
 	clr.b	g_Resp+r_Location(a4)
+	clr.b	g_Resp+r_Refresh(a4)
 	move.l	#200,g_Resp+r_Status(a4)
 	move.l	d4,d1
 	DOS	Close

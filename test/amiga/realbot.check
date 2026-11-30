@@ -1,0 +1,5 @@
+#!/bin/sh
+# realbot (manual): shows what happened
+d=$(dirname "$1")
+sed 's/^/driver: /' "$d/realbot.driver"
+grep -qx ok "$d/realbot.driver"

@@ -848,7 +848,13 @@ NavLoad:
 .err:	bsr	ErrorPage
 	lea	g_NavUrl(a4),a0
 	bra.s	.built
-.ok:	cmp.l	#1,g_IncState(a4)	; shown while it came: the rest
+.ok:	tst.b	g_Resp+r_Refresh(a4)	; a Refresh header
+	beq.s	.okr
+	movem.l	d0,-(sp)
+	lea	g_Resp+r_Refresh(a4),a0
+	bsr	RefreshSet
+	movem.l	(sp)+,d0
+.okr:	cmp.l	#1,g_IncState(a4)	; shown while it came: the rest
 	bne.s	.whole
 	move.l	d0,g_PageStatus(a4)	; (401: see below)
 	bra	.inc
@@ -951,6 +957,7 @@ MsgAuth:	dc.b	"Login needed: put user:password@ before the host name",0
 MsgOffline:	dc.b	"Not reachable: the copy from the cache is shown",0
 MsgNewer:	dc.b	"A newer version of this page is there: Reload shows it",0
 LogDisk:	dc.b	"diskcache",0
+LogRefresh:	dc.b	"refresh",0
 LogSame:	dc.b	"unchanged",0
 	even
 
@@ -1358,22 +1365,28 @@ FrameLink:
 
 ; MetaRefresh - <meta> a2: content="5; url=next.html" (up to 10 s)
 MetaRefresh:
-	movem.l	d2/a3,-(sp)
 	move.l	a2,a0
 	lea	AnHttpEquiv(pc),a1
 	jsr	DomGetAttr
 	tst.l	d0
-	beq	.x
+	beq.s	.x
 	move.l	d0,a0
 	lea	SRefresh(pc),a1
 	jsr	StrIPrefix
-	beq	.x
+	beq.s	.x
 	move.l	a2,a0
 	lea	AnContent(pc),a1
 	jsr	DomGetAttr
 	tst.l	d0
-	beq	.x
+	beq.s	.x
 	move.l	d0,a0
+	bra.s	RefreshSet
+.x:	rts
+
+; RefreshSet - a refresh (a <meta>'s content, a Refresh header) a0:
+; "5; url=next.html" (up to 10 s): g_RefreshUrl, g_RefreshTicks
+RefreshSet:
+	movem.l	d2/a3,-(sp)
 	bsr	.blanks
 	jsr	ParseDec		; seconds
 	move.l	d0,d2
@@ -1434,6 +1447,10 @@ MetaRefresh:
 	bne.s	.t
 	moveq	#1,d2
 .t:	move.l	d2,g_RefreshTicks(a4)
+	lea	LogRefresh(pc),a0	; (for tests)
+	suba.l	a1,a1
+	move.l	d2,d0
+	jsr	LogEvent
 .x:	movem.l	(sp)+,d2/a3
 	rts
 .blanks:

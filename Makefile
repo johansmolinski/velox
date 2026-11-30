@@ -42,7 +42,7 @@ build/deployed: $(TARGET)
 	  scp -q -o BatchMode=yes -o ConnectTimeout=3 $(TARGET) $(DEPLOY) \
 	    && touch $@ && echo "deployed to $(DEPLOY)" \
 	    || echo "not deployed: $(DEPLOY) cannot be reached"; \
-	else touch $@; fi
+	fi
 
 $(TARGET): build/main.o $(CORE)
 	$(VLINK) $(LDFLAGS) -o $@ $^

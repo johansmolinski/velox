@@ -49,14 +49,18 @@ text 125 264 72 10 8 f1 s0 c000000 "purposes."
 # opacity: 0 positioned: hidden, unless it holds an image (a script
 # would show it) or a later rule sets it back
 layout test/unit/layout/fadein.html 400 => 
-height 120
-text 10 28 40 10 8 f1 s1 c0000ee L "Alpha"
-img  20 28 50 20 20 f1 s1 c0000ee L
-text 40 28 32 10 8 f1 s1 c0000ee L "Beta"
-img  50 28 50 20 20 f1 s1 c0000ee L
-text 80 8 32 10 8 f1 s0 c000000 "Help"
-text 100 8 72 10 8 f1 s0 c000000 "Slide one"
-text 110 8 32 10 8 f1 s0 c000000 "Half"
+height 132
+text 22 28 40 10 8 f1 s1 c0000ee L "Alpha"
+img  10 68 50 20 20 f1 s1 c0000ee L
+text 22 210 32 10 8 f1 s1 c0000ee L "Beta"
+img  10 242 50 20 20 f1 s1 c0000ee L
+text 42 8 32 10 8 f1 s0 c000000 "Help"
+text 62 8 72 10 8 f1 s0 c000000 "Slide one"
+text 72 8 32 10 8 f1 s0 c000000 "Half"
+rect 92 8 384 10 0 f0 s0 c8c8c8c
+text 92 8 40 10 8 f1 s0 cffffff "Label"
+rect 112 8 384 10 0 f0 s0 cff7777
+text 112 8 32 10 8 f1 s0 c000000 "Pink"
 
 # :not() :is() :where() and structural pseudo-classes
 layout test/unit/layout/selectors.html 600 => 

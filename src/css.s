@@ -2791,19 +2791,37 @@ CssApply:
 	cmp.b	#12,d1
 	beq.s	.hide
 	btst	#4,d0
-	beq.s	.x
+	seq	d0			; (d0.l = 0: it holds an image)
+	extb.l	d0
+	bne.s	.tile
 	move.l	a5,a0
 	bsr	ShownLater
+	beq.s	.hide
+	moveq	#0,d0
+.tile:	tst.w	st_Width(a3)		; a positioned block of a width
+	beq.s	.x			; given, with an image: a tile a
+	move.b	st_Display(a3),d1	; script places beside the others
+	cmp.b	#DISP_BLOCK,d1		; (a grid of thumbnails): an
+	beq.s	.ib			; inline-block
+	cmp.b	#DISP_LISTITEM,d1
 	bne.s	.x
+.ib:	tst.l	d0
+	beq.s	.iblk
+	move.l	a5,a0
+	bsr	ShownLater
+	beq.s	.x
+.iblk:	bset	#7,st_Flags(a3)		; (SF_IBLK)
+	move.b	#DISP_INLINE,st_Display(a3)
+	bra.s	.x
 .hide:	move.b	#DISP_NONE,st_Display(a3)
 .x:	PROFE	19
 	movem.l	(sp)+,d2-d3/a2-a3/a5
 	rts
 
-; ShownLater - (CssApply) is element a0 (positioned, opacity: 0) content
-; a script would show: it holds an <img> (thumbnails a script lays out,
-; then fades in) or it is still open (its content not all parsed: an
-; <img> may come)?
+; ShownLater - (CssApply) is positioned element a0 content a script
+; would place (and, with opacity: 0, show): it holds an <img>
+; (thumbnails a script lays out, then fades in) or it is still open
+; (its content not all parsed: an <img> may come)?
 ; Out: d0 = 1 if so (CCR set)
 ShownLater:
 	move.l	g_Depth(a4),d0

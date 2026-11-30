@@ -1,0 +1,5 @@
+#!/bin/sh
+# checks for masonry.script; $1 = result file
+d=$(dirname "$1")
+sed 's/^/driver: /' "$d/masonry.driver"
+grep -qx ok "$d/masonry.driver"

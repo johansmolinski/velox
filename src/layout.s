@@ -31,7 +31,7 @@
 	ENDC
 	xref	StyleRoot,StyleCompute,BufClear,BufReserve,PageAlloc,FmtDec,StyleOf
 	xref	DomGetAttr,ParseDec,LayoutTable,CssApply,CssTableMode
-	xref	IsAtomic,InlineBlock,ImgIsLazy
+	xref	IsAtomic,InlineBlock,ImgIsLazy,ImgNoteBasis
 	xref	FormIsControl,FormControlSize,CssInvalidate,TaskPoll,BufFree,LogEvent
 	xref	ViewSelect,LayoutFlex,LayoutGrid,PseudoApply,ContentText
 
@@ -1614,7 +1614,15 @@ LayoutReplaced:
 	cmp.w	#TAG_SVG,n_Tag(a5)	; (an <svg> in the page: an image too)
 	bne.s	.notimg
 .img:
-	move.l	n_Data2(a5),d0		; loaded: its size
+	tst.w	st_Width(a3)		; a percent width or max-width: of
+	bmi.s	.pct			; this width (ImgBox: the size it is
+	tst.w	st_MaxW(a3)		; fetched at)
+	bpl.s	.npct
+.pct:	move.l	g_LayRight(a4),d0
+	sub.l	g_LayLeft(a4),d0
+	move.l	a5,a0
+	jsr	ImgNoteBasis
+.npct:	move.l	n_Data2(a5),d0		; loaded: its size
 	beq.s	.unl
 	move.l	d0,a0
 	moveq	#0,d2

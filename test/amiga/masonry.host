@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Host side of masonry.script: the thumbnails' size, then clicks on two
+of them follow their links."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "masonry.log")
+out = open(os.path.join(r, "masonry.driver"), "w")
+U = "http://127.0.0.1:8080/"
+GO = os.path.join(r, "masonry.go")
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def lines():
+    return open(log, "rb").read().decode("latin-1").split("\n")
+
+
+def origin():
+    ls = lines()
+    x = int([l for l in ls if l.startswith("pagex ")][-1].split()[1])
+    y = int([l for l in ls if l.startswith("pagey ")][-1].split()[1])
+    return x, y
+
+
+CLICKS = [0]
+
+
+def click(px, py):
+    """a click at page position px/py (the Amiga runs masonry.goN)"""
+    x, y = origin()
+    x += px
+    y += py
+    CLICKS[0] += 1
+    with open(GO + str(CLICKS[0]), "w") as f:
+        f.write("VELOX:mouse %d %d\nWait 1\nVELOX:mouse %d %d DOWN\n"
+                "VELOX:mouse %d %d UP\n" % (x, y, x, y, x, y))
+    time.sleep(3)
+
+
+def back():
+    n = count("page " + U + "masonry.html")
+    a.key("BackSpace")
+    wait_log(log, "page " + U + "masonry.html", n + 1, timeout=30)
+    time.sleep(2)
+
+
+def count(prefix):
+    return len([x for x in lines() if x.startswith(prefix)])
+
+
+try:
+    a = Amiga()
+    wait_log(log, "page " + U + "masonry.html", timeout=60)
+    wait_log(log, "images ", timeout=60)
+    time.sleep(2)
+    a.shot(os.path.join(r, "masonry.png"))
+    # photo.jpg (640x480) in tiles of half the page: one size for all,
+    # less than half the window's 614, its aspect kept
+    sizes = set(int(l.split()[1]) for l in lines() if l.startswith("imgsize"))
+    if len(sizes) != 1:
+        raise AssertionError("sizes %r" % sizes)
+    w, h = divmod(sizes.pop(), 1000)
+    if not (250 < w < 307) or abs(h - w * 480 // 640) > 1:
+        raise AssertionError("decoded at %dx%d" % (w, h))
+    step("thumbnails decoded at %dx%d" % (w, h))
+    # the first row: the second thumbnail on the right, the first on
+    # the left
+    click(450, 140)
+    wait_log(log, "page " + U + "second.html?2", timeout=30)
+    step("a click on the second thumbnail follows its link")
+    back()
+    click(150, 140)
+    wait_log(log, "page " + U + "second.html?1", timeout=30)
+    step("a click on the first thumbnail follows its link")
+    a.key("ctrl+q")
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        Amiga().key("ctrl+q")
+    except Exception:
+        pass
+open(os.path.join(r, "masonry.end"), "w").close()

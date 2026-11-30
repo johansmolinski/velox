@@ -1,0 +1,30 @@
+; masonry: thumbnails a script would lay out (positioned, opacity: 0,
+; a calc() width in percent): shown side by side, decoded at the width
+; they are shown at, their links followed (test/amiga/masonry.host
+; writes the mouse commands, masonry.goN)
+Echo >VELOX:r/masonry.txt "masonry"
+FailAt 21
+Delete >NIL: VELOX:r/masonry.go#? VELOX:r/masonry.end
+Echo >VELOX:r/masonry.start ""
+Run >NIL: VELOX:velox http://127.0.0.1:8080/masonry.html LOG=VELOX:r/masonry.log
+Lab w1
+IF EXISTS VELOX:r/masonry.end
+  Skip done
+EndIF
+IF NOT EXISTS VELOX:r/masonry.go1
+  Wait 1
+  Skip w1 BACK
+EndIF
+Execute VELOX:r/masonry.go1
+Lab w2
+IF EXISTS VELOX:r/masonry.end
+  Skip done
+EndIF
+IF NOT EXISTS VELOX:r/masonry.go2
+  Wait 1
+  Skip w2 BACK
+EndIF
+Execute VELOX:r/masonry.go2
+Lab done
+Wait 3
+Echo >>VELOX:r/masonry.txt "done"

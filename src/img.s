@@ -39,7 +39,8 @@ bmh_Height		equ	2
 	xdef	ProfRead,ProfLog
 	ENDC
 	xdef	ImagesStop,ImagesStart,ImagesStep,ImagesPending,ImagesFree,ImagePaint
-	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy
+	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy,ImgNoteBasis
+	xref	DomAddAttr,AtLayW
 	xref	KeepEvict,DcPeek
 	xref	PageAlloc,DomGetAttr,UrlResolve,HttpGetCached,ParseDec,BufFree
 	xref	GuiProgSet,GuiBgCame
@@ -1807,6 +1808,7 @@ WantedSize:
 	move.l	d0,d5
 	bra.s	.max
 .hfromw:
+	moveq	#1,d6			; (the layout had no height)
 	move.l	d3,d5			; h = h0 * w / w0
 	mulu.l	d4,d5
 	divu.l	d2,d5
@@ -1870,7 +1872,9 @@ WantedSize:
 
 ;--------------------------------------------------------------------
 ; ImgBox - the size <img> a5 is to be shown at as its style says
-; (width=, height=, CSS): in pixels, 0 if not given (or a percent).
+; (width=, height=, CSS): in pixels, 0 if not given (or a percent
+; height; a percent width is of the width the layout noted:
+; ImgNoteBasis, 0 before).
 ; The page's icon (in <head>, FavAdd) is FAV_SIZE square, whatever the
 ; page's CSS says of img (img { height: auto } made it 48x48)
 ; Out: d0 = width << 16 | height, d1 = max-width << 16 | max-height
@@ -1884,12 +1888,20 @@ ImgBox:
 	move.l	#FAV_SIZE<<16|FAV_SIZE,d0
 	moveq	#0,d1
 	rts
-.css:	movem.l	d2/a2,-(sp)
+.css:	movem.l	d2-d3/a2,-(sp)
 	lea	-STYLE_SIZEOF(sp),sp
 	move.l	a5,a0
 	move.l	sp,a2
 	jsr	ElemStyle
 	beq.s	.attr
+	move.l	a5,a0			; d3 = what percent widths are of
+	lea	AtLayW,a1
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.nb
+	move.l	d0,a0
+	jsr	ParseDec
+.nb:	move.l	d0,d3
 	move.l	st_MaxW(sp),d0		; (st_MaxW, st_MaxH)
 	bsr.s	.pos
 	move.l	d0,d2
@@ -1909,16 +1921,55 @@ ImgBox:
 	move.l	d2,d0
 	moveq	#0,d1
 .x:	lea	STYLE_SIZEOF(sp),sp
-	movem.l	(sp)+,d2/a2
+	movem.l	(sp)+,d2-d3/a2
 	rts
-.pos:	tst.w	d0			; negative words (percent): 0
+.pos:	tst.w	d0			; a percent height: 0
 	bpl.s	.p1
 	clr.w	d0
 .p1:	swap	d0
-	tst.w	d0
+	tst.w	d0			; a percent width: of d3
 	bpl.s	.p2
-	clr.w	d0
+	moveq	#0,d1
+	sub.w	d0,d1
+	mulu.l	d3,d1
+	divu.l	#100,d1
+	cmp.l	#$7fff,d1
+	bls.s	.p3
+	move.w	#$7fff,d1
+.p3:	move.w	d1,d0
 .p2:	swap	d0
+	rts
+
+;--------------------------------------------------------------------
+; ImgNoteBasis - (LayoutReplaced) note on <img> a0 the width d0 its
+; percent width and max-width are of (its container's), for ImgBox: the
+; size it is fetched and decoded at (an attribute of its own, AtLayW)
+;--------------------------------------------------------------------
+ImgNoteBasis:
+	movem.l	d2/a2,-(sp)
+	move.l	d0,d2
+	move.l	a0,a2
+	move.l	n_Data(a2),d0		; noted before: the same buffer
+.l:	beq.s	.new
+	move.l	d0,a0
+	cmp.l	#AtLayW,at_Name(a0)
+	beq.s	.set
+	move.l	at_Next(a0),d0
+	bra.s	.l
+.new:	moveq	#12,d0			; (FmtDec's)
+	jsr	PageAlloc
+	beq.s	.x
+	move.l	d0,-(sp)
+	move.l	a2,a0
+	lea	AtLayW,a1
+	jsr	DomAddAttr
+	movem.l	(sp)+,a0
+	beq.s	.x
+	bra.s	.fmt
+.set:	move.l	at_Value(a0),a0
+.fmt:	move.l	d2,d0
+	jsr	FmtDec
+.x:	movem.l	(sp)+,d2/a2
 	rts
 
 ;--------------------------------------------------------------------

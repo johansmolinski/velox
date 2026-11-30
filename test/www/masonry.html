@@ -1,0 +1,16 @@
+<!doctype html><html><head><title>Masonry</title><style>
+body{margin:0}
+#main{margin:0;overflow:hidden;position:relative}
+#tiles{height:100vh;padding:1px 15px;position:relative;margin:0}
+#tiles li{background-color:#eee;margin:0 0 7px;opacity:0;position:absolute;width:300px;list-style:none}
+@media screen and (max-width:943px){#tiles li{width:calc(25% - 6px)}}
+@media screen and (max-width:851px){#tiles li{width:calc(33.33333% - 5px)}}
+@media screen and (max-width:644px){#tiles li{width:calc(50% - 5px)}}
+@media screen and (max-width:600px){#tiles li{width:calc(100% - 12px)}}
+#tiles li.first{opacity:1}
+#tiles li a{display:block;height:100%;position:relative}
+#tiles li a img{border:none;display:block;height:100%;object-fit:cover;width:100%}
+#tiles li .h2{background:#00000073;color:#fff;display:block;margin:0;padding:4px 12px;position:absolute;z-index:2}
+</style></head><body><h1>Masonry</h1><div id=main><ul id=tiles>
+<li class=first style="aspect-ratio: 300/450;"><a href="second.html?1"><span class=h2>One</span><img src="photo.jpg" data-src="photo.jpg" alt="One pics" width=300 height=450></a></li><li style="aspect-ratio: 300/450;"><a href="second.html?2"><span class=h2>Two</span><img src="test.png" data-src="photo.jpg" alt="Two pics" width=300 height=450></a></li><li style="aspect-ratio: 300/450;"><a href="second.html?3"><span class=h2>Three</span><img src="test.png" data-src="photo.jpg" alt="Three pics" width=300 height=450></a></li><li style="aspect-ratio: 300/450;"><a href="second.html?4"><span class=h2>Four</span><img src="test.png" data-src="photo.jpg" alt="Four pics" width=300 height=451></a></li><li style="aspect-ratio: 300/450;"><a href="second.html?5"><span class=h2>Five</span><img src="test.png" data-src="photo.jpg" alt="Five pics" width=300 height=450></a></li><li style="aspect-ratio: 300/450;"><a href="second.html?6"><span class=h2>Six</span><img src="test.png" data-src="photo.jpg" alt="Six pics" width=300 height=450></a></li>
+</ul></div><p>After the grid</p></body></html>

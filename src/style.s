@@ -546,9 +546,13 @@ ParseColor:
 	addq.l	#1,a2
 	bsr	HexRun			; d0 = value, d1 = digits
 	cmp.w	#6,d1
-	beq.s	.ok
+	beq	.ok
+	cmp.w	#8,d1
+	beq.s	.hex8
+	cmp.w	#4,d1
+	beq.s	.hex4
 	cmp.w	#3,d1
-	bne.s	.bad
+	bne	.bad
 	; #rgb -> #rrggbb
 	move.l	d0,d2
 	moveq	#0,d0
@@ -605,6 +609,39 @@ ParseColor:
 .nskip1:
 	subq.l	#1,a1			; back on the NUL
 	bra.s	.nskip
+.hex4:	move.l	d0,d3			; #rgba -> #rrggbbaa
+	moveq	#0,d0
+	moveq	#3,d4
+.h4:	rol.w	#4,d3			; (r, g, b, a: each x 17)
+	moveq	#15,d1
+	and.l	d3,d1
+	mulu.w	#17,d1
+	lsl.l	#8,d0
+	or.l	d1,d0
+	dbf	d4,.h4
+.hex8:	moveq	#0,d3			; #rrggbbaa: not opaque, mixed with
+	move.b	d0,d3			; white as ColorFn's
+	beq.s	.bad			; (transparent: as if none)
+	lsr.l	#8,d0
+	move.l	d0,d2
+	lsl.l	#8,d2			; d2 = $RRGGBB00
+	move.l	#255,d1			; a2 = white x (1 - a), rounded
+	sub.l	d3,d1
+	mulu.w	#255,d1
+	add.l	#127,d1
+	move.l	d1,a2
+	moveq	#0,d0
+	moveq	#2,d4
+.mx:	rol.l	#8,d2			; (r, g, b)
+	moveq	#0,d1
+	move.b	d2,d1
+	mulu.w	d3,d1			; c x a + white x (1 - a)
+	add.l	a2,d1
+	divu.w	#255,d1
+	lsl.l	#8,d0
+	move.b	d1,d0
+	dbf	d4,.mx
+	bra.s	.ok
 .bad:	moveq	#-1,d0
 .ok:	movem.l	(sp)+,d2-d4/a2
 	rts
@@ -1078,13 +1115,20 @@ ColorNames:
 ; In:  a0 = text, d0.w = em in pixels
 ; Out: d0 = pixels (or percent), d1 = 1 if percent, 0 otherwise.
 ;      Units: px (default), em, rem, ex, pt, %.  Up to two decimals.
+;      calc(): ParseCalc.
 ;--------------------------------------------------------------------
 ParseLength:
 	movem.l	d2-d4,-(sp)
 	moveq	#0,d4
 	move.w	d0,d4			; em
 	jsr	SkipSpace
-	moveq	#0,d3			; sign
+	lea	SCalc(pc),a1
+	jsr	StrIPrefix		; (a0 after it)
+	beq.s	.nc
+	move.l	d4,d0
+	bsr	ParseCalc
+	bra	.x
+.nc:	moveq	#0,d3			; sign
 	cmp.b	#'-',(a0)
 	bne.s	.pos
 	moveq	#1,d3
@@ -1147,4 +1191,58 @@ ParseLength:
 	beq.s	.x
 	neg.l	d0
 .x:	movem.l	(sp)+,d2-d4
+	rts
+
+; ParseCalc - (ParseLength) the terms of calc( (a0 after it, d0.w = em)
+; added: lengths, percents, nested calc().  With a percent the result
+; is its percent part (the lengths cannot be added to it here:
+; calc(50% - 5px) is 50%).  * and / are not understood: 0.
+; Out: as ParseLength's (d1 = 1 if percent), a0 after the ")"
+ParseCalc:
+	movem.l	d2-d6,-(sp)
+	moveq	#0,d6
+	move.w	d0,d6			; d6 = em
+	moveq	#0,d2			; d2 = lengths, d3 = percents
+	moveq	#0,d3
+	moveq	#0,d4			; d4 = a percent seen
+	moveq	#0,d5			; d5 = the term is subtracted
+.t:	move.l	d6,d0
+	bsr	ParseLength		; (a0 at its unit)
+	tst.l	d5
+	beq.s	.add
+	neg.l	d0
+.add:	tst.l	d1
+	beq.s	.len
+	moveq	#1,d4
+	add.l	d0,d3
+	bra.s	.u
+.len:	add.l	d0,d2
+.u:	move.b	(a0),d0			; the unit
+	cmp.b	#')',d0
+	beq.s	.sp
+	cmp.b	#' ',d0
+	bls.s	.sp
+	addq.l	#1,a0
+	bra.s	.u
+.sp:	jsr	SkipSpace
+	move.b	(a0)+,d0
+	cmp.b	#')',d0
+	beq.s	.end
+	moveq	#0,d5
+	cmp.b	#'+',d0
+	beq.s	.t
+	moveq	#1,d5
+	cmp.b	#'-',d0
+	beq.s	.t
+	subq.l	#1,a0			; (not past the end)
+	moveq	#0,d0			; not understood
+	moveq	#0,d1
+	bra.s	.x
+.end:	move.l	d2,d0
+	moveq	#0,d1
+	tst.l	d4
+	beq.s	.x
+	move.l	d3,d0
+	moveq	#1,d1
+.x:	movem.l	(sp)+,d2-d6
 	rts

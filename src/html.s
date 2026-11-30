@@ -19,7 +19,7 @@
 	include	"velox.i"
 
 	xdef	AttrNames,AttrNamesEnd	; (pagefile.s: attributes point there)
-	xdef	AtSrc,AtWidth,AtHeight
+	xdef	AtSrc,AtWidth,AtHeight,AtLayW
 
 	xdef	HtmlParse,HtmlBegin,HtmlMore
 	xref	TaskPoll
@@ -1109,6 +1109,7 @@ AtHeight:	dc.b	"height",0
 	dc.b	"tabindex",0,"onclick",0,"onload",0,"onsubmit",0
 	dc.b	"aria-label",0,"aria-hidden",0,"data-src",0,"srcset",0
 	dc.b	"loading",0,"enctype",0,"accept-charset",0,"autocomplete",0
+AtLayW:	dc.b	1,"layw",0		; (not from pages: ImgNoteBasis)
 	dc.b	0
 AttrNamesEnd:
 	even

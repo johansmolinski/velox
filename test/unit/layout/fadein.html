@@ -1,0 +1,13 @@
+<!doctype html><html><head><style>
+#tiles li{position:absolute;opacity:0;width:100px;list-style:none}
+#tiles li.first{opacity:1}
+.tip{position:absolute;opacity:0}
+.slide{position:absolute;opacity:0}
+.slide.on{position:static}
+.ok{position:absolute;opacity:.5}
+</style></head><body>
+<ul id=tiles><li class=first><a href=/a/>Alpha<img src=a.jpg alt=A width=50 height=20></a></li><li><a href=/b/>Beta<img src=1px.png data-src=b.jpg alt=B width=50 height=20></a></li><li><a href=/c/>Gamma</a></li></ul>
+<p>Help<span class=tip>Tooltip</span></p>
+<div class="slide on">Slide one</div><div class=slide>Slide two</div>
+<div class=ok>Half</div>
+</body></html>

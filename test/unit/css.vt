@@ -2,6 +2,9 @@
 layout test/unit/layout/css.html 400
 layout test/unit/layout/css.html 250
 layout test/unit/layout/example.html 600
+# opacity: 0 positioned: hidden, unless it holds an image (a script
+# would show it) or a later rule sets it back
+layout test/unit/layout/fadein.html 400
 # :not() :is() :where() and structural pseudo-classes
 layout test/unit/layout/selectors.html 600
 # media queries level 4 ranges, @media without a blank

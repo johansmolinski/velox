@@ -46,6 +46,18 @@ text 105 180 240 10 8 f1 s0 c000000 "a service; avoid relying on it"
 text 115 196 208 10 8 f1 s0 c000000 "for testing and monitoring"
 text 125 264 72 10 8 f1 s0 c000000 "purposes."
 
+# opacity: 0 positioned: hidden, unless it holds an image (a script
+# would show it) or a later rule sets it back
+layout test/unit/layout/fadein.html 400 => 
+height 120
+text 10 28 40 10 8 f1 s1 c0000ee L "Alpha"
+img  20 28 50 20 20 f1 s1 c0000ee L
+text 40 28 32 10 8 f1 s1 c0000ee L "Beta"
+img  50 28 50 20 20 f1 s1 c0000ee L
+text 80 8 32 10 8 f1 s0 c000000 "Help"
+text 100 8 72 10 8 f1 s0 c000000 "Slide one"
+text 110 8 32 10 8 f1 s0 c000000 "Half"
+
 # :not() :is() :where() and structural pseudo-classes
 layout test/unit/layout/selectors.html 600 => 
 height 226

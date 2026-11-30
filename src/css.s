@@ -2782,16 +2782,56 @@ CssApply:
 	bra.s	.pass
 .done:	bsr	FinishBox
 	move.l	g_CssHidden(a4),d0	; position: absolute and off screen,
-	btst	#0,d0			; clipped away or 1x1: hidden (the
-	beq.s	.x			; "visually hidden" pattern)
-	btst	#1,d0
+	btst	#0,d0			; clipped away, 1x1 or opacity: 0:
+	beq.s	.x			; hidden (the "visually hidden"
+	btst	#1,d0			; pattern)
 	bne.s	.hide
-	and.b	#12,d0
-	cmp.b	#12,d0
+	moveq	#12,d1
+	and.b	d0,d1
+	cmp.b	#12,d1
+	beq.s	.hide
+	btst	#4,d0
+	beq.s	.x
+	move.l	a5,a0
+	bsr	ShownLater
 	bne.s	.x
 .hide:	move.b	#DISP_NONE,st_Display(a3)
 .x:	PROFE	19
 	movem.l	(sp)+,d2-d3/a2-a3/a5
+	rts
+
+; ShownLater - (CssApply) is element a0 (positioned, opacity: 0) content
+; a script would show: it holds an <img> (thumbnails a script lays out,
+; then fades in) or it is still open (its content not all parsed: an
+; <img> may come)?
+; Out: d0 = 1 if so (CCR set)
+ShownLater:
+	move.l	g_Depth(a4),d0
+	lea	g_OpenStack(a4),a1
+.o:	tst.l	d0
+	beq.s	.walk
+	cmp.l	(a1,d0.l*4),a0
+	beq.s	.yes
+	subq.l	#1,d0
+	bra.s	.o
+.walk:	move.l	a0,a1			; a1 = it
+	move.l	n_First(a0),d0
+.l:	beq.s	.no
+	move.l	d0,a0
+	cmp.b	#DN_ELEMENT,n_Type(a0)
+	bne.s	.n
+	cmp.w	#TAG_IMG,n_Tag(a0)
+	beq.s	.yes
+	move.l	n_First(a0),d0
+	bne.s	.l
+.n:	move.l	n_Next(a0),d0
+	bne.s	.l
+	move.l	n_Parent(a0),a0
+	cmp.l	a1,a0
+	bne.s	.n
+.no:	moveq	#0,d0
+	rts
+.yes:	moveq	#1,d0
 	rts
 
 ;--------------------------------------------------------------------
@@ -5398,7 +5438,8 @@ PClip:	move.l	a2,a0			; rect(0 0 0 0), inset(50%) ...
 .h:	bset	#1,g_CssHidden+3(a4)
 .x:	rts
 
-PPosition:
+PPosition:				; (the last value counts)
+	bclr	#0,g_CssHidden+3(a4)
 	move.l	a2,a0
 	lea	KwAbsolute(pc),a1
 	bsr	Kw
@@ -5409,14 +5450,15 @@ PPosition:
 .p:	bset	#0,g_CssHidden+3(a4)
 .x:	rts
 
-POpacity:				; opacity: 0 counts as "clipped away"
+POpacity:				; opacity: 0 (the last value counts)
+	bclr	#4,g_CssHidden+3(a4)
 	move.l	a2,a0
 	jsr	ParseDec
 	tst.l	d0
 	bne.s	.x
 	cmp.b	#'.',(a0)		; "0.5" is not 0
 	beq.s	.x
-	bset	#1,g_CssHidden+3(a4)
+	bset	#4,g_CssHidden+3(a4)
 .x:	rts
 
 PFloat:					; float: left/right (used for images)

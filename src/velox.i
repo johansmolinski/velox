@@ -883,7 +883,8 @@ g_KeyChars	rs.b	8
 ; CSS
 g_CssHidden	rs.l	1		; "visually hidden" detection bits:
 					; 0 positioned, 1 off screen/clipped,
-					; 2 width <= 1, 3 height <= 1
+					; 2 width <= 1, 3 height <= 1,
+					; 4 opacity: 0
 g_ShHead	rs.l	1		; sheetcache.s: kept sheets (latest first)
 g_ShBytes	rs.l	1		; ... their bytes
 g_CssBox	rs.l	16		; CSS margins, paddings, border widths,

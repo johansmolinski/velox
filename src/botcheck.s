@@ -5,7 +5,11 @@
 ; User-Agent with "Mozilla") with a page whose script finds a nonce for
 ; which SHA-256(randomData + nonce in decimal) begins with `difficulty`
 ; zero hex digits, then goes to .../api/pass-challenge, which sets the
-; cookie that lets it in.  Some sites have a check of their own like it
+; cookie that lets it in.  Its "sha256" method hashes the data's bytes
+; (hex-decoded) and the nonce as 4 bytes, the difficulty in zero bits.
+; Up to v1.15 the page holds only Anubis's version: its script asks for
+; the challenge with a POST to .../api/make-challenge.
+; Some sites have a check of their own like it
 ; (99musik.se): a script with const cfg = {"challenge":"...",
 ; "difficulty":N,"cookie":"name=%s; ..."} that hashes
 ; cfg.challenge + '.' + n the same way, sets the cookie (%s: what it
@@ -19,7 +23,7 @@
 	xdef	BotNote,BotCheck,BotSolve,Sha256Init,Sha256Block,Sha256Final
 	xref	DomGetAttr,StrIPrefix,StrIFind,StrCopy,SkipSpace,ParseDec
 	xref	FmtUDec,TaskPoll,TaskNow,GuiStatus,LogEvent,UrlParse,CookieSet
-	xref	StrCopyN
+	xref	StrCopyN,UrlResolve,HttpGet,BufFree,GuiNetHook
 
 	section	code,code
 
@@ -34,12 +38,24 @@ BotNote:
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.cfg
+	move.l	d0,-(sp)
 	move.l	d0,a0
 	lea	IdChal(pc),a1
 	jsr	StrIPrefix
+	beq.s	.ver
+	tst.b	(a0)
+	bne.s	.ver
+	addq.l	#4,sp
+	bra.s	.yes
+.ver:	move.l	(sp)+,a0		; Anubis's version alone: up to v1.15
+	lea	IdVer(pc),a1		; the challenge is asked for (BotSolve)
+	jsr	StrIPrefix
 	beq.s	.cfg
 	tst.b	(a0)
+	bne.s	.cfg
+	tst.l	g_BotNode(a4)		; (a challenge noted: that)
 	beq.s	.yes
+	bra.s	.x
 .cfg:	move.l	(sp),a0			; a script of the page's own
 	bsr	ScriptText
 	beq.s	.x
@@ -84,7 +100,8 @@ BotCheck:
 ; (relative to g_PageUrl) in g_RefreshUrl (a cfg challenge: its cookie
 ; set, and the page itself).  Gives the window a turn now and then
 ; (TaskPoll); the status line counts the hashes.
-; In:  a0 = the challenge's <script> element (BotNote)
+; In:  a0 = the challenge's <script> element (BotNote; Anubis up to
+;      v1.15: its version's, and the challenge is asked for)
 ; Out: d0 = 1 if solved, 0 if not (an unknown kind, or stopped)
 ;--------------------------------------------------------------------
 	RSRESET
@@ -98,6 +115,7 @@ bs_Id		rs.b	68		; Anubis: the challenge's id
 bs_Sep		rs.b	8		; cfg: between the data and the nonce,
 bs_Chal		rs.b	164		; the data,
 bs_Tpl		rs.b	192		; the cookie (%s: data, separator, nonce)
+bs_Got		rs.w	1		; 1: the challenge was asked for
 bs_Bin		rs.w	1		; Anubis's "sha256": the data hex-decoded
 					; (in bs_Chal), the nonce 4 bytes: 1 big-,
 					; 2 little-endian (0: text, decimal)
@@ -108,13 +126,29 @@ BotSolve:
 	lea	-BS_SIZE(sp),sp
 	move.l	sp,a5			; a5 = the frame
 	move.l	a0,bs_Node(a5)
+	clr.b	bs_Sep(a5)
+	clr.b	bs_Tpl(a5)
+	clr.w	bs_Bin(a5)
+	clr.w	bs_Got(a5)
+	lea	AnId(pc),a1		; Anubis up to v1.15: the challenge is
+	jsr	DomGetAttr		; asked for
+	tst.l	d0
+	beq.s	.text
+	move.l	d0,a0
+	lea	IdVer(pc),a1
+	jsr	StrIPrefix
+	beq.s	.text
+	tst.b	(a0)
+	bne.s	.text
+	bsr	.ask
+	beq	.fail
+	bra.s	.json
+.text:	move.l	bs_Node(a5),a0
 	bsr	ScriptText
 	beq	.fail
 	move.l	d0,a2			; a2 = the JSON
 	lea	(a2,d1.l),a3		; a3 = its end
-	clr.b	bs_Sep(a5)
-	clr.b	bs_Tpl(a5)
-	clr.w	bs_Bin(a5)
+.json:
 	lea	MkCfg(pc),a1		; a cfg challenge?
 	bsr	.find
 	bne	.cfg
@@ -358,8 +392,64 @@ BotSolve:
 	moveq	#1,d0
 	bra.s	.x
 .fail:	moveq	#0,d0
-.x:	lea	BS_SIZE(sp),sp
+.x:	tst.w	bs_Got(a5)		; (the challenge asked for: its text)
+	beq.s	.x2
+	movem.l	d0,-(sp)
+	lea	g_Resp+r_Body(a4),a0
+	jsr	BufFree
+	movem.l	(sp)+,d0
+.x2:	lea	BS_SIZE(sp),sp
 	movem.l	(sp)+,d2-d7/a2-a3/a5
+	tst.l	d0
+	rts
+
+; .ask - (Anubis up to v1.15: its version alone in the page) the
+; challenge from a POST to .../api/make-challenge
+; Out: d0 = 1 if it came (a2 .. a3: its JSON, in g_Resp's body), CCR set
+.ask:	move.l	bs_Node(a5),a0		; "v1.N", N up to 15
+	bsr	ScriptText
+	beq.s	.an
+	move.l	d0,a0
+	jsr	SkipSpace
+	cmp.b	#'"',(a0)+
+	bne.s	.an
+	cmp.b	#'v',(a0)
+	bne.s	.av
+	addq.l	#1,a0
+.av:	jsr	ParseDec
+	cmp.l	#1,d0
+	bne.s	.an
+	cmp.b	#'.',(a0)+
+	bne.s	.an
+	jsr	ParseDec
+	tst.l	d1
+	beq.s	.an
+	cmp.l	#15,d0
+	bhi.s	.an
+	lea	g_PageUrl(a4),a0
+	lea	SMake(pc),a1
+	lea	g_UrlTmp2(a4),a2
+	jsr	UrlResolve
+	beq.s	.an
+	lea	SEmpty(pc),a0		; a POST, with nothing in it
+	move.l	a0,g_PostData(a4)
+	clr.l	g_PostLen(a4)
+	clr.l	g_PostMulti(a4)
+	move.l	g_NetSigHook(a4),-(sp)	; (the window served meanwhile, as
+	lea	GuiNetHook,a0		;  while the page came)
+	move.l	a0,g_NetSigHook(a4)
+	lea	g_UrlTmp2(a4),a0
+	jsr	HttpGet
+	move.l	(sp)+,g_NetSigHook(a4)
+	move.w	#1,bs_Got(a5)
+	cmp.l	#200,d0
+	bne.s	.an
+	move.l	g_Resp+r_Body+buf_Data(a4),a2
+	move.l	g_Resp+r_Body+buf_Len(a4),d1
+	lea	(a2,d1.l),a3
+	moveq	#1,d0
+	rts
+.an:	moveq	#0,d0
 	rts
 
 	; a cfg challenge: the data, the separator (cfg.challenge + 'SEP'),
@@ -546,6 +636,9 @@ BotSolve:
 HexL:		dc.b	"0123456789abcdef"
 AnId:		dc.b	"id",0
 IdChal:		dc.b	"anubis_challenge",0
+IdVer:		dc.b	"anubis_version",0
+SMake:		dc.b	"/.within.website/x/cmd/anubis/api/make-challenge",0
+SEmpty:		dc.b	0
 IdBase:		dc.b	"anubis_base_prefix",0
 IdPublic:	dc.b	"anubis_public_url",0
 JAlgo:		dc.b	'"algorithm":"',0

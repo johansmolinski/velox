@@ -1,7 +1,10 @@
 ; realbot (manual): live sites behind bot checks, needs internet - run
-; with: test/emu.sh --auto realbot (the log tells where it stops)
+; with: test/emu.sh --auto realbot (the logs tell where each one stops):
+; anubis.techaro.lol (Anubis "sha256"), bugs.winehq.org (Anubis v1.15)
 Echo >VELOX:r/realbot.txt "realbot"
 Echo >VELOX:r/realbot.start ""
 VELOX:velox https://anubis.techaro.lol/ LOG=VELOX:r/realbot.log
+Echo >>VELOX:r/realbot.txt "exit rc=$RC"
+VELOX:velox https://bugs.winehq.org/ LOG=VELOX:r/realbot2.log
 Echo >>VELOX:r/realbot.txt "exit rc=$RC"
 Echo >>VELOX:r/realbot.txt "done"

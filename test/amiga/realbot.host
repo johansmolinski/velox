@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Host side of realbot.script (manual): what Velox does on a live page
-behind Anubis's metarefresh method; the log and a screenshot."""
+"""Host side of realbot.script (manual): what Velox does on live pages
+behind bot checks; the logs and a screenshot of each."""
 import os
 import sys
 import time
@@ -9,16 +9,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from xdrive import Amiga, wait_log  # noqa: E402
 
 r = sys.argv[1]
-log = os.path.join(r, "realbot.log")
 out = open(os.path.join(r, "realbot.driver"), "w")
-try:
-    wait_log(log, "title ", timeout=180)
-    time.sleep(40)
-    Amiga().shot(os.path.join(r, "realbot.png"))
-    lines = open(log, "rb").read().decode("latin-1").splitlines()
-    for l in lines:
-        if l.split(" ")[0] in ("go", "page", "title", "botcheck", "stopped", "refresh", "shown"):
-            out.write(l[:200] + "\n")
-    out.write("ok\n")
-finally:
-    Amiga().key("ctrl+q")
+for name in ("realbot", "realbot2"):
+    log = os.path.join(r, name + ".log")
+    try:
+        wait_log(log, "title ", timeout=180)
+        time.sleep(60)
+        Amiga().shot(os.path.join(r, name + ".png"))
+        for l in open(log, "rb").read().decode("latin-1").splitlines():
+            if l.split(" ")[0] in ("go", "page", "title", "botcheck", "stopped", "refresh", "shown"):
+                out.write(l[:200] + "\n")
+    except Exception as e:
+        out.write("FAIL %r\n" % e)
+    finally:
+        Amiga().key("ctrl+q")
+        time.sleep(3)
+out.write("ok\n")

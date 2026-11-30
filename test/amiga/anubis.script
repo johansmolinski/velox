@@ -1,10 +1,13 @@
 ; anubis: a page behind Anubis (test/server.py's fake one): Velox solves
-; its challenge and is let in, "fast" (text) and "sha256" (bytes)
+; its challenge and is let in, "fast" (text) and "sha256" (bytes); and
+; one up to v1.15, whose challenge is asked for (make-challenge)
 ; (test/amiga/anubis.host)
 Echo >VELOX:r/anubis.txt "anubis"
 Echo >VELOX:r/anubis.start ""
 VELOX:velox http://127.0.0.1:8080/anubis/page.html LOG=VELOX:r/anubis.log
 Echo >>VELOX:r/anubis.txt "exit rc=$RC"
 VELOX:velox http://127.0.0.1:8080/anubis/sha/page.html LOG=VELOX:r/anubis2.log
+Echo >>VELOX:r/anubis.txt "exit rc=$RC"
+VELOX:velox http://127.0.0.1:8080/anubisold/page.html LOG=VELOX:r/anubis3.log
 Echo >>VELOX:r/anubis.txt "exit rc=$RC"
 Echo >>VELOX:r/anubis.txt "done"

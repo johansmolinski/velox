@@ -2,7 +2,8 @@
 """Host side of anubis.script: the challenge page comes, Velox finds the
 nonce, the server takes the answer and sets its cookie, and the page
 itself comes then (once: no second challenge); as "fast" (text), then as
-"sha256" (bytes)."""
+"sha256" (bytes), then from an Anubis up to v1.15 (the challenge asked
+for with a POST)."""
 import os
 import sys
 import time
@@ -21,8 +22,9 @@ def step(msg):
 
 
 try:
-    for name, kind in (("anubis", "fast"), ("anubis2", "sha256")):
-        lines = wait_log(os.path.join(r, name + ".log"), "title Past Anubis", timeout=120)
+    for name, kind, title in (("anubis", "fast", "Past Anubis"), ("anubis2", "sha256", "Past Anubis"),
+                              ("anubis3", "v1.15", "Past old Anubis")):
+        lines = wait_log(os.path.join(r, name + ".log"), "title " + title, timeout=120)
         bot = [l for l in lines if l.startswith("botcheck ")]
         step("%s solved: %s" % (kind, " | ".join(bot)))
         if len(bot) != 1:
@@ -34,6 +36,10 @@ try:
     step("server: " + stat)
     if stat != "passed 2 rejected 0":
         raise AssertionError("the answers were not taken once each")
+    stat = urllib.request.urlopen("http://127.0.0.1:8080/anubisoldstat").read().decode()
+    step("server (v1.15): " + stat)
+    if stat != "passed 1":
+        raise AssertionError("the v1.15 answer was not taken once")
     step("ok")
 except Exception as e:
     step("FAIL " + repr(e))

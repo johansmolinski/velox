@@ -18,7 +18,7 @@ SLOW_HITS = {}                  # requests for each /slow/ image
 LM_HITS = {}                    # requests for each file?lm
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
 LAZY_HITS = []                  # /lazyimg/: the images asked for
-ANUBIS = {"n": 0, "issued": {}, "meta": {}, "passed": 0, "rejected": 0, "mpassed": 0, "mrejected": 0}  # /anubis/
+ANUBIS = {"n": 0, "issued": {}, "meta": {}, "old": set(), "opassed": 0, "passed": 0, "rejected": 0, "mpassed": 0, "mrejected": 0}  # /anubis/
 BGCHECK = {"n": 0, "issued": set(), "passed": 0, "rejected": 0}  # /bgcheck/
 BGCHECK_PAGE = """<!doctype html><html lang="sv"><head><meta charset="utf-8">
 <title>Kontrollerar webbl\u00e4saren</title></head><body><main><h1>Ett \u00f6gonblick</h1>
@@ -254,6 +254,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                       headers=[("Cache-Control", "no-store")])
         elif p.startswith("/bgstat"):
             self.send(200, b"passed %d rejected %d" % (BGCHECK["passed"], BGCHECK["rejected"]))
+        elif p.startswith("/anubisold/"):
+            # Anubis up to v1.15: its version in the page, no challenge
+            if "anubis-auth-old=ok" in self.headers.get("Cookie", ""):
+                self.send(200, b"<title>Past old Anubis</title><p>Let in.", "text/html")
+                return
+            self.send(200, b'<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title>'
+                      b'<script id="anubis_version" type="application/json">"v1.15.0-37-g878b371"\n</script>'
+                      b'<script async type="module" src="/.within.website/x/cmd/anubis/static/js/main.mjs">'
+                      b'</script></head><body><h1>Making sure you&#39;re not a bot!</h1></body></html>',
+                      "text/html; charset=utf-8", headers=[("Cache-Control", "no-store")])
         elif p.startswith("/anubismeta/"):
             # Anubis's metarefresh method: no work, a refresh after 2 s to
             # pass-challenge, as a Refresh header (hdr) or a <meta> (tag)
@@ -280,6 +290,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if mode == "hdr":
                 hdrs.append(("Refresh", "2; url=" + to))
             self.send(200, body.encode(), "text/html; charset=utf-8", headers=hdrs)
+        elif p.startswith("/anubisoldstat"):
+            self.send(200, b"passed %d" % ANUBIS["opassed"])
         elif p.startswith("/anubismetastat"):
             self.send(200, b"passed %d rejected %d" % (ANUBIS["mpassed"], ANUBIS["mrejected"]))
         elif p.startswith("/anubisstat"):
@@ -287,6 +299,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif p.startswith("/.within.website/x/cmd/anubis/api/pass-challenge?"):
             q = dict(urllib.parse.parse_qsl(p.split("?", 1)[1]))
             cid = q.get("id", "")
+            if not cid:                 # up to v1.15: no id, no cookie
+                ok = [d for d in ANUBIS["old"]
+                      if hashlib.sha256((d + q.get("nonce", "")).encode()).hexdigest() == q.get("response")]
+                if ok and q["response"].startswith("000") and q.get("elapsedTime", "").isdigit() \
+                        and q.get("redir", "").startswith("http://127.0.0.1:8080/anubisold/"):
+                    ANUBIS["old"].discard(ok[0])
+                    ANUBIS["opassed"] += 1
+                    self.send(302, b"", headers=[("Location", q["redir"]),
+                                                 ("Set-Cookie", "techaro.lol-anubis-auth-old=ok; Path=/")])
+                else:
+                    self.send(403, b"<title>Oh noes!</title><p>Invalid response.", "text/html")
+                return
             if "challenge" in q:        # metarefresh: the data back, no work
                 if (ANUBIS["meta"].get(cid) == q["challenge"]
                         and "verification=" + cid in self.headers.get("Cookie", "")
@@ -348,10 +372,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(n)
+        if self.path == "/.within.website/x/cmd/anubis/api/make-challenge":
+            # Anubis up to v1.15: the page asks for its challenge
+            ANUBIS["n"] += 1
+            data = hashlib.sha256(b"old%d" % ANUBIS["n"]).hexdigest()
+            ANUBIS["old"].add(data)
+            self.send(200, b'{"challenge":"%s","rules":{"difficulty":3,"report_as":3,"algorithm":"fast"}}'
+                      % data.encode())
+            return
         if self.path.startswith("/upload"):
             # multipart/form-data: each part logged (a file: its name,
             # type, size and MD5), not the bytes
-            import hashlib
             ctype = self.headers.get("Content-Type", "")
             sys.stderr.write("server: POST %s %s\n" % (self.path, ctype))
             b = ctype.split("boundary=", 1)[-1].encode("latin-1")

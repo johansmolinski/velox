@@ -1870,11 +1870,21 @@ WantedSize:
 
 ;--------------------------------------------------------------------
 ; ImgBox - the size <img> a5 is to be shown at as its style says
-; (width=, height=, CSS): in pixels, 0 if not given (or a percent)
+; (width=, height=, CSS): in pixels, 0 if not given (or a percent).
+; The page's icon (in <head>, FavAdd) is FAV_SIZE square, whatever the
+; page's CSS says of img (img { height: auto } made it 48x48)
 ; Out: d0 = width << 16 | height, d1 = max-width << 16 | max-height
 ;--------------------------------------------------------------------
 ImgBox:
-	movem.l	d2/a2,-(sp)
+	move.l	n_Parent(a5),d0
+	beq.s	.css
+	move.l	d0,a0
+	cmp.w	#TAG_HEAD,n_Tag(a0)
+	bne.s	.css
+	move.l	#FAV_SIZE<<16|FAV_SIZE,d0
+	moveq	#0,d1
+	rts
+.css:	movem.l	d2/a2,-(sp)
 	lea	-STYLE_SIZEOF(sp),sp
 	move.l	a5,a0
 	move.l	sp,a2

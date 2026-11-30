@@ -1,7 +1,8 @@
 #!/bin/sh
 # checks for favicon.script: two icons, 16x16, from favlink.png (a PNG
 # by <link rel="shortcut icon">) and favtest.ico (an ICO of BMPs, by
-# <link rel="icon">); without a link /favicon.ico is asked for
+# <link rel="icon">, its page styling img { width: auto; height: auto }: still 16x16);
+# without a link /favicon.ico is asked for
 d=$(dirname "$1"); fail=0
 cat "$d/favicon.driver"
 [ "$(grep -c '^favicon 16016$' "$d/favicon.log")" -ge 2 ] || { echo "not two 16x16 icons"; fail=1; }

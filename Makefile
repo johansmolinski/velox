@@ -30,7 +30,19 @@ VTEST   := build/vtest
 
 .PHONY: aminet all clean size test dist lint release
 
-all: $(TARGET) build/wbrun build/mouse
+all: $(TARGET) build/wbrun build/mouse build/deployed
+
+# DEPLOY=HOST:DIR: each new build/velox is copied there (scp), e.g. to
+# a host that serves it by FTP for a real Amiga to fetch.  Set it in
+# local.mk (not in git); a host that cannot be reached does not stop
+# the build.
+-include local.mk
+build/deployed: $(TARGET)
+	@if [ -n "$(DEPLOY)" ]; then \
+	  scp -q -o BatchMode=yes -o ConnectTimeout=3 $(TARGET) $(DEPLOY) \
+	    && touch $@ && echo "deployed to $(DEPLOY)" \
+	    || echo "not deployed: $(DEPLOY) cannot be reached"; \
+	else touch $@; fi
 
 $(TARGET): build/main.o $(CORE)
 	$(VLINK) $(LDFLAGS) -o $@ $^

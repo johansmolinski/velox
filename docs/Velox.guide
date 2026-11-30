@@ -306,7 +306,7 @@ ARexx (RexxMast) must run for both.
 @{b}What Velox shows@{ub}
 
   - HTML with a tolerant parser; UTF-8, Latin-1 and Windows-1252 pages
-  - CSS: selectors with specificity (also :not(), :is(), attributes, structural ones), colours (also rgb(), hsl() and calc() in them), custom properties with var(), flexbox (rows, columns, wrapping, grow, gaps, alignment, order), CSS grid (column templates with fr, minmax() and repeat(), named areas, lines and spans, gaps), ::before and ::after (their text: strings, attr(), quotes), animated GIFs, <blink> and <marquee> (animated without flicker: only they are painted again), CSS tables (display: table and table-cell on any element), image sizes from CSS (width, height, max-width, max-height), borders (drawn solid, a colour per side), table heights, inline-block and inline-flex boxes, floated elements side by side, fonts, margins, padding, widths, alignment, display, floats, media queries, backgrounds; links styled as buttons look like buttons
+  - CSS: selectors with specificity (also :not(), :is(), attributes, structural ones), colours (also rgb(), hsl() and calc() in them, and translucent ones as #rrggbbaa), custom properties with var(), flexbox (rows, columns, wrapping, grow, gaps, alignment, order), CSS grid (column templates with fr, minmax() and repeat(), named areas, lines and spans, gaps), ::before and ::after (their text: strings, attr(), quotes), animated GIFs, <blink> and <marquee> (animated without flicker: only they are painted again), CSS tables (display: table and table-cell on any element), image sizes from CSS (width, height, max-width, max-height; percents of the column the image is in), calc() in lengths, borders (drawn solid, a colour per side), table heights, inline-block and inline-flex boxes, floated elements side by side, fonts, margins, padding, widths, alignment, display, floats, media queries, backgrounds; links styled as buttons look like buttons
   - Tables, lists, preformatted text, headings, rules
   - Images: JPEG (also progressive), PNG (also with transparency), GIF and WebP (lossy and lossless) decoded by Velox, SVG drawn by it, dithered to the screen's colours; other formats through datatypes; background images. Images with loading="lazy" are fetched when the page is scrolled near them.
   - Forms: text fields, passwords, check boxes, radio buttons, selects, text areas, files to send (chosen with a file requester); GET and POST (also multipart/form-data, for uploads)
@@ -326,7 +326,7 @@ ARexx (RexxMast) must run for both.
   - No JavaScript: pages that need it to show anything stay empty or show what they have for browsers without it. Bot checks that need a real browser's JavaScript (Cloudflare's "Just a moment...", captchas) cannot be passed.
   - Iframes are shown as links to their pages.
   - Fonts: one proportional font (helvetica) and one fixed one (courier), in six sizes; font-family picks one of the two.
-  - Absolute positioning is laid out as ordinary blocks.
+  - Absolute positioning is laid out as ordinary blocks. Thumbnails that a script would place (positioned boxes holding an image) are set side by side instead, and shown even when the page hides them until its script fades them in (opacity: 0).
 
 @endnode
 

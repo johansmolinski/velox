@@ -66,13 +66,11 @@ https://github.com/johansmolinski/velox (this version: tag v@VERSION@)
 Changes in @VERSION@
 ----------------
 
-Since 0.1.5: Velox gets past bot checks that ask the browser for a
-proof of work: Anubis (as on EAB, kernel.org, freedesktop.org, WineHQ;
-all its methods, and its versions from 1.15 on) and checks of a site's
-own that work the same way (99musik.se); it does the work itself, in
-68k code. Images with loading="lazy" are fetched when the page is
-scrolled near them. The Refresh header is followed as a <meta> refresh
-is. Cookies with an Expires date last as long as the site means on an
-Amiga clock set to local time. Favicons stay 16x16 whatever the page's
-CSS says, and CSS hacks for old Internet Explorer (\9, \0) are ignored
-as browsers do.
+Since 0.1.6: thumbnail galleries that a script lays out (the tiles
+positioned, hidden with opacity: 0 until the script fades them in) are
+shown, side by side as a grid. Images sized in percent (width: 100%,
+max-width: 100%) take their column's width, not the page's, and are
+decoded at that size. CSS lengths take calc(), and colours #rrggbbaa
+and #rgba (translucent: mixed with white). A later opacity or position
+in the cascade now undoes an earlier one. Inline-blocks with a percent
+width no longer lay out their content in that percent of themselves.

@@ -633,6 +633,8 @@ LoadPage:
 	move.l	d0,d4
 	beq.s	.fail
 	jsr	PageNew
+	clr.l	g_BgList(a4)		; (as ImagesFree: their records were
+	clr.l	g_PageBgRec(a4)		;  in the last page)
 	lea	g_PageSrc(a4),a0
 	jsr	BufClear
 .rd:	lea	g_PageSrc(a4),a0

@@ -341,3 +341,14 @@ rect 6 462 2 56 0 f0 s0 c000000
 text 65 256 128 10 8 f1 s1 c0000ee L "Source on GitHub"
 text 85 8 40 10 8 f1 s0 c000000 "After"
 
+# loading=lazy: an image of unknown size gets an empty box where it is
+# (img.s loads it when the view comes near), then its alt text
+layout test/unit/layout/lazy.html 400 => 
+height 72
+text 10 8 48 10 8 f1 s0 c000000 "Before"
+img  18 64 0 0 0 f1 s0 c000000
+text 10 64 64 10 8 f1 s0 c000000 "Lazy alt"
+text 10 136 48 10 8 f1 s0 c000000 "after."
+text 52 8 72 10 8 f1 s0 c000000 "Eager alt"
+img  30 88 40 30 30 f1 s0 c000000
+

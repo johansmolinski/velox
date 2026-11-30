@@ -1,0 +1,7 @@
+; lazy: images with loading=lazy are fetched only when the view comes
+; near them (test/amiga/lazy.host)
+Echo >VELOX:r/lazy.txt "lazy"
+Echo >VELOX:r/lazy.start ""
+VELOX:velox http://127.0.0.1:8080/lazy.html?nostore LOG=VELOX:r/lazy.log
+Echo >>VELOX:r/lazy.txt "exit rc=$RC"
+Echo >>VELOX:r/lazy.txt "done"

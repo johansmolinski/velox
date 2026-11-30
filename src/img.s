@@ -34,12 +34,12 @@ bmh_Height		equ	2
 	xdef	BgFind,ImagesLoad,ImagesReap,ImagesReapNow,ImagesQuit
 	xref	DcLoadImg,DcImgFree,DcFresh,DcCond,DcHash,DcStoreImg,PicFromCache,PbmKeepFree,HttpGet,StrCopy,StrCopyN,FmtDec
 	xref	DcTouch,ElemStyle
-	xref	TaskPoll,TaskWaitSig,TaskWaitLock
+	xref	TaskPoll,TaskWaitSig,TaskWaitLock,TaskBusy,TaskStart
 	IFD	PROFILE
 	xdef	ProfRead,ProfLog
 	ENDC
 	xdef	ImagesStop,ImagesStart,ImagesStep,ImagesPending,ImagesFree,ImagePaint
-	xdef	ImgListFree,ImagesAgain
+	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy
 	xref	KeepEvict,DcPeek
 	xref	PageAlloc,DomGetAttr,UrlResolve,HttpGetCached,ParseDec,BufFree
 	xref	GuiProgSet,GuiBgCame
@@ -70,6 +70,7 @@ ImagesStart:
 	clr.l	g_ImgNext(a4)
 	clr.l	g_ImgLoaded(a4)
 	clr.l	g_ImgRelayout(a4)
+	clr.l	g_ImgLazy(a4)
 	tst.l	g_NoImages(a4)
 	bne.s	.x
 	move.l	g_Doc(a4),d0
@@ -198,6 +199,7 @@ ChipRoom:
 ; ImagesStop - load no more images of this page (Esc)
 ;--------------------------------------------------------------------
 ImagesStop:
+	clr.l	g_ImgLazy(a4)		; (lazy ones: not when the view comes)
 	move.l	g_BgList(a4),d0		; backgrounds: none more either
 .bs:	beq.s	.bd
 	move.l	d0,a0
@@ -552,7 +554,7 @@ ImagesStep:
 	cmp.l	#2,g_ImgPass(a4)
 	bne.s	.skip
 .try:	cmp.l	#2,g_ImgPass(a4)	; pass 1: the disk cache only
-	beq.s	.status
+	beq.s	.later
 	tst.l	g_NoCache(a4)
 	bne.s	.skip
 	bsr	ImgUrlKey
@@ -578,6 +580,9 @@ ImagesStep:
 	bne	.done
 	bset	#NF_IMGCHECK,n_Flags(a5)	; (checked in pass 2)
 	bra	.done
+.later:	move.l	a5,a0			; pass 2: loading=lazy, not near
+	bsr	LazyLater		; the view: later
+	bne	.skip
 .status:	; status "Image 3 of 12"
 	lea	g_StatusBuf(a4),a1
 	lea	MsgImage(pc),a0
@@ -1071,28 +1076,168 @@ DecReap:
 
 ;--------------------------------------------------------------------
 ; ImagesLoad - (the loader) load the page's background images and
-; images, one after the other; the window comes first (TaskPoll)
+; images, one after the other; the window comes first (TaskPoll).
+; Images with loading=lazy are fetched only when the view is near them
+; (LazyLater): those it came near to meanwhile, after the others.
 ;--------------------------------------------------------------------
 ImagesLoad:
 	moveq	#1,d0			; pass 1: those in the disk cache, all
 	move.l	d0,g_ImgPass(a4)	; shown at once; pass 2: the others
-.l:	jsr	TaskPoll		; fetched, those shown from the cache
-	bne.s	.stop			; checked (not for Back/Forward:
-	bsr	DecReapWait		; g_ImgNoCheck)
+ImgRun:					; fetched, those shown from the cache
+.l:	jsr	TaskPoll		; checked (not for Back/Forward:
+	bne.s	.stop			; g_ImgNoCheck)
+	bsr	DecReapWait
 	beq.s	.stop			; (a decoder of a stopped load)
 	bsr	ImagesPending
 	bne.s	.step
 	cmp.l	#2,g_ImgPass(a4)
-	beq.s	.x
+	beq.s	.end
 	moveq	#2,d0
 	move.l	d0,g_ImgPass(a4)
-	clr.l	g_ImgNext(a4)
+.p2:	clr.l	g_ImgNext(a4)
+	clr.l	g_ImgLazy(a4)
 	bra.s	.l
 .step:	bsr	ImagesStep
 	tst.l	g_TkAbort(a4)
 	beq.s	.l
 .stop:	bra	ImagesStop
+.end:	tst.l	g_ImgLazy(a4)		; lazy ones left: the view came near
+	beq.s	.x			; some meanwhile?
+	bsr	LazyMark
+	bne.s	.p2
 .x:	rts
+
+;--------------------------------------------------------------------
+; ImagesLazy - (event loop, INTUITICKS) the view came near images left
+; for later (loading=lazy): they are loaded now
+;--------------------------------------------------------------------
+ImagesLazy:
+	tst.l	g_ImgLazy(a4)
+	beq.s	.x
+	jsr	TaskBusy
+	bne.s	.x
+	bsr	LazyMark
+	beq.s	.x
+	lea	LazyJob(pc),a0
+	jmp	TaskStart
+.x:	rts
+
+; LazyJob - (the loader's job) the images the view came near
+LazyJob:
+	moveq	#2,d0			; (the page shown loads)
+	move.l	d0,g_LoadPhase(a4)
+	move.l	d0,g_ImgNoCheck(a4)	; (checked when the page came)
+	move.l	d0,g_ImgPass(a4)
+	clr.l	g_ImgNext(a4)
+	clr.l	g_ImgLazy(a4)
+	bsr	ImgRun
+	clr.l	g_LoadPhase(a4)
+	rts
+
+;--------------------------------------------------------------------
+; LazyLater - (ImagesStep, pass 2) is <img> a0 one to fetch later: its
+; loading=lazy and the view not near it?  Not in a page of frames.  It
+; is counted (g_ImgLazy) and left (g_ImgCut: a page kept or saved
+; loads it again when it is shown).
+; Out: d0 = 1 if so (CCR set)
+;--------------------------------------------------------------------
+LazyLater:
+	movem.l	a2,-(sp)
+	move.l	a0,a2
+	tst.l	g_FrCount(a4)
+	bne.s	.no
+	btst	#NF_NEAR,n_Flags(a2)
+	bne.s	.no
+	bsr	ImgIsLazy
+	beq.s	.no
+	bsr	LazyMark
+	btst	#NF_NEAR,n_Flags(a2)
+	bne.s	.no
+	addq.l	#1,g_ImgLazy(a4)
+	moveq	#1,d0
+	move.l	d0,g_ImgCut(a4)
+	bra.s	.x
+.no:	moveq	#0,d0
+.x:	movem.l	(sp)+,a2
+	rts
+
+;--------------------------------------------------------------------
+; ImgIsLazy - In: a0 = <img>; Out: d0 = 1 if its loading is "lazy"
+; (CCR set)
+;--------------------------------------------------------------------
+ImgIsLazy:
+	lea	AnLoading(pc),a1
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.x
+	move.l	d0,a0
+	lea	SLazy(pc),a1
+	jsr	StrIPrefix
+	beq.s	.x
+	tst.b	(a0)
+	bne.s	.no
+	moveq	#1,d0
+	rts
+.no:	moveq	#0,d0
+.x:	rts
+
+AnLoading:	dc.b	"loading",0
+SLazy:		dc.b	"lazy",0
+	even
+
+;--------------------------------------------------------------------
+; LazyMark - the images (their runs) from a view's height above the
+; view to one below it are near (NF_NEAR, for good).  Only when the
+; runs, the scroll position or the view's height changed.
+; Out: d0 = how many became near that are not loaded (CCR set)
+;--------------------------------------------------------------------
+LazyMark:
+	movem.l	d2-d4,-(sp)
+	move.l	g_Runs+buf_Data(a4),d0
+	move.l	g_ScrollY(a4),d1
+	move.l	g_PageH(a4),d2
+	cmp.l	g_LazyRuns(a4),d0
+	bne.s	.do
+	cmp.l	g_LazyY(a4),d1
+	bne.s	.do
+	cmp.l	g_LazyH(a4),d2
+	bne.s	.do
+	moveq	#0,d0
+	bra.s	.x
+.do:	move.l	d0,g_LazyRuns(a4)
+	move.l	d1,g_LazyY(a4)
+	move.l	d2,g_LazyH(a4)
+	move.l	d1,d3
+	sub.l	d2,d3			; d3 = the top,
+	move.l	d1,d4
+	add.l	d2,d4
+	add.l	d2,d4			; d4 = the bottom
+	moveq	#0,d2			; d2 = how many
+	move.l	d0,a0
+	move.l	g_Runs+buf_Len(a4),d1
+	add.l	a0,d1			; d1 = the runs' end
+.r:	cmp.l	d1,a0
+	bhs.s	.e
+	cmp.b	#RT_IMAGE,ru_Type(a0)
+	bne.s	.n
+	move.l	ru_Y(a0),d0
+	cmp.l	d4,d0
+	bgt.s	.n
+	move.w	ru_H(a0),a1
+	add.l	a1,d0
+	cmp.l	d3,d0
+	blt.s	.n
+	move.l	ru_Text(a0),a1
+	bset	#NF_NEAR,n_Flags(a1)
+	bne.s	.n
+	tst.l	n_Data2(a1)
+	bne.s	.n
+	addq.l	#1,d2
+.n:	lea	RUN_SIZEOF(a0),a0
+	bra.s	.r
+.e:	move.l	d2,d0
+.x:	movem.l	(sp)+,d2-d4
+	rts
 
 ;--------------------------------------------------------------------
 ; ImagesReap - (event loop) Out: d0 = the signal of a decoder left

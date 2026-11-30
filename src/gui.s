@@ -24,7 +24,7 @@
 	IFD	PROFILE
 	xref	ProfRead,ProfLog
 	ENDC
-	xref	FindStart,FindKey,FindHighlight,KeyToChars,NavRefresh
+	xref	FindStart,FindKey,FindHighlight,KeyToChars,NavRefresh,ImagesLazy
 	xref	CopyAddress,ViewSource,SelPress,SelMove,SelRelease,SelHighlight,ParseDec,FmtDec,StrCopy
 	xref	LayoutDocument,RunCount,RunPtr,StrLen,StrCopyN
 	xref	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,UrlFixup
@@ -4501,6 +4501,7 @@ HandleEvent1:
 	bne.s	.nt
 	bsr	ProgTick		; (and the progress bar moving)
 	bsr	RefreshBehind		; (the tabs behind: theirs too)
+	jsr	ImagesLazy		; (lazy images the view came near)
 	tst.l	g_RefreshTicks(a4)
 	beq.s	.x
 	subq.l	#1,g_RefreshTicks(a4)

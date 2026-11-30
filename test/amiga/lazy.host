@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Host side of lazy.script: a page of 30 images with loading=lazy, an
+eager one and a lazy one of unknown size at its end.  At first only
+those near the top come (and the eager one); at the bottom (Ctrl+Down)
+those near it come, the unsized one too, but none of the middle."""
+import os
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "lazy.log")
+out = open(os.path.join(r, "lazy.driver"), "w")
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def hits():
+    h = urllib.request.urlopen("http://127.0.0.1:8080/lazyhits").read().decode()
+    return [x for x in h.split(",") if x]
+
+
+def nums(h):
+    return sorted(int(x) for x in h if x.isdigit())
+
+
+try:
+    wait_log(log, "images ", timeout=120)
+    time.sleep(2)
+    h1 = hits()
+    step("at the top: %s" % ",".join(h1))
+    if "eager" not in h1 or "u" in h1:
+        raise AssertionError("the eager one, not the unsized lazy one, at first")
+    if not nums(h1) or nums(h1)[0] != 0 or max(nums(h1)) > 6:
+        raise AssertionError("only the first images at first")
+    Amiga().key("ctrl+Down")
+    wait_log(log, "images ", count=2, timeout=60)
+    time.sleep(2)
+    h2 = hits()
+    step("at the bottom: %s" % ",".join(h2))
+    if "29" not in h2 or "u" not in h2:
+        raise AssertionError("the last ones not fetched at the bottom")
+    if any(8 <= n <= 22 for n in nums(h2)):
+        raise AssertionError("images of the middle fetched")
+    if len(h2) != len(set(h2)):
+        raise AssertionError("an image fetched twice")
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+finally:
+    Amiga().key("ctrl+q")

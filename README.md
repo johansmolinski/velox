@@ -52,7 +52,8 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
   shown; also inline `<svg>` and `data:` URLs), dithered to the screen's colours (backgrounds: the
   nearest colour, so text on them stays readable), transparency kept;
   other formats through datatypes.library. Loaded while the page is
-  already usable.
+  already usable; those with `loading="lazy"` only when the view comes
+  near them.
 - Background images (HTML `background`, CSS `background-image` and
   `background`), tiled or not, on the page, tables, cells and blocks
 - http and https (AmiSSL with certificate checks, or through a proxy),

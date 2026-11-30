@@ -17,6 +17,7 @@ HELLO = b"Hello from the Velox test server\n"
 SLOW_HITS = {}                  # requests for each /slow/ image
 LM_HITS = {}                    # requests for each file?lm
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
+LAZY_HITS = []                  # /lazyimg/: the images asked for
 ANUBIS = {"n": 0, "issued": {}, "passed": 0, "rejected": 0}  # /anubis/
 ANUBIS_PAGE = """<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title>\
 <script id="anubis_challenge" type="application/json">\
@@ -200,6 +201,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                ("Set-Cookie", "techaro.lol-anubis-cookie-verification=%s; Path=/; "
                                 "Expires=%s; SameSite=None; Partitioned"
                                 % (cid, self.date_time_string(time.time() + 1800)))])
+        elif p.startswith("/lazyimg/"):
+            # an image whose requests are noted (loading=lazy)
+            LAZY_HITS.append(p[9:].split(".")[0])
+            with open(os.path.join(DOCROOT, "bgtile.png"), "rb") as f:
+                self.send(200, f.read(), "image/png")
+        elif p == "/lazyhits":
+            self.send(200, ",".join(LAZY_HITS).encode())
         elif p.startswith("/anubisstat"):
             self.send(200, b"passed %d rejected %d" % (ANUBIS["passed"], ANUBIS["rejected"]))
         elif p.startswith("/.within.website/x/cmd/anubis/api/pass-challenge?"):

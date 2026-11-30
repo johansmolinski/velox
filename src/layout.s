@@ -31,7 +31,7 @@
 	ENDC
 	xref	StyleRoot,StyleCompute,BufClear,BufReserve,PageAlloc,FmtDec,StyleOf
 	xref	DomGetAttr,ParseDec,LayoutTable,CssApply,CssTableMode
-	xref	IsAtomic,InlineBlock
+	xref	IsAtomic,InlineBlock,ImgIsLazy
 	xref	FormIsControl,FormControlSize,CssInvalidate,TaskPoll,BufFree,LogEvent
 	xref	ViewSelect,LayoutFlex,LayoutGrid,PseudoApply,ContentText
 
@@ -1641,8 +1641,22 @@ LayoutReplaced:
 	bra	.x
 .inl:	bsr	PlaceBox
 	bra	.x
-.alt:	; unknown size: show the alt text instead
+.alt:	; unknown size: show the alt text instead (loading=lazy: an empty
+	cmp.w	#TAG_IMG,n_Tag(a5)	; box first, where the image is: img.s
+	bne.s	.alt2			; loads it when the view comes near)
 	move.l	a5,a0
+	jsr	ImgIsLazy
+	beq.s	.alt2
+	moveq	#0,d2
+	moveq	#0,d3
+	moveq	#0,d4
+	moveq	#0,d6
+	move.b	st_Soft(a3),d6
+	lsl.w	#8,d6
+	move.b	st_Font(a3),d6
+	moveq	#RT_IMAGE,d5
+	bsr	PlaceBox
+.alt2:	move.l	a5,a0
 	lea	AnAlt(pc),a1
 	jsr	DomGetAttr
 	tst.l	d0

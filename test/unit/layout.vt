@@ -43,3 +43,6 @@ layout test/unit/layout/pseudo.html 400
 # download button): as tall as the image (it contains its floats); its
 # borders coloured by side (border-color: white black black white)
 layout test/unit/layout/dlbox.html 640
+# loading=lazy: an image of unknown size gets an empty box where it is
+# (img.s loads it when the view comes near), then its alt text
+layout test/unit/layout/lazy.html 400

@@ -2310,6 +2310,7 @@ NavKept:
 ;--------------------------------------------------------------------
 ShowKept:
 	move.l	a0,-(sp)
+	clr.l	g_ImgLazy(a4)		; (its images: ImagesLoad after)
 	clr.l	g_FindOn(a4)		; what belonged to the page left
 	clr.l	g_FindRun(a4)
 	clr.l	g_SelOn(a4)

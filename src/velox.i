@@ -228,6 +228,7 @@ NF_ANC		equ	0		; n_Flags: n_Anc is there
 NF_IMGCHECK	equ	1		; <img> shown from the disk cache, to check
 NF_IMGFAIL	equ	2		; <img> that could not be loaded
 NF_FRDIRTY	equ	3		; <frame> filled anew: to be laid out
+NF_NEAR		equ	4		; <img> the view came near (loading=lazy)
 
 	RSRESET
 at_Next		rs.l	1
@@ -786,6 +787,10 @@ g_ImgRelayout	rs.l	1
 g_ImgList	rs.l	1		; loaded ImageInfos
 g_ImgPass	rs.l	1		; ImagesLoad: 1 from the disk cache, 2 the rest
 g_ImgNoCheck	rs.l	1		; Back/Forward: cached images not checked
+g_ImgLazy	rs.l	1		; loading=lazy images left for later
+g_LazyRuns	rs.l	1		; LazyMark: the runs, scroll position and
+g_LazyY		rs.l	1		; view height it marked for
+g_LazyH		rs.l	1
 g_Download	rs.b	BUF_SIZEOF	; the last file that was not a page
 g_DownloadName	rs.b	108
 g_NoCache	rs.l	1		; Reload: fetch everything anew

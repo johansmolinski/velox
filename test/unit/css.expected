@@ -375,3 +375,14 @@ text 91 222 56 10 8 f1 s0 c000000 "content"
 rect 90 387 4 22 0 f0 s0 c333333
 rect 90 217 4 22 0 f0 s0 c333333
 
+# IE hacks: width: auto\9, color: red\0/ ... dropped, as browsers do
+layout test/unit/layout/iehack.html 400 => 
+height 100
+rect 0 8 62 10 0 f0 s0 ccccccc
+text 0 8 40 10 8 f1 s0 c000000 "a 100"
+text 20 8 24 10 8 f1 s0 cff0000 "red"
+rect 40 8 50 10 0 f0 s0 ccccccc
+text 40 8 32 10 8 f1 s0 c000000 "c 80"
+text 60 8 24 10 8 f1 s0 cff0000 "red"
+text 80 8 32 10 8 f1 s0 c0000ff "blue"
+

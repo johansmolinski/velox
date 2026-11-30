@@ -1,0 +1,12 @@
+<html><head><style>
+/* IE hacks (\9, \0, \0/ at a value's end): invalid, dropped */
+.a { width: 100px; width: 50px\9; background: #cccccc }
+.b { color: #ff0000; color: #0000ff\0/; }
+.c { width: 80px; width: auto\9 !important; background: #cccccc }
+.d { color: #ff0000; color: #00ff00\9\0 }
+/* escapes elsewhere are kept */
+.e { font-family: "x", \5FAE\8F6F; color: #0000ff }
+</style></head><body>
+<div class="a">a 100</div><p class="b">red</p>
+<div class="c">c 80</div><p class="d">red</p><p class="e">blue</p>
+</body></html>

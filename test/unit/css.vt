@@ -30,3 +30,5 @@ layout test/unit/layout/nobody.html 400
 layout test/unit/layout/order.html 400
 # borders: blocks (around their paddings), cells (the row's height), inline
 layout test/unit/layout/borders.html 400
+# IE hacks: width: auto\9, color: red\0/ ... dropped, as browsers do
+layout test/unit/layout/iehack.html 400

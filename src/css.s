@@ -1187,7 +1187,23 @@ ParseDecls:
 	bhi.s	.noimp
 	subq.l	#1,a1
 	bra.s	.ti
-.noimp:	; "inherit", "initial", "unset": dropped here, once (not for
+.noimp:	; IE hacks at the end (width: auto\9; color: red\0/, \9\0):
+	; not valid, dropped as browsers do
+	move.l	a1,a0
+	cmp.b	#'/',-1(a0)
+	bne.s	.ie
+	subq.l	#1,a0
+.ie:	subq.l	#2,a0
+	cmp.l	a2,a0
+	blo.s	.noie
+	cmp.b	#92,(a0)
+	bne.s	.noie
+	move.b	1(a0),d0
+	cmp.b	#'9',d0
+	beq	.skip
+	cmp.b	#'0',d0
+	beq	.skip
+.noie:	; "inherit", "initial", "unset": dropped here, once (not for
 	; every element at every layout)
 	move.l	a1,-(sp)
 	move.l	a2,a0

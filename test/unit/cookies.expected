@@ -28,3 +28,11 @@ setcookie http://p.example/ far=1;|expires=Mon,|01-Jan-2060|00:00:00|GMT => ok
 setcookie http://p.example/ two=1;|expires=Thursday,|01-Jan-70|00:00:00|GMT => ok
 setcookie http://p.example/ age=1;|Max-Age=0;|Expires=Mon,|01|Jan|2060|00:00:00|GMT => ok
 cookies http://p.example/ => Cookie: keep=1; far=1
+# Expires is GMT, the Amiga's clock local time (or wrong): measured from
+# the response's Date when there is one (Anubis's cookie lasts 30 min)
+respdate Mon,|30|Nov|2026|10:49:45|GMT => 1543574985
+setcookie https://eab.example/ techaro.lol-anubis-cookie-verification-347ddb4a=01a22c13;|Path=/;|Expires=Mon,|30|Nov|2026|11:19:45|GMT;|Secure;|SameSite=None;|Partitioned => ok
+setcookie https://eab.example/ old=1;|Path=/;|Expires=Mon,|30|Nov|2026|10:49:00|GMT => ok
+setcookie https://eab.example/ long=1;|Path=/;|Expires=Mon,|30|Nov|2099|10:49:45|GMT => ok
+cookies https://eab.example/ => Cookie: techaro.lol-anubis-cookie-verification-347ddb4a=01a22c13; long=1
+respdate "" => 0

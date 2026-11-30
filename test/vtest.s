@@ -14,6 +14,8 @@
 ;                        per character), dump the display list
 ;   setcookie URL VALUE  Set-Cookie VALUE ('|' = blank) from URL
 ;   cookies URL          the Cookie header for a request to URL
+;   respdate DATE        the response's Date header ('|' = blank; ""
+;                        none): Set-Cookie's Expires is measured from it
 ;   inflate FILE OUT     inflate a raw deflate stream (to at most 256 KB)
 ;   decode FILE OUT [W]  decode an image file with Velox's decoders
 ;                        (width W wanted); OUT gets width.l, height.l
@@ -35,7 +37,7 @@
 	xref	CookieSet,CookieHeader,UrlParse,BufFree,PageFixups,PfBuild,PfApply
 	xref	CssAddSheet,CssInvalidate,PageAlloc,KeepCopy,Alloc,Free
 	xref	TabSave,TabLoad
-	xref	Sha256Init,Sha256Final,BotSolve,StrLen,StrCopy,StrIFind
+	xref	ParseDate,Sha256Init,Sha256Final,BotSolve,StrLen,StrCopy,StrIFind
 	xref	StrIPrefix,VisitAdd,VisitMatch
 	xref	EdMove,EdType,EdBack,EdDel,EdSelAll,EdUndo,EdRedo,EdHit,EdForget,EdNextLine,EdWidths
 
@@ -186,6 +188,7 @@ Commands:
 	dc.w	CnLayout-Commands,CmdLayout-Commands
 	dc.w	CnSetCookie-Commands,CmdSetCookie-Commands
 	dc.w	CnCookies-Commands,CmdCookies-Commands
+	dc.w	CnRespDate-Commands,CmdRespDate-Commands
 	dc.w	CnDecode-Commands,CmdDecode-Commands
 	dc.w	CnInflate-Commands,CmdInflate-Commands
 	dc.w	CnPagefile-Commands,CmdPagefile-Commands
@@ -208,6 +211,7 @@ CnHtmlInc:	dc.b	"htmlinc",0
 CnLayout:	dc.b	"layout",0
 CnSetCookie:	dc.b	"setcookie",0
 CnCookies:	dc.b	"cookies",0
+CnRespDate:	dc.b	"respdate",0
 CnDecode:	dc.b	"decode",0
 CnInflate:	dc.b	"inflate",0
 CnPagefile:	dc.b	"pagefile",0
@@ -1373,6 +1377,24 @@ CmdSetCookie:
 .go:	jsr	CookieSet
 	lea	MsgOk(pc),a0
 	jmp	PutStr
+
+CmdRespDate:
+	move.l	T_Words+4,a0		; '|' stands for a blank
+	move.l	a0,a1
+.b:	move.b	(a1),d0
+	beq.s	.go
+	cmp.b	#'|',d0
+	bne.s	.n
+	move.b	#' ',(a1)
+.n:	addq.l	#1,a1
+	bra.s	.b
+.go:	moveq	#0,d0			; ("": none)
+	move.l	T_Words+4,a0
+	tst.b	(a0)
+	beq.s	.set
+	jsr	ParseDate
+.set:	move.l	d0,g_Resp+r_Date(a4)
+	jmp	PutNum
 
 CmdCookies:
 	move.l	T_Words+4,a0

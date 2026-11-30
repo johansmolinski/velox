@@ -198,7 +198,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(200, (ANUBIS_PAGE % (cid, data)).encode(), "text/html; charset=utf-8",
                       headers=[("Cache-Control", "no-store"),
                                ("Set-Cookie", "techaro.lol-anubis-cookie-verification=%s; Path=/; "
-                                "SameSite=None; Partitioned" % cid)])
+                                "Expires=%s; SameSite=None; Partitioned"
+                                % (cid, self.date_time_string(time.time() + 1800)))])
         elif p.startswith("/anubisstat"):
             self.send(200, b"passed %d rejected %d" % (ANUBIS["passed"], ANUBIS["rejected"]))
         elif p.startswith("/.within.website/x/cmd/anubis/api/pass-challenge?"):

@@ -36,8 +36,16 @@ p = os.path.join(d, "Cookies.saved")
 saved = open(p, encoding="latin-1").read() if os.path.exists(p) else ""
 lines = saved.splitlines()
 print("saved:", lines)
-# 2060-01-01 in seconds since 1978-01-01 (above 2^31: written unsigned)
-if not any(l.startswith("2587680000\t") and l.endswith("\tfar\t3") for l in lines):
+# 2060-01-01 in seconds since 1978-01-01 (above 2^31: written unsigned),
+# on the Amiga's clock: measured from the response's Date, so the
+# clock's time zone is in it (local time, not GMT)
+def far_ok(l):
+    p = l.split("\t")
+    return (len(p) == 6 and p[4:] == ["far", "3"] and p[0].isdigit()
+            and abs(int(p[0]) - 2587680000) <= 14 * 3600 + 600)
+
+
+if not any(far_ok(l) for l in lines):
     fail.append("far=3 not saved with its expiry")
 if len(lines) != 2:
     fail.append("expected 2 saved cookies")

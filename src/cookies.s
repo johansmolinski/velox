@@ -165,9 +165,18 @@ CookieSet:
 	bcc.s	.ttl
 	moveq	#-1,d7
 	bra.s	.ttl
-.exp:	move.l	g_CookieExp(a4),d1
-	beq.s	.sess
+.exp:	move.l	g_CookieExp(a4),d1	; Expires: GMT; the Amiga's clock
+	beq.s	.sess			; is local time (or just wrong), so
+	move.l	g_Resp+r_Date(a4),d0	; measured from the response's Date
+	beq.s	.own			; when it came first: now + that
 	cmp.l	d0,d1
+	bls.s	.gone
+	sub.l	d0,d1
+	add.l	d1,d7
+	bcc.s	.ttl
+	moveq	#-1,d7
+	bra.s	.ttl
+.own:	cmp.l	d7,d1			; (no Date: our clock taken as GMT)
 	bls.s	.gone
 	move.l	d1,d7
 	bra.s	.ttl

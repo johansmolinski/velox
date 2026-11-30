@@ -40,6 +40,10 @@ VECTO_VERSION	equ	0
 ; VxCommand(a0 = session, a1 = command line without CR/LF)
 ;	Sends a command and reads its reply.  d0 = the reply code (0 when
 ;	the connection failed), the last line in vxs_Reply.
+;	A connection that fails (in any call) is closed: vxs_Connected is
+;	0 and the session can connect again.  A 421 reply (the server
+;	closing it, as after an idle timeout) is such a failure
+;	(VXERR_REFUSED, its words in vxs_Reply).
 ; VxQuit(a0 = session)
 ;	Says goodbye (QUIT) and closes the connection.  The session can
 ;	connect again.

@@ -29,6 +29,8 @@ Features
 - An ARexx port (also for password managers) and a Rexx menu
 - ftp:// with vecto.library (from Vecto, the FTP client):
   directories as pages, files shown or saved, logins
+- Gets past bot checks that ask for a proof of work (Anubis and the
+  like): Velox does the work itself
 - http and https (AmiSSL 6, with certificate checks), keep-alive,
   cookies, a memory and a disk cache, Back and Forward from pages kept
   in memory or on disk, bookmarks, downloads, find in page, view
@@ -64,20 +66,13 @@ https://github.com/johansmolinski/velox (this version: tag v@VERSION@)
 Changes in @VERSION@
 ----------------
 
-The first upload to Aminet. Since 0.1.1 on GitHub: tabs; logging in
-with the keyboard (Tab goes on from a field clicked into, Return sends
-the form as its submit button would); links styled as buttons look
-like buttons (a background, padding and an outline behind inline
-elements); text areas edited as in a notepad (the cursor anywhere,
-lines wrapped, Shift selects, undo and redo); address completion (the
-pages visited that match are listed under the address field as you
-type); CSS custom properties (var()), rgb()/hsl() colours with calc(),
-flexbox, CSS tables, inline-blocks, borders, image sizes from CSS,
-table heights; pages shown before their style sheets come; style
-sheets parsed 15 times faster, and kept parsed in the disk cache; a
-missing <body> made as HTML5 does; SVG images (also inline <svg> and
-data: URLs); favicons in the tabs; CSS grid; ::before and ::after;
-animated GIFs, <blink> and <marquee>; an ARexx port and a Rexx menu;
-ftp:// with vecto.library; files sent with forms; lazy-loaded images;
-border colours per side; Velox.guide, this documentation as an
-AmigaGuide; icons in MagicWB's colours.
+Since 0.1.5: Velox gets past bot checks that ask the browser for a
+proof of work: Anubis (as on EAB, kernel.org, freedesktop.org, WineHQ;
+all its methods, and its versions from 1.15 on) and checks of a site's
+own that work the same way (99musik.se); it does the work itself, in
+68k code. Images with loading="lazy" are fetched when the page is
+scrolled near them. The Refresh header is followed as a <meta> refresh
+is. Cookies with an Expires date last as long as the site means on an
+Amiga clock set to local time. Favicons stay 16x16 whatever the page's
+CSS says, and CSS hacks for old Internet Explorer (\9, \0) are ignored
+as browsers do.

@@ -490,7 +490,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 | cache.s     | memory cache of recent responses                                |
 | diskcache.s | disk cache: pages and style sheets, images as shown             |
 | cookies.s   | cookie store, persistent cookies in ENVARC:                     |
-| botcheck.s  | Anubis bot checks: the proof of work (SHA-256) done, the answer sent |
+| botcheck.s  | bot checks (Anubis, a cfg cookie): the proof of work (SHA-256) done, the answer sent |
 | charset.s   | UTF-8 / Windows-1252 / Latin-1 to Latin-1, entities              |
 | html.s      | tokenizer and tree builder (DOM)                                |
 | dom.s       | nodes, attributes, tag table                                    |

@@ -59,9 +59,11 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
 - http and https (AmiSSL with certificate checks, or through a proxy),
   keep-alive connections, redirects, chunked transfers, cookies
 - Password protected pages (HTTP Basic): `http://user:password@host/`
-- Sites behind the Anubis bot check (a proof of work its script would
-  do): Velox does the work itself and goes on to the page (about a
-  third of a second on a stock A1200 at the usual difficulty)
+- Bot checks that ask for a proof of work its script would do (Anubis,
+  and checks of a site's own that set a cookie the same way, as on
+  99musik.se): Velox does the work itself and goes on to the page
+  (Anubis at its usual difficulty: about a third of a second on a stock
+  A1200)
 - `ftp://` with vecto.library (Vecto's FTP engine): directories as
   pages to click through, files shown or saved, logins
   (`ftp://user:password@host/`), the connection kept for the next page

@@ -19,6 +19,29 @@ LM_HITS = {}                    # requests for each file?lm
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
 LAZY_HITS = []                  # /lazyimg/: the images asked for
 ANUBIS = {"n": 0, "issued": {}, "passed": 0, "rejected": 0}  # /anubis/
+BGCHECK = {"n": 0, "issued": set(), "passed": 0, "rejected": 0}  # /bgcheck/
+BGCHECK_PAGE = """<!doctype html><html lang="sv"><head><meta charset="utf-8">
+<title>Kontrollerar webbl\u00e4saren</title></head><body><main><h1>Ett \u00f6gonblick</h1>
+<p id="status">Sidan laddas om automatiskt.</p>
+<noscript><p>JavaScript beh\u00f6ver vara p\u00e5slaget.</p></noscript></main>
+<script>
+(async function () {
+  const cfg = {"challenge":"%s","difficulty":3,"cookie":"_bg=%%s; Max-Age=1728000; Path=\\/; SameSite=Lax"};
+  const enc = new TextEncoder();
+  const zeros = '0'.repeat(cfg.difficulty);
+  for (let n = 0; ; n++) {
+    const buf = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(cfg.challenge + '.' + n)));
+    let hex = '';
+    for (let i = 0; i < 2; i++) hex += buf[i].toString(16).padStart(2, '0');
+    if (hex.startsWith(zeros)) {
+      document.cookie = cfg.cookie.replace('%%s', cfg.challenge + '.' + n);
+      location.reload();
+      return;
+    }
+  }
+})();
+</script></body></html>
+"""
 ANUBIS_PAGE = """<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title>\
 <script id="anubis_challenge" type="application/json">\
 {"rules":{"algorithm":"fast","difficulty":3},"challenge":{"metadata":{"X-Real-IP":"192.0.2.1"},\
@@ -208,6 +231,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send(200, f.read(), "image/png")
         elif p == "/lazyhits":
             self.send(200, ",".join(LAZY_HITS).encode())
+        elif p.startswith("/bgcheck/"):
+            # a site's own check (as 99musik.se's): a cookie of
+            # challenge.nonce whose SHA-256 begins with 3 zero digits
+            c = dict(x.strip().split("=", 1) for x in self.headers.get("Cookie", "").split(";") if "=" in x)
+            v = c.get("_bg", "")
+            if v.rsplit(".", 1)[0] in BGCHECK["issued"] and hashlib.sha256(v.encode()).hexdigest().startswith("000"):
+                BGCHECK["passed"] += 1
+                self.send(200, b"<title>Past the check</title><p>Let in.", "text/html")
+                return
+            if v:
+                BGCHECK["rejected"] += 1
+            BGCHECK["n"] += 1
+            chal = "1797764652.%s" % hashlib.sha256(b"bg%d" % BGCHECK["n"]).hexdigest()
+            BGCHECK["issued"].add(chal)
+            self.send(403, (BGCHECK_PAGE % chal).encode(), "text/html; charset=utf-8",
+                      headers=[("Cache-Control", "no-store")])
+        elif p.startswith("/bgstat"):
+            self.send(200, b"passed %d rejected %d" % (BGCHECK["passed"], BGCHECK["rejected"]))
         elif p.startswith("/anubisstat"):
             self.send(200, b"passed %d rejected %d" % (ANUBIS["passed"], ANUBIS["rejected"]))
         elif p.startswith("/.within.website/x/cmd/anubis/api/pass-challenge?"):

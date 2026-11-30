@@ -23,3 +23,7 @@ botcheck test/unit/html/anubispub.html https://app.example.com/x
 # not done: another kind of work; no challenge
 botcheck test/unit/html/anubisargon.html http://h.example/
 botcheck test/unit/html/basic.html http://h.example/
+# a site's own check (99musik.se, here at difficulty 2): its cookie set
+# with challenge.nonce, then the page again
+botcheck test/unit/html/bgcheck.html https://www.99musik.se/
+cookies https://www.99musik.se/

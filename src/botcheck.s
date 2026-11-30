@@ -1,25 +1,31 @@
 ;
-; botcheck.s - Anubis bot checks (https://github.com/TecharoHQ/anubis)
+; botcheck.s - bot checks that ask for a proof of work
 ;
-; Sites behind Anubis answer a browser (a User-Agent with "Mozilla")
-; with a page whose script proves work: it finds a nonce for which
-; SHA-256(randomData + nonce in decimal) begins with `difficulty` zero
-; hex digits, then goes to .../api/pass-challenge, which sets the
-; cookie that lets it in.  Velox does that work itself: PageFixups
-; notes the challenge (BotNote), the loader solves it once the page is
-; shown (BotCheck) and goes on there as a meta refresh would.
+; Anubis (https://github.com/TecharoHQ/anubis) answers a browser (a
+; User-Agent with "Mozilla") with a page whose script finds a nonce for
+; which SHA-256(randomData + nonce in decimal) begins with `difficulty`
+; zero hex digits, then goes to .../api/pass-challenge, which sets the
+; cookie that lets it in.  Some sites have a check of their own like it
+; (99musik.se): a script with const cfg = {"challenge":"...",
+; "difficulty":N,"cookie":"name=%s; ..."} that hashes
+; cfg.challenge + '.' + n the same way, sets the cookie (%s: what it
+; hashed) and reloads the page.  Velox does that work itself:
+; PageFixups notes the challenge (BotNote), the loader solves it once
+; the page is shown (BotCheck) and goes on as a meta refresh would.
 ;
 
 	include	"velox.i"
 
 	xdef	BotNote,BotCheck,BotSolve,Sha256Init,Sha256Block,Sha256Final
 	xref	DomGetAttr,StrIPrefix,StrIFind,StrCopy,SkipSpace,ParseDec
-	xref	FmtUDec,TaskPoll,TaskNow,GuiStatus,LogEvent
+	xref	FmtUDec,TaskPoll,TaskNow,GuiStatus,LogEvent,UrlParse,CookieSet
+	xref	StrCopyN
 
 	section	code,code
 
 ;--------------------------------------------------------------------
-; BotNote - (PageFixups) a <script>: is it Anubis's challenge?
+; BotNote - (PageFixups) a <script>: is it a challenge (Anubis's, or a
+; cfg one)?
 ; In: a0 = the element
 ;--------------------------------------------------------------------
 BotNote:
@@ -27,14 +33,22 @@ BotNote:
 	lea	AnId(pc),a1
 	jsr	DomGetAttr
 	tst.l	d0
-	beq.s	.x
+	beq.s	.cfg
 	move.l	d0,a0
 	lea	IdChal(pc),a1
 	jsr	StrIPrefix
-	beq.s	.x
+	beq.s	.cfg
 	tst.b	(a0)
-	bne.s	.x
-	move.l	(sp),g_BotNode(a4)
+	beq.s	.yes
+.cfg:	move.l	(sp),a0			; a script of the page's own
+	bsr	ScriptText
+	beq.s	.x
+	move.l	d0,a0
+	move.l	d1,d0
+	lea	MkCfg(pc),a1
+	bsr	JFind
+	beq.s	.x
+.yes:	move.l	(sp),g_BotNode(a4)
 .x:	addq.l	#4,sp
 	rts
 
@@ -67,9 +81,10 @@ BotCheck:
 
 ;--------------------------------------------------------------------
 ; BotSolve - solve the challenge: the nonce, then the URL to go to
-; (relative to g_PageUrl) in g_RefreshUrl.  Gives the window a turn now
-; and then (TaskPoll); the status line counts the hashes.
-; In:  a0 = the <script id="anubis_challenge"> element
+; (relative to g_PageUrl) in g_RefreshUrl (a cfg challenge: its cookie
+; set, and the page itself).  Gives the window a turn now and then
+; (TaskPoll); the status line counts the hashes.
+; In:  a0 = the challenge's <script> element (BotNote)
 ; Out: d0 = 1 if solved, 0 if not (an unknown kind, or stopped)
 ;--------------------------------------------------------------------
 	RSRESET
@@ -77,8 +92,12 @@ bs_Node		rs.l	1		; the challenge's <script>
 bs_T0		rs.l	1		; when the work began (ticks)
 bs_Mid		rs.l	8		; the hash after the data's full blocks
 bs_Work		rs.l	8		; the hash of a try
-bs_Tail		rs.b	80		; the rest of the data, then the nonce
-bs_Id		rs.b	68		; the challenge's id
+bs_Tail		rs.b	88		; the rest of the data, the separator,
+					; then the nonce
+bs_Id		rs.b	68		; Anubis: the challenge's id
+bs_Sep		rs.b	8		; cfg: between the data and the nonce,
+bs_Chal		rs.b	164		; the data,
+bs_Tpl		rs.b	192		; the cookie (%s: data, separator, nonce)
 BS_SIZE		rs.b	0
 
 BotSolve:
@@ -90,6 +109,11 @@ BotSolve:
 	beq	.fail
 	move.l	d0,a2			; a2 = the JSON
 	lea	(a2,d1.l),a3		; a3 = its end
+	clr.b	bs_Sep(a5)
+	clr.b	bs_Tpl(a5)
+	lea	MkCfg(pc),a1		; a cfg challenge?
+	bsr	.find
+	bne	.cfg
 	lea	JAlgo(pc),a1		; SHA-256: "fast" or "slow"
 	bsr	.find
 	beq	.fail
@@ -110,14 +134,8 @@ BotSolve:
 	beq	.fail
 	cmp.l	#8,d0			; (8: 4 billion tries on average)
 	bhi	.fail
-	moveq	#0,d3			; d3 = the bits of the hash's first
-	lsl.l	#2,d0			;      long that must be 0
-	beq.s	.d0
-	moveq	#32,d1
-	sub.l	d0,d1
-	moveq	#-1,d3
-	lsl.l	d1,d3
-.d0:	lea	JRandom(pc),a1		; the data (before v1.21: "challenge")
+	bsr	DiffMask
+	lea	JRandom(pc),a1		; the data (before v1.21: "challenge")
 	bsr	.find
 	bne.s	.dat
 	lea	JChal(pc),a1
@@ -163,6 +181,13 @@ BotSolve:
 	bra.s	.rce
 .rc:	move.b	(a2)+,(a1)+
 .rce:	dbf	d0,.rc
+	lea	bs_Sep(a5),a0		; then the separator
+.sep:	move.b	(a0)+,(a1)+
+	bne.s	.sep
+	subq.l	#1,a1
+	move.l	a1,d4
+	lea	bs_Tail(a5),a0
+	sub.l	a0,d4			; d4 = where the nonce goes
 	jsr	TaskNow
 	move.l	d0,bs_T0(a5)
 	moveq	#0,d2			; d2 = the nonce
@@ -207,6 +232,8 @@ BotSolve:
 	jsr	LogEvent
 	lea	g_RefreshUrl(a4),a2	; a2 = where it goes on
 	lea	g_RefreshUrl+URL_MAX-1(a4),a3	; a3 = the end
+	tst.b	bs_Tpl(a5)
+	bne	.cookie
 	lea	IdBase(pc),a1		; Anubis below a path
 	bsr	.sib
 	beq.s	.nob
@@ -287,6 +314,104 @@ BotSolve:
 	movem.l	(sp)+,d2-d7/a2-a3/a5
 	rts
 
+	; a cfg challenge: the data, the separator (cfg.challenge + 'SEP'),
+	; the cookie (JSON: \/ is /), SHA-256, the difficulty
+.cfg:	move.l	d0,a0			; the separator, up to its '
+	lea	bs_Sep(a5),a1
+	moveq	#6,d1
+.cs:	move.b	(a0)+,d0
+	cmp.b	#39,d0
+	beq.s	.cse
+	move.b	d0,(a1)+
+	dbf	d1,.cs
+	bra	.fail
+.cse:	clr.b	(a1)
+	lea	JChal(pc),a1		; the data
+	bsr	.find
+	beq	.fail
+	move.l	d0,a0
+	bsr	.slen
+	beq	.fail
+	cmp.l	#160,d0
+	bhi	.fail
+	move.l	a0,d6
+	move.l	d0,d7
+	lea	bs_Chal(a5),a1
+	bra.s	.cce
+.cc:	move.b	(a0)+,(a1)+
+.cce:	dbf	d0,.cc
+	clr.b	(a1)
+	lea	JCookie(pc),a1		; the cookie
+	bsr	.find
+	beq	.fail
+	move.l	d0,a0
+	bsr	.slen
+	beq	.fail
+	cmp.l	#190,d0
+	bhi	.fail
+	lea	bs_Tpl(a5),a1
+	bra.s	.cke
+.ck:	move.b	(a0)+,d1
+	cmp.b	#92,d1			; (\x: x)
+	bne.s	.ck1
+	subq.l	#1,d0
+	bmi.s	.ckx
+	move.b	(a0)+,d1
+.ck1:	move.b	d1,(a1)+
+.cke:	dbf	d0,.ck
+.ckx:	clr.b	(a1)
+	lea	SSha(pc),a1
+	bsr	.find
+	beq	.fail
+	lea	JDiff(pc),a1
+	bsr	.find
+	beq	.fail
+	move.l	d0,a0
+	jsr	ParseDec
+	tst.l	d1
+	beq	.fail
+	cmp.l	#8,d0
+	bhi	.fail
+	bsr	DiffMask
+	bra	.noid
+
+	; its answer: the cookie, set for the page; then the page again
+.cookie:
+	lea	bs_Tpl(a5),a0
+.ct:	move.b	(a0)+,d0
+	beq.s	.cte
+	cmp.b	#'%',d0
+	bne.s	.ctc
+	cmp.b	#'s',(a0)
+	bne.s	.ctc
+	addq.l	#1,a0
+	move.l	a0,-(sp)
+	lea	bs_Chal(a5),a0
+	bsr	PutS
+	lea	bs_Sep(a5),a0
+	bsr	PutS
+	move.l	d2,d0
+	bsr	PutD
+	move.l	(sp)+,a0
+	bra.s	.ct
+.ctc:	bsr	PutC
+	bra.s	.ct
+.cte:	cmp.l	a3,a2
+	bhs	.fail
+	clr.b	(a2)
+	lea	g_PageUrl(a4),a0
+	lea	g_Parts(a4),a1
+	jsr	UrlParse
+	beq	.fail
+	lea	g_RefreshUrl(a4),a0
+	jsr	CookieSet
+	lea	g_PageUrl(a4),a0
+	lea	g_RefreshUrl(a4),a1
+	move.l	#URL_MAX-1,d0
+	jsr	StrCopyN
+	moveq	#1,d0
+	bra	.x
+
 ; .find - the value after "key": (needle a1) in the JSON a2 .. a3
 ; Out: d0 = where it begins, or 0
 .find:	move.l	a2,a0
@@ -308,7 +433,7 @@ BotSolve:
 .sn:	moveq	#0,d0
 	rts
 
-; .status - "Anubis bot check: N hashes"
+; .status - "Bot check: N hashes"
 .status:
 	lea	g_StatusBuf(a4),a1
 	lea	MsgCheck(pc),a0
@@ -379,6 +504,9 @@ JDiff:		dc.b	'"difficulty":',0
 JRandom:	dc.b	'"randomData":"',0
 JChal:		dc.b	'"challenge":"',0
 JId:		dc.b	'"id":"',0
+JCookie:	dc.b	'"cookie":"',0
+MkCfg:		dc.b	"cfg.challenge + '",0
+SSha:		dc.b	"'SHA-256'",0
 SPass:		dc.b	"/.within.website/x/cmd/anubis/api/pass-challenge?",0
 SId:		dc.b	"id=",0
 SResp:		dc.b	"response=",0
@@ -388,11 +516,25 @@ SElapsed:	dc.b	"&elapsedTime=",0
 SQRedir:	dc.b	"?redir=",0
 SARedir:	dc.b	"&redir=",0
 SSlash:		dc.b	"/",0
-MsgCheck:	dc.b	"Anubis bot check: ",0
+MsgCheck:	dc.b	"Bot check: ",0
 MsgHashes:	dc.b	" hashes",0
-MsgFailed:	dc.b	"Anubis bot check: the answer was not taken",0
+MsgFailed:	dc.b	"Bot check: the answer was not taken",0
 LogBot:		dc.b	"botcheck",0
 	even
+
+;--------------------------------------------------------------------
+; DiffMask - (BotSolve) d3 = the bits of a hash's first long that must
+; be 0 for d0 zero hex digits (8 at most)
+;--------------------------------------------------------------------
+DiffMask:
+	moveq	#0,d3
+	lsl.l	#2,d0
+	beq.s	.x
+	moveq	#32,d1
+	sub.l	d0,d1
+	moveq	#-1,d3
+	lsl.l	d1,d3
+.x:	rts
 
 ;--------------------------------------------------------------------
 ; Building BotSolve's URL: a2 = where it goes on, a3 = its end (kept

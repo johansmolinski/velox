@@ -1,0 +1,8 @@
+; bgcheck: a page behind a site's own check (as 99musik.se's; the fake
+; one in test/server.py): Velox solves it, sets the cookie its script
+; would, loads the page again and is let in (test/amiga/bgcheck.host)
+Echo >VELOX:r/bgcheck.txt "bgcheck"
+Echo >VELOX:r/bgcheck.start ""
+VELOX:velox http://127.0.0.1:8080/bgcheck/page.html LOG=VELOX:r/bgcheck.log
+Echo >>VELOX:r/bgcheck.txt "exit rc=$RC"
+Echo >>VELOX:r/bgcheck.txt "done"

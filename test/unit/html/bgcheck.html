@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kontrollerar webbläsaren…</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1a1a1a; --muted: #555555; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161616; --fg: #eeeeee; --muted: #b0b0b0; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+         background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 32rem; padding: 1.5rem; text-align: center; }
+  p { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ett ögonblick…</h1>
+  <p id="status" role="status" aria-live="polite">Ha överseende med denna botkontroll 🤖 Sidan laddas om automatiskt.</p>
+  <noscript><p>JavaScript behöver vara påslaget för att besöka forumet.</p></noscript>
+</main>
+<script>
+(async function () {
+  const cfg = {"challenge":"1797764652.ca73c04edd22653216914cc85c4f912ceb549f1dc117883379ecf9bbf5ee3ff7","difficulty":2,"cookie":"_bg=%s; Max-Age=1728000; Path=\/; SameSite=Lax; Secure"};
+  const status = document.getElementById('status');
+  if (!window.crypto || !crypto.subtle) {
+    status.textContent = 'Din webbläsare saknar stöd för kontrollen. Prova att uppdatera den.';
+    return;
+  }
+  const enc = new TextEncoder();
+  const zeros = '0'.repeat(cfg.difficulty);
+  const bytesNeeded = Math.ceil(cfg.difficulty / 2);
+  for (let n = 0; ; n++) {
+    const buf = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(cfg.challenge + '.' + n)));
+    // Jämför bara de första byten, det räcker för att avgöra antalet nollor
+    let hex = '';
+    for (let i = 0; i < bytesNeeded; i++) hex += buf[i].toString(16).padStart(2, '0');
+    if (hex.startsWith(zeros)) {
+      document.cookie = cfg.cookie.replace('%s', cfg.challenge + '.' + n);
+      location.reload();
+      return;
+    }
+  }
+})();
+</script>
+</body>
+</html>

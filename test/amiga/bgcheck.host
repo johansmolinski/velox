@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Host side of bgcheck.script: the check's page comes, Velox finds the
+nonce, sets the cookie its script would and loads the page again, which
+comes then (once: no second challenge)."""
+import os
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "bgcheck.log")
+out = open(os.path.join(r, "bgcheck.driver"), "w")
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+try:
+    lines = wait_log(log, "title Past the check", timeout=120)
+    time.sleep(1)
+    bot = [l for l in lines if l.startswith("botcheck ")]
+    step("solved: " + " | ".join(bot))
+    stat = urllib.request.urlopen("http://127.0.0.1:8080/bgstat").read().decode()
+    step("server: " + stat)
+    if len(bot) != 1:
+        raise AssertionError("expected one challenge solved")
+    if stat != "passed 1 rejected 0":
+        raise AssertionError("the answer was not taken once")
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+finally:
+    Amiga().key("ctrl+q")

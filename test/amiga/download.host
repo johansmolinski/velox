@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Host side of download.script: save /big through the ASL requester."""
+"""Host side of download.script: /big (not a page) asks for a file
+name first, through the ASL requester, then comes into the file."""
 import os
 import sys
 import time
@@ -19,20 +20,20 @@ def step(msg):
 
 try:
     a = Amiga()
-    wait_log(log, "page http://127.0.0.1:8080/big")
-    time.sleep(1)
-    a.key("Tab")
-    wait_log(log, "focus about:save")
-    a.key("Return")             # opens the requester
+    wait_log(log, "saveas big")  # asked before it comes
     time.sleep(3)
     a.shot(os.path.join(r, "download-asl.png"))
+    if [l for l in open(log).read().split("\n") if l.startswith("recv ")]:
+        raise AssertionError("received before the requester was answered")
     a.key("Return")             # accept "big" in VELOX:r
-    lines = wait_log(log, "saved ")
+    lines = wait_log(log, "saved VELOX:")   # (not pfsaved)
     recv = [l for l in lines if l.startswith("recv ")]
     if len(recv) < 2:
         raise AssertionError("no progress shown: %r" % recv)
     step("progress shown (%s)" % recv[-1])
     step([l for l in lines if l.startswith("saved ")][-1])
+    if [l for l in lines if l.startswith("page ")]:
+        raise AssertionError("a page was made of it")
     a.key("ctrl+q")
     step("ok")
 except Exception as e:

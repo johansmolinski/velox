@@ -77,4 +77,8 @@ width no longer lay out their content in that percent of themselves.
 An image opened on its own (a link to it, or its address) is shown as
 a page, as other browsers do, not offered for saving: image/... files,
 and files of the formats Velox decodes whatever type the server says.
-It is fetched once, and Amiga+S saves it.
+It is fetched once, and Amiga+S saves it. A file to download (not a
+page or an image, or sent as an attachment) is asked for first, the
+page staying, and then written as it comes, over http, https and ftp:
+files larger than the Amiga's memory can be saved. Esc stops a
+download and deletes what came of it. JSON and XML are shown as text.

@@ -22,7 +22,7 @@
 	xdef	FtpGet,FtpExit
 	xref	G,NetOpen,WaitSocket,GuiProgress,TaskWaitLock,LogEvent
 	xref	BufClear,BufAppend,BufAppendStr,BufAppendByte
-	xref	StrCopy,StrCopyN,StrIPrefix,FmtDec
+	xref	StrCopy,StrCopyN,StrIPrefix,FmtDec,DlWrite
 
 VX	MACRO
 	move.l	g_VxBase(a4),a6
@@ -91,7 +91,9 @@ FtpGet:
 	bra.s	.again
 .dir:	bsr	Listing
 	bne.s	.ok
-.again:	move.l	g_FtpSess(a4),a0
+.again:	tst.l	g_DlFH(a4)		; (a download begun: not again)
+	bne.s	.err
+	move.l	g_FtpSess(a4),a0
 	tst.l	vxs_Connected(a0)
 	bne.s	.err
 	cmp.l	#VXERR_ABORT,vxs_Error(a0)
@@ -319,6 +321,7 @@ CCwd:	dc.b	"CWD ",0
 FetchFile:
 	move.l	a2,-(sp)
 	bsr	TypeOf
+	clr.l	g_DlAsked(a4)		; (NavHead: when its data comes)
 	move.l	g_FtpSess(a4),a0
 	lea	fm_Url+vxu_Path(a5),a1
 	moveq	#0,d0
@@ -328,13 +331,46 @@ FetchFile:
 	tst.l	d0
 	rts
 
-; DataHook - a file's data (a1, d0 bytes) into r_Body.  Out: d0 = 0 stop
+; DataHook - a file's data (a1, d0 bytes) into r_Body, or (a download:
+; g_HeadHook asked when the first came) into its file.
+; Out: d0 = 0 stop
 DataHook:
-	move.l	a4,-(sp)
+	movem.l	d2-d3/a2/a4/a6,-(sp)
 	lea	G,a4
+	move.l	a1,a2
+	move.l	d0,d2
+	tst.l	g_DlAsked(a4)		; the first data: the file is there,
+	bne.s	.go			; a page or a download?
+	moveq	#1,d0
+	move.l	d0,g_DlAsked(a4)
+	move.l	g_HeadHook(a4),d0
+	beq.s	.go
+	tst.l	g_DlFH(a4)
+	bne.s	.go
+	move.l	#200,g_Resp+r_Status(a4)	; (as an HTTP response's)
+	move.l	d0,a0
+	jsr	(a0)
+	clr.l	g_Resp+r_Status(a4)
+	tst.l	d0
+	beq.s	.go
+	move.l	d0,g_DlFH(a4)		; (-1: not wanted)
+	clr.l	g_DlBytes(a4)
+	tst.l	d0
+	bmi.s	.stop
+.go:	move.l	a2,a1
+	move.l	d2,d0
+	tst.l	g_DlFH(a4)
+	bne.s	.file
 	lea	g_Resp+r_Body(a4),a0
 	jsr	BufAppend
-	move.l	(sp)+,a4
+	bra.s	.x
+.file:	move.l	a1,a0
+	jsr	DlWrite
+	bne.s	.ok
+.stop:	moveq	#0,d0
+	bra.s	.x
+.ok:	moveq	#1,d0
+.x:	movem.l	(sp)+,d2-d3/a2/a4/a6
 	tst.l	d0
 	rts
 

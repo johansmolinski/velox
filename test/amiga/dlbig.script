@@ -1,0 +1,27 @@
+; dlbig: a download larger than the Amiga's memory goes into its file as
+; it comes; a requester cancelled or a download stopped leaves the page
+; as it was, and no file (test/amiga/dlbig.host)
+Echo >VELOX:r/dlbig.txt "dlbig"
+SetEnv Velox/DownloadDir VELOX:r
+Delete >NIL: VELOX:r/40 VELOX:r/41 VELOX:r/report.txt VELOX:r/dlbig.go#?
+Echo >VELOX:r/dlbig.start ""
+Run >NIL: VELOX:velox http://127.0.0.1:8080/dlpage.html LOG=VELOX:r/dlbig.log
+; the host's mouse click (the requester's Cancel: Escape does not)
+Lab w1
+IF EXISTS VELOX:r/dlbig.end
+  Skip done
+EndIF
+IF NOT EXISTS VELOX:r/dlbig.go1
+  Wait 1
+  Skip w1 BACK
+EndIF
+Execute VELOX:r/dlbig.go1
+Lab w2
+IF NOT EXISTS VELOX:r/dlbig.end
+  Wait 1
+  Skip w2 BACK
+EndIF
+Lab done
+Wait 3
+UnSetEnv Velox/DownloadDir
+Echo >>VELOX:r/dlbig.txt "done"

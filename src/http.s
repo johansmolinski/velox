@@ -8,7 +8,7 @@
 
 	include	"velox.i"
 
-	xdef	HttpGet,HttpReadResponse,HttpCloseKept
+	xdef	HttpGet,HttpReadResponse,HttpCloseKept,DlWrite
 	xref	CacheStore,DcStore
 	xref	ParseDate,DcNow
 	xref	UrlParse,UrlResolve
@@ -85,6 +85,8 @@ HttpGet:
 .done:	cmp.l	#200,d2			; keep GET responses for later
 	bne.s	.nost
 	tst.l	g_PostData(a4)
+	bne.s	.nost
+	tst.l	g_DlFH(a4)		; (a download: in its file only)
 	bne.s	.nost
 	jsr	CacheStore
 	jsr	DcStore			; (pages and style sheets on disk)
@@ -172,6 +174,8 @@ Exchange:
 	jsr	ConnClose
 	tst.l	d3
 	beq.s	.fail
+	tst.l	g_DlFH(a4)		; (not a download begun: its file
+	bne.s	.fail			;  has the start already)
 	cmp.l	#ERR_ABORT,g_Error(a4)
 	beq.s	.fail
 	moveq	#1,d4
@@ -557,6 +561,8 @@ HttpReadResponse:
 	move.l	d0,r_Expires(a3)
 	clr.l	r_Date(a3)
 	clr.l	r_NoStore(a3)
+	clr.l	g_DlAttach(a4)
+	clr.b	g_DlDisp(a4)
 	clr.l	g_Error(a4)
 .sl:	bsr	ReadHdrLine
 	bpl.s	.sl1
@@ -704,9 +710,14 @@ HttpReadResponse:
 	bra	.hdr
 .h11:	lea	HExpires(pc),a1
 	jsr	StrIPrefix
-	beq	.hdr
+	beq.s	.h12
 	jsr	ParseDate		; (not a date, "0": expired)
 	move.l	d0,r_Expires(a3)
+	bra	.hdr
+.h12:	lea	HDisposition(pc),a1	; Content-Disposition: attachment,
+	jsr	StrIPrefix		; filename=
+	beq	.hdr
+	bsr	Disposition
 	bra	.hdr
 
 .endhdr:
@@ -714,6 +725,23 @@ HttpReadResponse:
 	move.l	r_Status(a3),d0
 	cmp.l	#200,d0
 	blo	.status			; 1xx: another status line follows
+	bne.s	.nohook
+	move.l	g_HeadHook(a4),d0	; the page's: shown, or a download
+	beq.s	.nohook			; (its body into a file), or not
+	tst.l	g_DlFH(a4)		; wanted
+	bne.s	.nohook
+	move.l	d0,a0
+	jsr	(a0)
+	tst.l	d0
+	beq.s	.nohook
+	move.l	d0,g_DlFH(a4)		; (-1: not wanted, NavLoad says so)
+	clr.l	g_DlBytes(a4)
+	tst.l	d0
+	bpl.s	.nohook
+	SETERR	ERR_ABORT
+	bra	.fail
+.nohook:
+	move.l	r_Status(a3),d0
 	cmp.l	#204,d0
 	beq.s	.done
 	cmp.l	#304,d0
@@ -848,15 +876,23 @@ ReadBody:
 	tst.l	d0
 	bmi.s	.err
 	beq.s	.ok			; end of stream
-	add.l	d0,r_Body+buf_Len(a3)
 	sub.l	d0,d2
+	tst.l	g_DlFH(a4)		; a download: into its file (the
+	beq.s	.mem			; buffer used again)
+	move.l	r_Body+buf_Data(a3),a0
+	add.l	r_Body+buf_Len(a3),a0
+	bsr	DlWrite
+	beq.s	.err
+	move.l	g_DlBytes(a4),d0
+	bra.s	.prog
+.mem:	add.l	d0,r_Body+buf_Len(a3)
 	move.l	r_Body+buf_Data(a3),a0
 	add.l	r_Body+buf_Len(a3),a0
 	clr.b	(a0)
-	move.l	g_ProgressHook(a4),d0	; progress (status line)
-	beq.s	.l
-	move.l	d0,a0
 	move.l	r_Body+buf_Len(a3),d0
+.prog:	move.l	g_ProgressHook(a4),d1	; progress (status line)
+	beq.s	.l
+	move.l	d1,a0
 	move.l	r_Length(a3),d1
 	jsr	(a0)
 	tst.l	d0			; (1: stop)
@@ -868,6 +904,70 @@ ReadBody:
 	rts
 .err:	moveq	#-1,d0
 	bra.s	.x
+
+;--------------------------------------------------------------------
+; DlWrite - d0 bytes at a0 of a download into its file (g_DlFH),
+; counted in g_DlBytes (unsigned: up to 4 GB)
+; Out: d0 = 0 if the file could not take them (g_Error) (CCR set)
+;--------------------------------------------------------------------
+DlWrite:
+	movem.l	d2-d3,-(sp)
+	move.l	d0,d3
+	move.l	a0,d2
+	move.l	g_DlFH(a4),d1
+	DOS	Write
+	cmp.l	d3,d0
+	bne.s	.err
+	add.l	d3,g_DlBytes(a4)
+	moveq	#1,d0
+.x:	movem.l	(sp)+,d2-d3
+	tst.l	d0
+	rts
+.err:	SETERR	ERR_FILE
+	moveq	#0,d0
+	bra.s	.x
+
+;--------------------------------------------------------------------
+; Disposition - (HttpReadResponse) Content-Disposition a0: attachment
+; (g_DlAttach), filename= (g_DlDisp: no ':' or '/', for a file name)
+;--------------------------------------------------------------------
+Disposition:
+	move.l	a0,-(sp)
+	lea	SAttachment(pc),a1
+	jsr	StrIFind
+	beq.s	.fn
+	moveq	#1,d0
+	move.l	d0,g_DlAttach(a4)
+.fn:	move.l	(sp)+,a0
+	lea	SFilename(pc),a1	; (not filename*=: an encoded one)
+	jsr	StrIFind
+	beq.s	.x
+	moveq	#';',d1			; its end: ; or a blank, or "
+	cmp.b	#'"',(a0)
+	bne.s	.c
+	addq.l	#1,a0
+	moveq	#'"',d1
+.c:	move.l	d2,-(sp)
+	lea	g_DlDisp(a4),a1
+	moveq	#100-1,d2		; (no longer than that)
+.l:	move.b	(a0)+,d0
+	beq.s	.e
+	cmp.b	d1,d0
+	beq.s	.e
+	cmp.b	#'"',d1			; (unquoted: a blank ends it)
+	beq.s	.q
+	cmp.b	#' ',d0
+	beq.s	.e
+.q:	cmp.b	#':',d0
+	beq.s	.u
+	cmp.b	#'/',d0
+	bne.s	.p
+.u:	moveq	#'_',d0
+.p:	move.b	d0,(a1)+
+	dbf	d2,.l
+.e:	clr.b	(a1)
+	movem.l	(sp)+,d2
+.x:	rts
 
 HHttp:			dc.b	"http/",0
 HContentLength:		dc.b	"content-length:",0
@@ -888,4 +988,7 @@ HRefresh:		dc.b	"refresh:",0
 SNoStore:		dc.b	"no-store",0
 SNoCache:		dc.b	"no-cache",0
 SMaxAge:		dc.b	"max-age=",0
+HDisposition:		dc.b	"content-disposition:",0
+SAttachment:		dc.b	"attachment",0
+SFilename:		dc.b	"filename=",0
 	even

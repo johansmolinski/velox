@@ -147,6 +147,23 @@ Host names that were already looked up are cached, because
 crypto (a handshake: seconds; a 16 KB record: half a second with
 ChaCha20 on a stock A1200) runs in the TLS process.
 
+### Downloads
+
+A page's own response (NavLoad sets `g_HeadHook`; images and style
+sheets never) is looked at when its headers are in, before its body:
+`NavHead` says whether Velox shows it (HTML, text, JSON/XML, images, an
+image file sent as octet-stream) or it is a file to save (any other
+type, or `Content-Disposition: attachment`, whose `filename=` names it).
+A file is asked for first, with the ASL requester (from the loader:
+its stack is big enough), while the page left comes back; then
+`ReadBody` writes each piece into the file as it comes (`DlWrite`, the
+16 KB buffer used again), so a download is not limited by memory. It
+is never cached, nor retried on a new connection once begun (the file
+has its start). FTP does the same in its data hook, asking when the
+first data comes (a directory named without its `/` must not ask).
+Stopped (Esc, a link followed, the tab closed: TaskAbort runs the
+loader to its end) or failed, `DlEnd` deletes what came.
+
 ### ftp://
 
 HttpGet hands ftp:// addresses to FtpGet (ftp.s), which answers as a

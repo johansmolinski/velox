@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Host side of ftpgui.script: an FTP listing, a link, Back, a text file."""
+"""Host side of ftpgui.script: an FTP listing, a link, Back, a text file,
+a file saved."""
 import os
 import sys
 import time
@@ -38,6 +39,21 @@ try:
     time.sleep(1)
     a.shot(os.path.join(r, "ftpgui-text.png"))
     step("text file shown")
+    # a file to save: asked for when its data comes, then written as it
+    # comes; the page stays
+    a.key("ctrl+l"); a.key("amiga+x")
+    a.type("ftp://127.0.0.1:2121/pub/big.bin")
+    a.key("Return")
+    wait_log(log, "saveas big.bin", timeout=30)
+    time.sleep(2)
+    a.key("Return")
+    lines = wait_log(log, "saved VELOX:", timeout=60)
+    saved = [x for x in lines if x.startswith("saved ")][-1]
+    if saved != "saved VELOX:r/big.bin 300000":
+        raise AssertionError(saved)
+    if [x for x in lines if x.startswith("page ftp://127.0.0.1:2121/pub/big.bin")]:
+        raise AssertionError("a page was made of it")
+    step("big.bin saved")
     a.key("ctrl+q")
     step("ok")
 except Exception as e:

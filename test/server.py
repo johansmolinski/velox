@@ -221,6 +221,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(302, b"", headers=[("Location", "/loop")])
         elif p == "/big":
             self.send(200, BIG, "application/octet-stream")
+        elif p.startswith("/huge/"):
+            # /huge/N: N MB of /big's pattern (more than the Amiga's RAM:
+            # a download goes to its file as it comes), sent as it is made
+            n = int(p[len("/huge/"):]) << 20
+            block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(n))
+            self.end_headers()
+            try:
+                while n > 0:
+                    k = min(n, len(block))
+                    self.wfile.write(block[:k])
+                    n -= k
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+        elif p == "/attach":
+            # HTML, but to be saved (Content-Disposition: attachment)
+            self.send(200, b"<title>Report</title><p>A report.", "text/html",
+                      headers=[("Content-Disposition", 'attachment; filename="report.txt"')])
         elif p.startswith("/anubis/"):
             # behind a (fake) Anubis: its challenge until it is solved
             cookie = self.headers.get("Cookie", "")

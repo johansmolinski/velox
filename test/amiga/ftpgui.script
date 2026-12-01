@@ -1,6 +1,10 @@
-; ftpgui: ftp:// pages in the window, links followed (ftpgui.host)
+; ftpgui: ftp:// pages in the window, links followed, a file saved
+; (ftpgui.host)
 Echo >VELOX:r/ftpgui.txt "ftpgui"
+SetEnv Velox/DownloadDir VELOX:r
+Delete >NIL: VELOX:r/big.bin
 Echo >VELOX:r/ftpgui.start ""
 VELOX:velox ftp://127.0.0.1:2121/pub/ LOG=VELOX:r/ftpgui.log
 Echo >>VELOX:r/ftpgui.txt "exit rc=$RC"
+UnSetEnv Velox/DownloadDir
 Echo >>VELOX:r/ftpgui.txt "done"

@@ -18,7 +18,7 @@
 	ENDC
 	xdef	NavRefresh,PageFixups,CopyAddress,ViewSource,FragCheck
 	xdef	NavTabFree,NavTarget,NavIsHome,UrlHash
-	xref	PicInfo
+	xref	PicInfo,StrIFind
 	xref	FormCopy,VisitAdd,ToLower
 	xref	TabNew,TabShow,TabByName,FrTargetOf,KeepFreeAll,PageFree,DcImgFree
 	xref	FindAnchor,BotNote,BotCheck
@@ -716,7 +716,10 @@ NavLoad:
 	bsr	TakeResponse
 	lea	g_NavUrl(a4),a0
 	bra.s	.built
-.nvs:	btst	#1,d3			; NAV_CACHE
+.nvs:	lea	NavHead(pc),a1		; the page's response: shown, or a
+	move.l	a1,g_HeadHook(a4)	; file to save (asked for first; a0
+					; is the URL: .fetch)
+	btst	#1,d3			; NAV_CACHE
 	beq.s	.dc
 	lea	g_NavKey(a4),a0		; Back/Forward: its page file, as
 	moveq	#0,d0			; it is (any version: no check)
@@ -805,7 +808,9 @@ NavLoad:
 .fetch0:
 	lea	g_NavUrl(a4),a0
 .fetch:	jsr	HttpGet
-.got:
+.got:	clr.l	g_HeadHook(a4)
+	tst.l	g_DlFH(a4)		; a download (or one not wanted): the
+	bne	.dl			; page left stays
 	tst.l	d0
 	bne.s	.ok
 	tst.l	g_Quit(a4)		; window closed while loading
@@ -891,7 +896,8 @@ NavLoad:
 	jsr	GuiStatus
 .hist:	bsr	NavHistory
 	jsr	BotCheck		; an Anubis challenge: solved
-.img:	moveq	#-1,d0
+.img:	clr.l	g_HeadHook(a4)
+	moveq	#-1,d0
 	move.l	d0,g_NavUndo(a4)
 	clr.l	g_NoCache(a4)
 	moveq	#2,d0			; then its images
@@ -902,10 +908,12 @@ NavLoad:
 	jsr	PfSave
 	jsr	PfSaveKept
 	bra.s	.x
+.dl:	bsr	DlEnd
 .nohist:
 	moveq	#-1,d0
 	move.l	d0,g_NavUndo(a4)
-.x:	clr.l	g_NoCache(a4)
+.x:	clr.l	g_HeadHook(a4)
+	clr.l	g_NoCache(a4)
 	clr.l	g_LoadPhase(a4)
 	clr.l	g_ProgressHook(a4)
 	movem.l	(sp)+,d2-d3/a2
@@ -1041,6 +1049,9 @@ TakeResponse:
 	jsr	PicInfo
 	tst.l	d0
 	bne.s	.img
+	move.l	a2,a0			; JSON, XML, scripts: their text
+	bsr	TextLike
+	bne.s	.plain
 	bsr	BinaryPage
 	bra.s	.x
 .img:	bsr	ImagePage
@@ -1781,43 +1792,12 @@ SDownload:	dc.b	"download",0
 ; SaveDownload - ask for a file name and save the last download
 ;--------------------------------------------------------------------
 SaveDownload:
-	movem.l	d2-d4/a2-a3,-(sp)
-	move.l	g_Download+buf_Data(a4),d0
-	beq	.none
-	lea	AslName(pc),a1
-	moveq	#38,d0
-	EXEC	OpenLibrary
-	move.l	d0,g_AslBase(a4)
-	beq	.fail
-	move.l	g_Window(a4),AslTagWin+4
-	lea	g_DownloadName(a4),a0
-	move.l	a0,AslTagFile+4
-	lea	g_DownloadDir(a4),a0
-	move.l	a0,AslTagDir+4
-	moveq	#ASL_FileRequest,d0
-	suba.l	a0,a0
-	move.l	g_AslBase(a4),a6
-	jsr	_LVOAllocAslRequest(a6)
-	move.l	d0,a2
-	tst.l	d0
-	beq	.close
-	move.l	a2,a0
-	lea	AslTags,a1
-	move.l	g_AslBase(a4),a6
-	jsr	_LVOAslRequest(a6)
-	tst.l	d0
-	beq.s	.free			; cancelled
-	; path = drawer + file
-	move.l	fr_Drawer(a2),a0
-	lea	g_UrlTmp2(a4),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
-	lea	g_UrlTmp2(a4),a0
-	move.l	a0,d1
-	move.l	fr_File(a2),d2
-	move.l	#URL_MAX,d3
-	DOS	AddPart
-	lea	g_UrlTmp2(a4),a0
+	movem.l	d2-d4,-(sp)
+	tst.l	g_Download+buf_Data(a4)
+	beq.s	.none
+	bsr	AskPath
+	ble.s	.x			; (cancelled, or no asl.library)
+	lea	g_DlPath(a4),a0
 	move.l	a0,d1
 	move.l	#MODE_NEWFILE,d2
 	DOS	Open
@@ -1832,35 +1812,331 @@ SaveDownload:
 	DOS	Close
 	cmp.l	g_Download+buf_Len(a4),d2
 	bne.s	.werr
+	move.l	g_Download+buf_Len(a4),d0
+	bsr	SavedMsg
+	bra.s	.x
+.werr:	lea	MsgWriteErr(pc),a0
+	jsr	GuiStatus
+	bra.s	.x
+.none:	lea	MsgNoDownload(pc),a0
+	jsr	GuiStatus
+.x:	movem.l	(sp)+,d2-d4
+	rts
+
+; SavedMsg - "Saved <g_DlPath>" in the status line (log: saved PATH d0)
+SavedMsg:
+	lea	g_DlPath(a4),a1
+	lea	LogSaved(pc),a0
+	jsr	LogEvent
 	lea	MsgSaved(pc),a0
 	lea	g_StatusBuf(a4),a1
 	jsr	StrCopy
-	lea	g_UrlTmp2(a4),a0
+	lea	g_DlPath(a4),a0
 	move.l	#STATUS_MAX-20,d0
 	jsr	StrCopyN
-	lea	LogSaved(pc),a0
-	lea	g_UrlTmp2(a4),a1
-	move.l	g_Download+buf_Len(a4),d0
-	jsr	LogEvent
 	lea	g_StatusBuf(a4),a0
-	jsr	GuiStatus
-	bra.s	.free
-.werr:	lea	MsgWriteErr(pc),a0
-	jsr	GuiStatus
+	jmp	GuiStatus
+
+;--------------------------------------------------------------------
+; AskPath - the ASL save requester (g_DownloadName in DOWNLOADDIR first)
+; Out: d0 = 1: the file chosen in g_DlPath; 0 cancelled; -1 no
+;      asl.library (said in the status line) (CCR set)
+;--------------------------------------------------------------------
+AskPath:
+	movem.l	d2-d3/a2,-(sp)
+	lea	AslName(pc),a1
+	moveq	#38,d0
+	EXEC	OpenLibrary
+	move.l	d0,g_AslBase(a4)
+	beq	.fail
+	move.l	g_Window(a4),AslTagWin+4
+	lea	g_DownloadName(a4),a0
+	move.l	a0,AslTagFile+4
+	lea	g_DownloadDir(a4),a0
+	move.l	a0,AslTagDir+4
+	moveq	#ASL_FileRequest,d0
+	suba.l	a0,a0
+	move.l	g_AslBase(a4),a6
+	jsr	_LVOAllocAslRequest(a6)
+	moveq	#0,d3			; d3 = the answer
+	move.l	d0,a2
+	tst.l	d0
+	beq.s	.close
+	move.l	a2,a0
+	lea	AslTags,a1
+	move.l	g_AslBase(a4),a6
+	jsr	_LVOAslRequest(a6)
+	tst.l	d0
+	beq.s	.free			; cancelled
+	move.l	fr_Drawer(a2),a0	; the path: drawer and file
+	lea	g_DlPath(a4),a1
+	move.l	#255,d0
+	jsr	StrCopyN
+	lea	g_DlPath(a4),a0
+	move.l	a0,d1
+	move.l	fr_File(a2),d2
+	move.l	#256,d3
+	DOS	AddPart
+	moveq	#1,d3
 .free:	move.l	a2,a0
 	move.l	g_AslBase(a4),a6
 	jsr	_LVOFreeAslRequest(a6)
 .close:	move.l	g_AslBase(a4),a1
 	clr.l	g_AslBase(a4)
 	EXEC	CloseLibrary
-	bra.s	.x
-.none:	lea	MsgNoDownload(pc),a0
-	jsr	GuiStatus
+	move.l	d3,d0
 	bra.s	.x
 .fail:	lea	MsgNoAsl(pc),a0
 	jsr	GuiStatus
-.x:	movem.l	(sp)+,d2-d4/a2-a3
+	moveq	#-1,d0
+.x:	movem.l	(sp)+,d2-d3/a2
+	tst.l	d0
 	rts
+
+;--------------------------------------------------------------------
+; NavHead - (g_HeadHook: HttpReadResponse, FtpGet's first data) the
+; page asked for is coming: a page or an image Velox shows (its body
+; into memory), or a file to save (Content-Disposition: attachment, or
+; a type not shown).  That is asked for first, while the page left
+; comes back; then the body goes into the file as it comes (any size:
+; HttpReadResponse, DataHook), and NavLoad ends with DlEnd.
+; Out: d0 = 0 shown; the file (g_DlFH); -1 not wanted (cancelled, or
+;      the file could not be made)
+;--------------------------------------------------------------------
+NavHead:
+	movem.l	d2,-(sp)
+	tst.l	g_DlAttach(a4)
+	bne.s	.dl
+	lea	g_Resp+r_CType(a4),a0
+	bsr	TypeShown
+	bne.s	.show
+	bsr	ImgExt			; (an image sent as octet-stream ...)
+	bne.s	.show
+.dl:	lea	g_DlDisp(a4),a0		; the name: filename=, else the
+	tst.b	(a0)			; URL's
+	beq.s	.un
+	lea	g_DownloadName(a4),a1
+	jsr	StrCopy
+	bra.s	.ask
+.un:	bsr	DownloadName
+.ask:	jsr	GuiUnblank		; (the page left, meanwhile)
+	lea	LogAsk(pc),a0		; (for tests: the requester is open)
+	lea	g_DownloadName(a4),a1
+	move.l	#$80000000,d0
+	jsr	LogEvent
+	bsr	AskPath
+	bmi.s	.no
+	beq.s	.cancel
+	lea	g_DlPath(a4),a0
+	move.l	a0,d1
+	move.l	#MODE_NEWFILE,d2
+	DOS	Open
+	tst.l	d0
+	beq.s	.werr
+	move.l	d0,d2
+	moveq	#-1,d0			; (not parsed as it comes)
+	move.l	d0,g_IncState(a4)
+	lea	LogDl(pc),a0		; "Saving <path>"
+	lea	g_DlPath(a4),a1
+	move.l	#$80000000,d0
+	jsr	LogEvent
+	lea	MsgSaving(pc),a0
+	lea	g_StatusBuf(a4),a1
+	jsr	StrCopy
+	lea	g_DlPath(a4),a0
+	move.l	#STATUS_MAX-20,d0
+	jsr	StrCopyN
+	lea	g_StatusBuf(a4),a0
+	jsr	GuiStatus
+	move.l	d2,d0
+	bra.s	.x
+.werr:	lea	MsgWriteErr(pc),a0
+	jsr	GuiStatus
+	bra.s	.no
+.cancel:
+	lea	LogNotSaved(pc),a0
+	suba.l	a1,a1
+	move.l	#$80000000,d0
+	jsr	LogEvent
+	lea	MsgNotSaved(pc),a0
+	jsr	GuiStatus
+.no:	moveq	#-1,d0
+	bra.s	.x
+.show:	moveq	#0,d0
+.x:	movem.l	(sp)+,d2
+	rts
+
+; DlEnd - (NavLoad) a download ended (d0 = the status: 200 all of it):
+; its file closed, or deleted if it is not whole
+DlEnd:
+	movem.l	d2,-(sp)
+	move.l	d0,d2
+	move.l	g_DlFH(a4),d1
+	clr.l	g_DlFH(a4)
+	tst.l	d1
+	bmi.s	.x			; (not wanted: said already)
+	DOS	Close
+	tst.l	g_TkAbort(a4)
+	bne.s	.bad
+	cmp.l	#200,d2
+	bne.s	.bad
+	tst.l	g_Quit(a4)
+	bne.s	.x
+	move.l	g_DlBytes(a4),d0
+	bsr	SavedMsg
+	bra.s	.x
+.bad:	lea	g_DlPath(a4),a0		; not whole: gone
+	move.l	a0,d1
+	DOS	DeleteFile
+	lea	LogDlStop(pc),a0
+	lea	g_DlPath(a4),a1
+	move.l	g_DlBytes(a4),d0
+	jsr	LogEvent
+	tst.l	g_Quit(a4)
+	bne.s	.x
+	lea	MsgDlStop(pc),a0	; stopped, or the error
+	tst.l	g_TkAbort(a4)
+	bne.s	.st
+	move.l	g_Error(a4),d0
+	cmp.l	#ERR_ABORT,d0
+	beq.s	.st
+	lea	MsgDlFail(pc),a0
+	lea	g_StatusBuf(a4),a1
+	jsr	StrCopy
+	move.l	a1,-(sp)
+	move.l	g_Error(a4),d0
+	jsr	ErrorText
+	move.l	(sp)+,a1
+	move.l	#STATUS_MAX-40,d0
+	jsr	StrCopyN
+	lea	g_StatusBuf(a4),a0
+.st:	jsr	GuiStatus
+.x:	tst.l	g_Quit(a4)
+	bne.s	.q
+	jsr	GuiUnblank
+.q:	movem.l	(sp)+,d2
+	rts
+
+;--------------------------------------------------------------------
+; TypeShown - is Content-Type a0 one Velox shows: none (HTML), text/,
+; XHTML, image/, or text-like (TextLike)?
+; Out: d0 = 1 if so (CCR set)
+;--------------------------------------------------------------------
+TypeShown:
+	movem.l	a2-a3,-(sp)
+	move.l	a0,a2
+	tst.b	(a2)
+	beq.s	.yes
+	lea	ShownTypes(pc),a3
+.l:	tst.b	(a3)
+	beq.s	.tl
+	move.l	a2,a0
+	move.l	a3,a1
+	jsr	StrIPrefix
+	bne.s	.yes
+.n:	tst.b	(a3)+
+	bne.s	.n
+	bra.s	.l
+.tl:	move.l	a2,a0
+	bsr	TextLike
+	bra.s	.x
+.yes:	moveq	#1,d0
+.x:	movem.l	(sp)+,a2-a3
+	tst.l	d0
+	rts
+
+; TextLike - is Content-Type a0 text by another name (JSON, XML,
+; scripts: shown as plain text)?  Out: d0 = 1 if so (CCR set)
+TextLike:
+	movem.l	a2-a3,-(sp)
+	move.l	a0,a2
+	lea	TextTypes(pc),a3
+.l:	tst.b	(a3)
+	beq.s	.suf
+	move.l	a2,a0
+	move.l	a3,a1
+	jsr	StrIPrefix
+	bne.s	.yes
+.n:	tst.b	(a3)+
+	bne.s	.n
+	bra.s	.l
+.suf:	move.l	a2,a0			; application/rss+xml ...
+	lea	SPlusXml(pc),a1
+	jsr	StrIFind
+	bne.s	.yes
+	move.l	a2,a0
+	lea	SPlusJson(pc),a1
+	jsr	StrIFind
+	bne.s	.yes
+	moveq	#0,d0
+	bra.s	.x
+.yes:	moveq	#1,d0
+.x:	movem.l	(sp)+,a2-a3
+	tst.l	d0
+	rts
+
+; ImgExt - does the URL of g_Resp end in the name of an image (.jpg,
+; .png ...: shown whatever type the server says)?
+; Out: d0 = 1 if so (CCR set)
+ImgExt:
+	movem.l	a2-a3,-(sp)
+	lea	g_Resp+r_Url(a4),a0
+	suba.l	a2,a2			; a2 = after the last '.' of the name
+.l:	move.b	(a0)+,d0
+	beq.s	.e
+	cmp.b	#'?',d0
+	beq.s	.e
+	cmp.b	#'#',d0
+	beq.s	.e
+	cmp.b	#'/',d0
+	bne.s	.d
+	suba.l	a2,a2
+	bra.s	.l
+.d:	cmp.b	#'.',d0
+	bne.s	.l
+	move.l	a0,a2
+	bra.s	.l
+.e:	move.l	a2,d0
+	beq.s	.x
+	lea	ImgExts(pc),a3
+.t:	tst.b	(a3)
+	beq.s	.no
+	move.l	a2,a0
+	move.l	a3,a1
+	jsr	StrIPrefix
+	beq.s	.nx
+	move.b	(a0),d0			; all of it
+	beq.s	.yes
+	cmp.b	#'?',d0
+	beq.s	.yes
+	cmp.b	#'#',d0
+	beq.s	.yes
+.nx:	tst.b	(a3)+
+	bne.s	.nx
+	bra.s	.t
+.yes:	moveq	#1,d0
+	bra.s	.x
+.no:	moveq	#0,d0
+.x:	movem.l	(sp)+,a2-a3
+	tst.l	d0
+	rts
+
+ShownTypes:	dc.b	"text/",0,"application/xhtml",0,"image/",0,0
+TextTypes:	dc.b	"application/json",0,"application/xml",0
+		dc.b	"application/javascript",0,"application/x-javascript",0
+		dc.b	"application/ecmascript",0,0
+SPlusXml:	dc.b	"+xml",0
+SPlusJson:	dc.b	"+json",0
+ImgExts:	dc.b	"jpg",0,"jpeg",0,"png",0,"gif",0,"webp",0,"svg",0,0
+LogDl:		dc.b	"dl",0
+LogAsk:		dc.b	"saveas",0
+LogNotSaved:	dc.b	"notsaved",0
+LogDlStop:	dc.b	"dlstopped",0
+MsgSaving:	dc.b	"Saving ",0
+MsgNotSaved:	dc.b	"Not saved",0
+MsgDlStop:	dc.b	"Download stopped: the file was not kept",0
+MsgDlFail:	dc.b	"Download failed: ",0
+	even
 
 AslName:	dc.b	"asl.library",0
 MsgSaved:	dc.b	"Saved ",0

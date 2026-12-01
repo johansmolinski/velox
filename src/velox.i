@@ -796,6 +796,15 @@ g_LazyH		rs.l	1
 g_Download	rs.b	BUF_SIZEOF	; the last file that was not a page
 g_DlHash	rs.l	1		; an image shown as a page: its URL's
 					; hash (UrlHash; else 0)
+g_HeadHook	rs.l	1		; HttpReadResponse: a 200's headers
+					; are in (NavLoad's page: NavHead)
+g_DlFH		rs.l	1		; a download streamed into this file
+					; (-1: the user did not want it)
+g_DlBytes	rs.l	1		; ... bytes written so far
+g_DlAttach	rs.l	1		; Content-Disposition: attachment
+g_DlAsked	rs.l	1		; FTP: NavHead asked for this file
+g_DlDisp	rs.b	108		; ... its filename= (or empty)
+g_DlPath	rs.b	256		; the file saved to (drawer and name)
 g_DownloadName	rs.b	108
 g_NoCache	rs.l	1		; Reload: fetch everything anew
 g_KeepHost	rs.b	HOST_MAX

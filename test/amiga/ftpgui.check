@@ -12,4 +12,9 @@ log = open(os.path.join(d, "ftpgui.log"), encoding="latin-1").read()
 if "title /pub/ on 127.0.0.1" not in log:
     print("no title event for the listing")
     fail = True
+saved = os.path.join(d, "big.bin")
+src = os.path.join(d, "..", "ftproot", "pub", "big.bin")
+if not os.path.exists(saved) or open(saved, "rb").read() != open(src, "rb").read():
+    print("big.bin saved differs:", os.path.getsize(saved) if os.path.exists(saved) else "missing")
+    fail = True
 sys.exit(1 if fail else 0)

@@ -240,7 +240,7 @@ Velox keeps cookies, and saves those a site wants kept (with an expiry date) in 
 
 @{b}Downloads@{ub}
 
-Anything that is not a page or an image (an archive, a program...) is downloaded; a file requester asks where it goes (DOWNLOADDIR first). Amiga-S saves a page or file shown.
+Anything that is not a page or an image (an archive, a program..., or a file the server sends as an attachment) is downloaded. A file requester asks where it goes first (DOWNLOADDIR, the name the server gives or the address's), and the file is written as it comes, so it can be larger than the Amiga's memory. The page stays meanwhile, the status line shows how much has come, and Esc stops the download (what came of it is deleted; so does following a link in the same tab). Amiga-S saves a page or file shown.
 
 @{b}Caches@{ub}
 

@@ -9,7 +9,7 @@
 
 	include	"velox.i"
 
-	xdef	DecodeCharset,DecodeEntities,OutCodepoint,IsValidUtf8,CharsetDetect
+	xdef	DecodeCharset,DecodeEntities,OutCodepoint,IsValidUtf8,CharsetDetect,IsAlnum
 	xref	Entities,StrIFind,StrIPrefix
 
 	section	code,code

@@ -20,6 +20,7 @@
 	xdef	FormCopy,FormSetText
 	xref	NavGo,NavPost,GuiPaintAll,GuiStatus,GuiPaintNode
 	xref	GuiRelayout,TaskNow,BufReserve,StrCopyN,LogEvent
+	xref	AslName,MsgNoAsl,IsAlnum
 
 DEFAULT_MAX	equ	1024		; text input capacity without maxlength
 FILE_PATH	equ	300		; a file to send: its path
@@ -1131,12 +1132,10 @@ FormSubmit:
 
 ; BufMove - Buf a0's data becomes Buf a1's (a0 empty after)
 BufMove:
-	move.l	(a0),(a1)+
-	move.l	4(a0),(a1)+
-	move.l	8(a0),(a1)
+	moveq	#2,d0			; (buf_Data, buf_Len, buf_Cap)
+.l:	move.l	(a0),(a1)+
 	clr.l	(a0)+
-	clr.l	(a0)+
-	clr.l	(a0)
+	dbf	d0,.l
 	rts
 
 ; AddField - ForControls callback: append "name=value" for a control
@@ -1223,19 +1222,16 @@ AddField:
 	lea	SDotY(pc),a1
 	bsr	MpPart
 	bra	.x
-.imu:	bsr	Amp
-	move.l	a2,a0
-	bsr	Encode
-	lea	SImgX(pc),a1
-	lea	g_FormBuf(a4),a0
-	jsr	BufAppendStr
-	bsr	Amp
-	move.l	a2,a0
-	bsr	Encode
-	lea	SImgY(pc),a1
-	lea	g_FormBuf(a4),a0
-	jsr	BufAppendStr
+.imu:	lea	SImgX(pc),a3
+	bsr.s	.img
+	lea	SImgY(pc),a3
+	bsr.s	.img
 	bra.s	.x
+.img:	bsr.s	Amp			; "&name" and a3
+	move.l	a2,a0
+	bsr.s	Encode
+	move.l	a3,a0
+	bra	MpStr
 .file:	tst.l	g_FormMulti(a4)		; a file: multipart, its bytes;
 	beq.s	.fname			; else its name
 	move.l	a2,a0
@@ -1253,12 +1249,11 @@ AddField:
 	move.l	d2,a3
 	bsr	MpPart
 	bra.s	.x
-.amp:	bsr	Amp
+.amp:	bsr.s	Amp
 	move.l	a2,a0
-	bsr	Encode
-	lea	g_FormBuf(a4),a0
+	bsr.s	Encode
 	moveq	#'=',d0
-	jsr	BufAppendByte
+	bsr	FormByte
 	move.l	d2,a0
 	bsr	Encode
 .x:	movem.l	(sp)+,d2/a2-a3/a5
@@ -1268,9 +1263,8 @@ AddField:
 Amp:
 	tst.l	g_FormBuf+buf_Len(a4)
 	beq.s	.x
-	lea	g_FormBuf(a4),a0
 	moveq	#'&',d0
-	jmp	BufAppendByte
+	bra	FormByte
 .x:	rts
 
 ; Encode - append text URL-encoded (application/x-www-form-urlencoded).
@@ -1296,8 +1290,7 @@ Encode:
 	bsr	IsUnreserved
 	beq.s	.esc
 	move.l	d2,d0
-.put:	lea	g_FormBuf(a4),a0
-	jsr	BufAppendByte
+.put:	bsr	FormByte
 	bra.s	.l
 .esc:	cmp.b	#$80,d2
 	blo.s	.pct
@@ -1319,36 +1312,25 @@ Encode:
 Pct:
 	movem.l	d2,-(sp)
 	move.b	d0,d2
-	lea	g_FormBuf(a4),a0
 	moveq	#'%',d0
-	jsr	BufAppendByte
+	bsr	FormByte
 	moveq	#0,d0
 	move.b	d2,d0
 	lsr.b	#4,d0
 	move.b	HexU(pc,d0.w),d0
-	lea	g_FormBuf(a4),a0
-	jsr	BufAppendByte
-	moveq	#0,d0
-	move.b	d2,d0
-	and.b	#15,d0
+	bsr	FormByte
+	moveq	#15,d0
+	and.l	d2,d0
 	move.b	HexU(pc,d0.w),d0
-	lea	g_FormBuf(a4),a0
-	jsr	BufAppendByte
+	bsr	FormByte
 	movem.l	(sp)+,d2
 	rts
 HexU:	dc.b	"0123456789ABCDEF"
 
 ; IsUnreserved - In: d0.b; Out: Z clear if A-Z a-z 0-9 * - . _
 IsUnreserved:
-	move.b	d0,d1
-	sub.b	#'0',d1
-	cmp.b	#9,d1
-	bls.s	.y
-	move.b	d0,d1
-	or.b	#$20,d1
-	sub.b	#'a',d1
-	cmp.b	#25,d1
-	bls.s	.y
+	jsr	IsAlnum
+	bne.s	.x
 	cmp.b	#'*',d0
 	beq.s	.y
 	cmp.b	#'-',d0
@@ -1360,7 +1342,7 @@ IsUnreserved:
 	moveq	#0,d1
 	rts
 .y:	moveq	#1,d1
-	rts
+.x:	rts
 
 ;--------------------------------------------------------------------
 ; Files to send: <input type=file>, a form sent as multipart/form-data
@@ -1377,7 +1359,7 @@ ChooseFile:
 	beq	.x
 	move.l	d0,a3
 	moveq	#0,d4			; d4 = chosen
-	lea	AslName(pc),a1
+	lea	AslName,a1
 	moveq	#38,d0
 	EXEC	OpenLibrary
 	move.l	d0,g_AslBase(a4)
@@ -1439,7 +1421,7 @@ ChooseFile:
 	beq.s	.x
 	jsr	GuiRelayout
 	bra.s	.x
-.nolib:	lea	MsgNoAsl(pc),a0
+.nolib:	lea	MsgNoAsl,a0
 	jsr	GuiStatus
 .x:	movem.l	(sp)+,d2-d4/a2-a3/a5
 	rts
@@ -1466,11 +1448,7 @@ IsMultipart:
 	beq.s	.no
 	move.l	d0,a0
 	lea	SMultipart(pc),a1
-	jsr	StrIPrefix
-	tst.l	d0
-	beq.s	.no
-	moveq	#1,d0
-	rts
+	jmp	StrIPrefix
 .no:	moveq	#0,d0
 	rts
 
@@ -1637,7 +1615,10 @@ MpText:	movem.l	d2-d3/a2,-(sp)
 	bra.s	.l
 .x:	movem.l	(sp)+,d2-d3/a2
 	rts
-.byte:	lea	g_FormBuf(a4),a0
+.byte:
+; FormByte - byte d0 to the form data
+FormByte:
+	lea	g_FormBuf(a4),a0
 	jmp	BufAppendByte
 
 ; FileType - the type of file name a0 (by its extension)
@@ -1689,9 +1670,6 @@ FileTypes:
 SOctet:		dc.b	"application/octet-stream",0
 SChoose:	dc.b	"Choose a file...",0
 TitleChoose:	dc.b	"Choose a file to send",0
-LogFile:	dc.b	"file",0
-AslName:	dc.b	"asl.library",0
-MsgNoAsl:	dc.b	"asl.library is missing",0
 AnEnctype:	dc.b	"enctype",0
 SMultipart:	dc.b	"multipart/form-data",0
 SBound:		dc.b	"VeloxFormBoundary",0
@@ -1705,7 +1683,6 @@ SCType:		dc.b	13,10,"Content-Type: ",0
 SPct22:		dc.b	"%22",0
 SDotX:		dc.b	".x",0
 SDotY:		dc.b	".y",0
-SZero:		dc.b	"0",0
 	even
 
 AnType:		dc.b	"type",0
@@ -1721,18 +1698,20 @@ AnDisabled:	dc.b	"disabled",0
 AnAction:	dc.b	"action",0
 AnMethod:	dc.b	"method",0
 AnAlt:		dc.b	"alt",0
-SReset:		dc.b	"reset",0
-SButton:	dc.b	"button",0
 SPost:		dc.b	"post",0
 SSubmit:	dc.b	"Submit",0
 SResetL:	dc.b	"Reset",0
 SOn:		dc.b	"on",0
 SEmpty:		dc.b	0
-SImgX:		dc.b	".x=0",0
+SImgX:		dc.b	".x="
+SZero:		dc.b	"0",0
 SImgY:		dc.b	".y=0",0
 InputTypes:
 	dc.b	FK_PASSWORD,"password",0,FK_CHECKBOX,"checkbox",0
-	dc.b	FK_RADIO,"radio",0,FK_SUBMIT,"submit",0,FK_RESET,"reset",0
-	dc.b	FK_BUTTON,"button",0,FK_HIDDEN,"hidden",0,FK_IMAGE,"image",0
-	dc.b	FK_FILE,"file",0,0
+	dc.b	FK_RADIO,"radio",0,FK_SUBMIT,"submit",0,FK_RESET
+SReset:	dc.b	"reset",0,FK_BUTTON
+SButton:
+	dc.b	"button",0,FK_HIDDEN,"hidden",0,FK_IMAGE,"image",0,FK_FILE
+LogFile:
+	dc.b	"file",0,0
 	even

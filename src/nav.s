@@ -6,7 +6,7 @@
 	include	"lvo/asl_lib.i"
 
 	xdef	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,NavExit,NavPost,NavStop
-	xdef	SaveDownload,BookmarkAdd,BookmarksShow
+	xdef	SaveDownload,BookmarkAdd,BookmarksShow,AslName,MsgNoAsl
 	xref	HttpGet,UrlResolve,PageNew,BufReserve,BufAppendStr
 	xref	BufAppendByte,BufClear,CharsetDetect,DecodeCharset,HtmlParse
 	xref	DomNewNode,DomAppend,DomGetAttr,StrCopyN,StrCopy,StrIPrefix,StrLen

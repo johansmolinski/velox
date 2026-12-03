@@ -1397,10 +1397,11 @@ GuiPaintNode:
 	jsr	RunCount
 	move.l	d0,d3
 	moveq	#0,d2
+	move.l	g_Runs+buf_Data(a4),a1	; a1 = run d2 (RunPtr)
 .l:	cmp.l	d3,d2
 	bhs.s	.done
-	move.l	d2,d0
-	jsr	RunPtr
+	move.l	a1,a0
+	lea	RUN_SIZEOF(a1),a1
 	addq.l	#1,d2
 	cmp.l	ru_Link(a0),a2
 	bne.s	.l
@@ -1479,15 +1480,16 @@ GuiPaintImage:
 	movem.l	(sp)+,d2/a2
 	rts
 PaintImage1:
-	movem.l	d2-d6/a2-a3,-(sp)
+	movem.l	d2-d6/a2-a3/a5,-(sp)
 	move.l	a0,a3
 	jsr	RunCount
 	move.l	d0,d6			; d6 = runs, d5 = this one
 	moveq	#0,d5
+	move.l	g_Runs+buf_Data(a4),a5	; a5 = run d5 (RunPtr)
 .l:	cmp.l	d6,d5
 	bhs.s	.x
-	move.l	d5,d0
-	jsr	RunPtr
+	move.l	a5,a0
+	lea	RUN_SIZEOF(a5),a5
 	addq.l	#1,d5
 	cmp.b	#RT_IMAGE,ru_Type(a0)
 	bne.s	.l
@@ -1505,7 +1507,7 @@ PaintImage1:
 	bsr	PaintRect
 	bra.s	.l
 .x:	bsr	BandsSync
-	movem.l	(sp)+,d2-d6/a2-a3
+	movem.l	(sp)+,d2-d6/a2-a3/a5
 	rts
 
 ;--------------------------------------------------------------------
@@ -1516,7 +1518,7 @@ PaintImage1:
 ; Out: d0 = 1 if the page has some (CCR set)
 ;--------------------------------------------------------------------
 GuiAnimTick:
-	movem.l	d2-d7/a2,-(sp)
+	movem.l	d2-d7/a2-a3,-(sp)
 	moveq	#0,d7			; d7 = animated runs seen
 	bsr	AnimOk
 	beq	.x
@@ -1530,10 +1532,11 @@ GuiAnimTick:
 .nt:	jsr	RunCount
 	move.l	d0,d5			; d5 = runs, d4 = this one
 	moveq	#0,d4
+	move.l	g_Runs+buf_Data(a4),a3	; a3 = run d4 (RunPtr)
 .l:	cmp.l	d5,d4
 	bhs.s	.d
-	move.l	d4,d0
-	jsr	RunPtr
+	move.l	a3,a0
+	lea	RUN_SIZEOF(a3),a3
 	addq.l	#1,d4
 	move.b	ru_Type(a0),d0
 	cmp.b	#RT_MARQUEE,d0
@@ -1583,7 +1586,7 @@ GuiAnimTick:
 	beq.s	.x
 	bsr	BandsSync
 .x:	move.l	d7,d0
-	movem.l	(sp)+,d2-d7/a2
+	movem.l	(sp)+,d2-d7/a2-a3
 	tst.l	d0
 	rts
 
@@ -1596,11 +1599,12 @@ GuiAnimFind:
 	jsr	RunCount
 	move.l	d0,d3
 	moveq	#0,d2
-.l:	cmp.l	d3,d2
-	bhs.s	.no
-	move.l	d2,d0
-	jsr	RunPtr
+	move.l	g_Runs+buf_Data(a4),a0	; a0 = run d2 (RunPtr)
+	bra.s	.f
+.l:	lea	RUN_SIZEOF(a0),a0
 	addq.l	#1,d2
+.f:	cmp.l	d3,d2
+	bhs.s	.no
 	cmp.b	#RT_MARQUEE,ru_Type(a0)
 	beq.s	.y
 	cmp.b	#RT_IMAGE,ru_Type(a0)
@@ -4968,7 +4972,7 @@ LogScroll:	dc.b	"scroll",0
 ; LinkAt - link under a window position
 ; In: d5/d6 = mouse x/y; Out: d0 = <a> element or 0, a0 = run
 LinkAt:
-	movem.l	d2-d4,-(sp)
+	movem.l	d2-d4/a2,-(sp)
 	clr.l	g_IsMapA(a4)
 	move.l	d5,d2
 	sub.l	g_PageX(a4),d2		; document x
@@ -4983,39 +4987,42 @@ LinkAt:
 	add.l	g_ScrollY(a4),d3	; document y
 	jsr	RunCount
 	move.l	d0,d4
-.l:	subq.l	#1,d4
+	move.l	g_Runs+buf_Data(a4),a2	; a2 = after run d4 (RunPtr)
+	lsl.l	#5,d0
+	add.l	d0,a2
+.l:	lea	-RUN_SIZEOF(a2),a2
+	subq.l	#1,d4
 	bmi.s	.none
-	move.l	d4,d0
-	jsr	RunPtr
-	tst.l	ru_Link(a0)
+	tst.l	ru_Link(a2)
 	beq.s	.l
-	move.l	ru_Y(a0),d0
+	move.l	ru_Y(a2),d0
 	cmp.l	d0,d3
 	blt.s	.l
 	moveq	#0,d1
-	move.w	ru_H(a0),d1
+	move.w	ru_H(a2),d1
 	add.l	d1,d0
 	cmp.l	d0,d3
 	bge.s	.l
-	move.w	ru_X(a0),d0
+	move.w	ru_X(a2),d0
 	ext.l	d0
 	cmp.l	d0,d2
 	blt.s	.l
-	move.w	ru_W(a0),d1
+	move.w	ru_W(a2),d1
 	ext.l	d1
 	add.l	d1,d0
 	cmp.l	d0,d2
 	bge.s	.l
-	cmp.b	#RT_IMAGE,ru_Type(a0)	; an image: its map's area there, or
+	move.l	a2,a0
+	cmp.b	#RT_IMAGE,ru_Type(a2)	; an image: its map's area there, or
 	bne.s	.lk			; its link (maps.s)
 	jsr	MapHit
 	beq.s	.l
 	bra.s	.x
 .lk:	move.l	d4,g_LinkRun(a4)	; (the run: FieldPress)
-	move.l	ru_Link(a0),d0
+	move.l	ru_Link(a2),d0
 	bra.s	.x
 .none:	moveq	#0,d0
-.x:	movem.l	(sp)+,d2-d4
+.x:	movem.l	(sp)+,d2-d4/a2
 	rts
 
 ; OnHover - show the link under the mouse in the status line

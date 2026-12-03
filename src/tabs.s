@@ -16,16 +16,17 @@
 	xdef	TabSave,TabLoad,TabInit,TabSelect,TabRec,TabBase
 	xdef	TabTemplate,TabExit,TabNew,TabClose,TabShow,TabByName,TabQuit
 	xdef	TabCaption,TabNext,TabHistBase,TabLoader,TabSlot,TabDrop
-	xref	TaskInit,TaskExit,TaskAbort,NavGo,NavTabFree,LogEvent,GuiStatus
-	xref	GuiTabShown,GuiStripSync,PaintStrip
+	xref	TaskExit,TaskAbort,NavGo,NavTabFree,LogEvent,GuiStatus
+	xref	GuiTabShown,GuiStripSync
 
 	section	code,code
 
 ;--------------------------------------------------------------------
 ; TabTab - the tab's globals, in order: start, bytes, kind (0 copied,
-; 1 a string: up to its NUL, 2 not kept).  Every byte of the two blocks
-; is in an entry (TABBEG/TABEND check it), so a new global between them
-; must be put in one.
+; 1 a string: up to its NUL; 2.. copied, but only the part that holds
+; something: TabPart).  Every byte of the two blocks is in an entry
+; (TABBEG/TABEND check it), so a new global between them must be put in
+; one.
 ;--------------------------------------------------------------------
 TBPOS	set	0
 TBBIN	set	0
@@ -42,7 +43,7 @@ TABE	MACRO				; kind, start, end
 	dc.l	\2
 	dc.w	(\3)-(\2),\1
 TBPOS	set	\3
-	IFEQ	\1
+	IFNE	(\1)-1
 TBBIN	set	TBBIN+(\3)-(\2)
 	ENDC
 	ENDM
@@ -72,12 +73,18 @@ TabTab:
 	TS	g_Resp+r_ETag,g_Resp+r_LastMod
 	TS	g_Resp+r_LastMod,g_Resp+r_Refresh
 	TS	g_Resp+r_Refresh,g_Resp+r_MaxAge
-	TB	g_Resp+r_MaxAge,g_DcETag
+	TB	g_Resp+r_MaxAge,g_OpenStack
+	TABE	2,g_OpenStack,g_View	; (g_Depth before it)
+	TB	g_View,g_Bands
+	TABE	3,g_Bands,g_PageBgRec	; (g_BandsOk, g_BandN before it)
+	TB	g_PageBgRec,g_DcETag
 	TS	g_DcETag,g_DcLM
 	TS	g_DcLM,g_CondETag
 	TS	g_CondETag,g_CondLM
 	TS	g_CondLM,g_NavStopped
-	TB	g_NavStopped,g_DownloadName
+	TB	g_NavStopped,g_DlDisp
+	TS	g_DlDisp,g_DlPath
+	TS	g_DlPath,g_DownloadName
 	TS	g_DownloadName,g_NoCache
 	TB	g_NoCache,g_KeepHost
 	TS	g_KeepHost,g_ProgressHook
@@ -111,7 +118,9 @@ TO_FRAG	equ	TBBIN-(g_PageUrl-g_FragName)	; (TabHistBase)
 	TS	g_NavKey,g_FrTmp
 	TS	g_FrTmp,g_FrNav
 	TS	g_FrNav,g_FrCount
-	TB	g_FrCount,g_TabBEnd
+	TB	g_FrCount,g_ViewTop
+	TABE	4,g_ViewTop,g_FrViews	; (g_ViewCur before it)
+	TB	g_FrViews,g_TabBEnd
 	TABEND	g_TabBEnd
 	dc.l	0
 TAB_BIN	equ	TBBIN			; the copied parts' bytes
@@ -141,18 +150,24 @@ TabCopy:
 	moveq	#0,d2
 	move.w	(a2)+,d2		; d2 = bytes
 	move.w	(a2)+,d3		; d3 = kind
-	bne.s	.str
+	subq.w	#1,d3
+	beq.s	.str
 	move.l	a3,a1			; a1 = in the area
-	add.l	d2,a3
-	tst.l	d4			; a0 = from, a1 = to
+	add.l	d2,a3			; (the CCR: still the kind's)
+	bmi.s	.all
+	bsr.s	TabPart
+.all:	tst.l	d4			; a0 = from, a1 = to
 	beq.s	.cp
 	exg	a0,a1
-.cp:	move.l	d2,d1			; longs, then the bytes left
-	lsr.l	#2,d1
+.cp:	move.l	d2,d1			; 16 bytes at a time, then the bytes
+	lsr.l	#4,d1			; left
 	bra.s	.ls
 .l:	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
 .ls:	dbf	d1,.l
-	and.w	#3,d2
+	and.w	#15,d2
 	bra.s	.bs
 .b:	move.b	(a0)+,(a1)+
 .bs:	dbf	d2,.b
@@ -173,6 +188,30 @@ TabCopy:
 .x:	movem.l	(sp)+,d2-d4/a2-a3/a5
 	rts
 
+; TabPart - (TabCopy) the bytes of an entry of kind 2.. that hold
+; something, from the globals before it, in G (loading: already there)
+; In: d2 = its bytes, d3 = its kind - 1; Out: d2 = those bytes
+TabPart:
+	subq.w	#2,d3
+	bhi.s	.vt
+	beq.s	.bd
+	move.l	g_Depth(a4),d1		; the open elements: 0 .. g_Depth
+	addq.l	#1,d1
+	bra.s	.n
+.bd:	moveq	#0,d1			; the bands, if they are known
+	tst.l	g_BandsOk(a4)
+	beq.s	.n
+	move.l	g_BandN(a4),d1
+.n:	lsl.l	#2,d1
+	cmp.l	d2,d1
+	bhs.s	.x
+	move.l	d1,d2
+.x:	rts
+.vt:	tst.l	g_ViewCur(a4)		; the page's view: while a frame's is
+	bne.s	.x			; in G
+	moveq	#0,d2
+	rts
+
 ; TabNeed - Out: d0 = the bytes of a save area for the tab in G
 TabNeed:
 	move.l	a2,-(sp)
@@ -182,12 +221,13 @@ TabNeed:
 	beq.s	.x
 	lea	(a4,d1.l),a0
 	move.w	(a2)+,d1		; bytes
-	tst.w	(a2)+
-	beq.s	.e
+	cmp.w	#1,(a2)+		; (a string)
+	bne.s	.e
 	subq.w	#1,d1
-.s:	addq.l	#1,d0
-	tst.b	(a0)+
+	sub.l	a0,d0			; (its bytes: up to where it ends)
+.s:	tst.b	(a0)+
 	dbeq	d1,.s
+	add.l	a0,d0
 	bra.s	.e
 .x:	move.l	(sp)+,a2
 	rts
@@ -272,7 +312,7 @@ TabSelect:
 .ok:	moveq	#0,d0			; shown?
 	cmp.l	g_TabFront(a4),d2
 	sne	d0
-	and.l	#1,d0
+	neg.b	d0
 	move.l	d0,g_TabHidden(a4)
 	moveq	#1,d0
 .x:	movem.l	(sp)+,d2
@@ -422,17 +462,12 @@ TabNew:
 	bsr	TabPut			; the one in G: away
 	beq	.fail
 	move.l	g_TabN(a4),d2		; d2 = the new one
-	move.l	d2,d0
-	bsr	TabRec
-	move.w	#TB_SIZEOF/2-1,d0
-	move.l	a0,a1
-.c:	clr.w	(a1)+
-	dbf	d0,.c
-	move.l	g_TabIdNext(a4),tb_Id(a0)
-	move.l	g_TabIdNext(a4),g_TabId(a4)
-	addq.l	#1,g_TabIdNext(a4)
+	bsr	TabFresh
+	addq.l	#1,g_TabN(a4)
 	move.l	a3,d0			; its name
 	beq.s	.nn
+	move.l	d2,d0
+	bsr	TabRec
 	lea	tb_Name(a0),a1
 	move.l	a3,a0
 	moveq	#TAB_NAME-1,d0
@@ -442,15 +477,7 @@ TabNew:
 	tst.b	(a3)			; ("": none)
 	bne.s	.nn
 	clr.b	(a1)
-.nn:	addq.l	#1,g_TabN(a4)
-	move.l	g_TabTpl(a4),a0		; its globals: a new tab's
-	bsr	TabLoad
-	move.l	d2,g_TabIn(a4)
-	clr.l	g_TkStack(a4)		; (its loader's: when it loads)
-	clr.l	g_TkState(a4)
-	moveq	#1,d0
-	move.l	d0,g_TabHidden(a4)
-	bsr	TabWinPage
+.nn:	bsr	TabWinPage
 	lea	LogTabNew(pc),a0
 	suba.l	a1,a1
 	move.l	d2,d0
@@ -491,25 +518,33 @@ TabSlot:
 	bmi.s	.in
 	bsr	TabPut
 	beq.s	.x
-.in:	move.l	d2,d0
+.in:	bsr.s	TabFresh
+	bra.s	.x
+.fail:	moveq	#0,d0
+.x:	movem.l	(sp)+,d2
+	rts
+
+; TabFresh - tab or slot d2's record cleared, with a new id; a new tab's
+; globals in G as its: not shown, its loader's stack not made yet
+; Out: d0 = 1 (CCR set)
+TabFresh:
+	move.l	d2,d0
 	bsr	TabRec
 	move.w	#TB_SIZEOF/2-1,d0
 	move.l	a0,a1
 .c:	clr.w	(a1)+
 	dbf	d0,.c
-	move.l	g_TabIdNext(a4),tb_Id(a0)
-	move.l	g_TabIdNext(a4),g_TabId(a4)
+	move.l	g_TabIdNext(a4),d0
+	move.l	d0,tb_Id(a0)
+	move.l	d0,g_TabId(a4)
 	addq.l	#1,g_TabIdNext(a4)
-	move.l	g_TabTpl(a4),a0
+	move.l	g_TabTpl(a4),a0		; its globals: a new tab's
 	bsr	TabLoad
 	move.l	d2,g_TabIn(a4)
-	clr.l	g_TkStack(a4)
+	clr.l	g_TkStack(a4)		; (its loader's: when it loads)
 	clr.l	g_TkState(a4)
 	moveq	#1,d0
 	move.l	d0,g_TabHidden(a4)
-	bra.s	.x
-.fail:	moveq	#0,d0
-.x:	movem.l	(sp)+,d2
 	rts
 
 ;--------------------------------------------------------------------

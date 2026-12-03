@@ -12,9 +12,10 @@
 
 	xdef	FindStart,FindKey,FindStop,FindHighlight
 	xref	RunCount,RunPtr,KeyToChars,GuiStatus,GuiPaintAll,GuiScrollTo
-	xref	LogEvent,StrCopyN,ToLower,DrawStatus
+	xref	LogEvent,ToLower,DrawStatus
 
 FIND_MAX	equ	63
+FIND_TMP	equ	256+FIND_MAX+1	; (Search: a ToLower table, g_Find lowered)
 
 	section	code,code
 
@@ -133,11 +134,26 @@ FindKey:
 ; Search - find g_Find from run d0 on (wrapping), show the result
 ;--------------------------------------------------------------------
 Search:
-	movem.l	d2-d6/a2,-(sp)
+	movem.l	d2-d6/a2-a3/a5,-(sp)
+	lea	-FIND_TMP(sp),sp
 	move.l	d0,d2			; start
 	clr.l	g_FindRun(a4)
 	tst.b	g_Find(a4)
 	beq	.show
+	move.l	sp,a5			; a5 = ToLower of each byte
+	moveq	#0,d5
+.tb:	move.b	d5,d0
+	jsr	ToLower
+	move.b	d0,(a5,d5.l)
+	addq.b	#1,d5
+	bne.s	.tb
+	lea	256(sp),a3		; a3 = g_Find in lower case
+	lea	g_Find(a4),a0
+	moveq	#0,d0
+.lc:	move.b	(a0)+,d0
+	move.b	(a5,d0.w),(a3)+
+	bne.s	.lc
+	lea	256(sp),a3
 	jsr	RunCount
 	move.l	d0,d3			; count
 	beq	.show
@@ -189,38 +205,43 @@ Search:
 .lg:	lea	LogFind(pc),a0
 	suba.l	a1,a1
 	jsr	LogEvent
-	movem.l	(sp)+,d2-d6/a2
+	lea	FIND_TMP(sp),sp
+	movem.l	(sp)+,d2-d6/a2-a3/a5
 	rts
 
-; InRun - case-insensitive search for g_Find in run a2
+; InRun - case-insensitive search in run a2
+; In: a3 = g_Find in lower case, a5 = ToLower of each byte (256)
 ; Out: d0 = offset or -1 (CCR set)
 InRun:
-	movem.l	d2-d4/a3,-(sp)
-	move.l	ru_Text(a2),a3
+	movem.l	d2-d5/a2,-(sp)
 	move.l	ru_Len(a2),d3
-	moveq	#0,d2			; offset
-.o:	cmp.l	d3,d2
+	move.l	ru_Text(a2),a2
+	moveq	#0,d2			; offset (after the byte tried)
+	moveq	#0,d0
+	move.b	(a3),d4			; the first character
+.o:	cmp.l	d3,d2			; offsets where it starts
 	bhs.s	.no
-	lea	g_Find(a4),a0
-	lea	0(a3,d2.l),a1
-	move.l	d3,d4
-	sub.l	d2,d4			; bytes left in the run
-.c:	move.b	(a0)+,d0
-	beq.s	.yes
-	subq.l	#1,d4
-	bmi.s	.no			; runs out: no later offset fits
-	jsr	ToLower
-	move.b	d0,d1
-	move.b	(a1)+,d0
-	jsr	ToLower
-	cmp.b	d0,d1
-	beq.s	.c
+	move.b	(a2,d2.l),d0
 	addq.l	#1,d2
+	cmp.b	(a5,d0.w),d4
+	bne.s	.o
+	lea	1(a3),a0		; the rest
+	lea	(a2,d2.l),a1
+	move.l	d3,d5
+	sub.l	d2,d5			; bytes left in the run
+.c:	move.b	(a0)+,d1
+	beq.s	.yes
+	subq.l	#1,d5
+	bmi.s	.no			; runs out: no later offset fits
+	move.b	(a1)+,d0
+	cmp.b	(a5,d0.w),d1
+	beq.s	.c
 	bra.s	.o
 .yes:	move.l	d2,d0
+	subq.l	#1,d0
 	bra.s	.x
 .no:	moveq	#-1,d0
-.x:	movem.l	(sp)+,d2-d4/a3
+.x:	movem.l	(sp)+,d2-d5/a2
 	rts
 
 ; ShowFind - "Find: text" (or "... not found") in the status line

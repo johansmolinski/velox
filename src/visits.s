@@ -13,7 +13,7 @@
 	include	"velox.i"
 
 	xdef	VisitAdd,VisitMatch,VisitsLoad,VisitsSave
-	xref	Alloc,Free,StrLen,StrIPrefix,ParseDec,FmtDec,ToLower
+	xref	Alloc,Free,StrIPrefix,ParseDec,FmtDec,ToLower
 
 VISIT_MAX	equ	500
 	RSRESET
@@ -162,6 +162,8 @@ VisitMatch:
 	moveq	#0,d5			; d5 = found
 	tst.b	(a3)
 	beq	.done
+	moveq	#$20,d2			; d2 = its first character | $20 (so
+	or.b	(a3),d2			;  is that of anything Begins takes)
 	moveq	#0,d4			; d4 = the pass: 0 begins with, 1 has
 .pass:	moveq	#0,d3			; d3 = visits looked at
 	move.l	g_Visits(a4),a2
@@ -185,13 +187,14 @@ VisitMatch:
 	bsr	Begins			; pass 0: begins with it
 	bne.s	.add
 	bra.s	.nv
-.any:	move.l	a0,-(sp)		; pass 1: has it, not at the start
-	bsr	Begins
-	movem.l	(sp)+,a0
+.any:	bsr	Begins			; pass 1: has it, not at the start
 	bne.s	.nv
 .sub:	addq.l	#1,a0
-	tst.b	(a0)
+	move.b	(a0),d0
 	beq.s	.nv
+	or.b	#$20,d0			; (where it may begin: ToLower only
+	cmp.b	d0,d2			;  adds $20)
+	bne.s	.sub
 	bsr	Begins
 	beq.s	.sub
 .add:	lea	vs_Url(a2),a0

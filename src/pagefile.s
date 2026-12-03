@@ -260,11 +260,8 @@ PfWrite1:
 	move.l	a0,a2			; a2 = the buffer
 	move.l	a2,d4
 	beq	.no
-	lea	g_PfPieces+16(a4),a0	; (the pieces, on the stack: the
-	move.l	-(a0),-(sp)		;  globals may change meanwhile)
-	move.l	-(a0),-(sp)
-	move.l	-(a0),-(sp)
-	move.l	-(a0),-(sp)
+	movem.l	g_PfPieces(a4),d0-d3	; (the pieces, on the stack: the
+	movem.l	d0-d3,-(sp)		;  globals may change meanwhile)
 	lea	kp_Url(a3),a0		; the file
 	moveq	#2,d0
 	jsr	DcPathOf
@@ -790,13 +787,12 @@ PfFix:
 .fh:	sub.l	(a1),d0
 	add.l	12(a1),d0		; d0 = place in the copy
 	bmi.s	.bad
-	btst	#0,d0			; (a long in a whole long)
-	bne.s	.bad
-	btst	#1,d0
-	bne.s	.bad
+	lsr.l	#1,d0			; (a long in a whole long)
+	bcs.s	.bad
+	lsr.l	#1,d0			; d0 = that long
+	bcs.s	.bad
 	move.l	g_PfData(a4),a1
-	move.l	d1,(a1,d0.l)
-	lsr.l	#2,d0
+	move.l	d1,(a1,d0.l*4)
 	move.l	g_PfBits(a4),a1
 	bfset	(a1){d0:1}
 	cmp.l	#2<<PF_SECT,d1		; into the source?

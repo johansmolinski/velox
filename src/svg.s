@@ -3224,11 +3224,14 @@ Span:	movem.l	d2-d4,-(sp)
 	sub.l	d0,d4
 	lsr.l	#2,d4
 	add.w	d4,(a0)+
-	sub.l	d2,d3			; whole ones between
-	subq.l	#2,d3
-	bmi.s	.last
-.w:	add.w	#64,(a0)+
-	dbf	d3,.w
+	sub.l	d2,d3			; whole ones between (two at a time:
+	subq.l	#1,d3			;  a word holds 256 at most)
+	lsr.l	#1,d3
+	bcc.s	.w
+	add.w	#64,(a0)+
+	bra.s	.w
+.w2:	add.l	#$400040,(a0)+
+.w:	dbf	d3,.w2
 .last:	and.l	#255,d1			; the last: its part
 	lsr.l	#2,d1
 	add.w	d1,(a0)
@@ -3258,10 +3261,13 @@ PaintRow:
 	lea	(a2,d2.l*2),a2
 	move.l	sc_RCol(a5),d7
 	and.l	#$ffffff,d7
-	move.l	sc_ROp(a5),d6
+	move.l	sc_ROp(a5),d6		; d6 = opacity (bit 31: a gradient)
 	move.l	sc_GB(a5),a3		; a3 = the linear index a pixel
 	moveq	#0,d3			; d3 = linear index, d2 = x (28.4)
-	cmp.l	#1,sc_RGrad(a5)
+	move.l	sc_RGrad(a5),d0
+	beq.s	.x8
+	bset	#31,d6
+	subq.l	#1,d0			; (linear)
 	bne.s	.x8
 	bsr	GradRow			; (at the row's start: on to the first)
 	move.l	d2,d0
@@ -3278,8 +3284,8 @@ PaintRow:
 	cmp.l	#255,d0
 	bls.s	.g
 	move.l	#255,d0
-.g:	tst.l	sc_RGrad(a5)		; (a gradient: its colour there)
-	beq.s	.a
+.g:	tst.l	d6			; (a gradient: its colour there)
+	bpl.s	.a
 	bsr	GradPixel
 	beq.s	.n
 .a:	tst.b	(a1)			; da (its alpha)

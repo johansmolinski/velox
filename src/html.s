@@ -980,8 +980,11 @@ AddAttr:
 AttrName:
 	movem.l	a2-a3,-(sp)
 	lea	AttrNames(pc),a2
-.l:	tst.b	(a2)
+	move.b	g_AttrName(a4),d1	; its first character
+.l:	move.b	(a2),d0
 	beq.s	.copy
+	cmp.b	d0,d1
+	bne.s	.next
 	move.l	a2,a0
 	lea	g_AttrName(a4),a1
 .c:	move.b	(a0)+,d0
@@ -1079,12 +1082,10 @@ RawText:
 	movem.l	(sp)+,d2-d3/a3
 	rts
 
-Empty:		dc.b	0
-AnHref:		dc.b	"href",0
-
 ; known attribute names (stored once, not per element)
 AttrNames:
-	dc.b	"href",0
+AnHref:	dc.b	"href"
+Empty:	dc.b	0
 AtSrc:	dc.b	"src",0,"alt",0,"title",0,"name",0,"value",0
 	dc.b	"type",0,"id",0,"class",0,"style",0
 AtWidth:	dc.b	"width",0

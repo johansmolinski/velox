@@ -5,7 +5,7 @@
 	include	"velox.i"
 
 	xdef	UrlParse,UrlResolve,UrlFixup
-	xref	ToLower,ParseDec,StrCopy,StrCopyN,StrIPrefix
+	xref	ToLower,ParseDec,StrCopy,StrCopyN,StrIPrefix,IsLetter
 
 	section	code,code
 
@@ -136,12 +136,12 @@ SchHttp:	dc.b	"http://",0
 HasScheme:
 	move.l	a0,a1
 	move.b	(a1)+,d0
-	bsr	IsAlpha
+	jsr	IsLetter
 	beq.s	.no
 .l:	move.b	(a1)+,d0
 	cmp.b	#':',d0
 	beq.s	.yes
-	bsr	IsAlpha
+	jsr	IsLetter
 	bne.s	.l
 	cmp.b	#'0',d0
 	blo.s	.sym
@@ -158,17 +158,14 @@ HasScheme:
 .yes:	moveq	#1,d0
 	rts
 
-; IsAlpha - In: d0.b; Out: Z clear if ASCII letter.  d0 preserved.
-IsAlpha:
-	move.b	d0,d1
-	or.b	#$20,d1
-	cmp.b	#'a',d1
-	blo.s	.no
-	cmp.b	#'z',d1
-	bhi.s	.no
-	moveq	#1,d1
-	rts
-.no:	moveq	#0,d1
+; LeadBlanks - In: a0 = string; Out: a0 = at its first character
+; above a blank (or its NUL)
+LeadBlanks:
+.l:	move.b	(a0)+,d0
+	beq.s	.x
+	cmp.b	#' ',d0
+	bls.s	.l
+.x:	subq.l	#1,a0
 	rts
 
 ;--------------------------------------------------------------------
@@ -226,13 +223,8 @@ UrlResolve:
 
 	; clean the reference into g_UrlTmp
 	move.l	a1,a0
-.lead:	move.b	(a0),d0
-	beq.s	.cl
-	cmp.b	#' ',d0
-	bhi.s	.cl
-	addq.l	#1,a0
-	bra.s	.lead
-.cl:	lea	g_UrlTmp(a4),a1
+	bsr	LeadBlanks
+	lea	g_UrlTmp(a4),a1
 	move.l	a1,d3			; last non-blank position + 1
 	move.w	#URL_MAX-2,d2
 .cll:	move.b	(a0)+,d0
@@ -292,13 +284,13 @@ UrlResolve:
 	; a1 = output position, d2 = base path start
 	lea	g_UrlTmp(a4),a2		; a2 = reference
 	move.b	(a2),d0
-	beq.s	.empty
+	beq.s	.frag			; (empty: the base without fragment)
 	cmp.b	#'#',d0
 	beq.s	.frag
 	cmp.b	#'?',d0
 	beq.s	.query
 	cmp.b	#'/',d0
-	beq.s	.abspath
+	beq	.ref
 
 	; relative path: base path up to its last '/', then the reference
 	; (in file: URLs also up to a ':', "file:///Work:page.html")
@@ -328,49 +320,33 @@ UrlResolve:
 	cmp.l	d3,a0
 	bne.s	.rpc
 	move.b	#'/',(a1)+		; base had no path: use "/"
-	bra.s	.rpd
-.rpc:	cmp.l	d3,a0
-	beq.s	.rpd
-	move.b	(a0)+,(a1)+
-	bra.s	.rpc
-.rpd:	move.l	a2,a0
-	bra.s	.append
-
-.abspath:
-	move.l	a2,a0
-	bra.s	.append
+	bra.s	.ref
+.rpc:	move.b	(a0)+,(a1)+
+	cmp.l	d3,a0
+	bne.s	.rpc
+	bra.s	.ref
 
 .query:	; base path without query, then the reference
 	move.l	d2,a0
-.q:	move.b	(a0),d0
-	beq.s	.qe
+.q:	move.b	(a0)+,d0
+	beq.s	.ref
 	cmp.b	#'?',d0
-	beq.s	.qe
+	beq.s	.ref
 	cmp.b	#'#',d0
-	beq.s	.qe
+	beq.s	.ref
 	move.b	d0,(a1)+
-	addq.l	#1,a0
 	bra.s	.q
-.qe:	move.l	a2,a0
-	bra.s	.append
 
 .frag:	; base without fragment, then the reference
 	move.l	d2,a0
-.f:	move.b	(a0),d0
-	beq.s	.fe
+.f:	move.b	(a0)+,d0
+	beq.s	.ref
 	cmp.b	#'#',d0
-	beq.s	.fe
+	beq.s	.ref
 	move.b	d0,(a1)+
-	addq.l	#1,a0
-	bra.s	.f
-.fe:	move.l	a2,a0
-	bra.s	.append
-
-.empty:	; base without fragment
-	move.l	d2,a0
-	lea	g_UrlTmp(a4),a2
 	bra.s	.f
 
+.ref:	move.l	a2,a0			; the reference
 .append:
 	; append string a0 at a1, checking the length
 	move.l	a1,d0
@@ -470,13 +446,8 @@ RemoveDots:
 UrlFixup:
 	movem.l	a2-a3,-(sp)
 	move.l	a1,a3
-.lead:	move.b	(a0),d0
-	beq.s	.go
-	cmp.b	#' ',d0
-	bhi.s	.go
-	addq.l	#1,a0
-	bra.s	.lead
-.go:	move.l	a0,a2
+	bsr	LeadBlanks
+	move.l	a0,a2
 	bsr	HasScheme
 	beq.s	.add
 	; "host:port/..." looks like a scheme; treat digits after ':' as port

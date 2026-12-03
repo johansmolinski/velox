@@ -21,7 +21,7 @@
 	xdef	AttrNames,AttrNamesEnd	; (pagefile.s: attributes point there)
 	xdef	AtSrc,AtWidth,AtHeight,AtLayW
 
-	xdef	HtmlParse,HtmlBegin,HtmlMore
+	xdef	HtmlParse,HtmlBegin,HtmlMore,IsLetter
 	xref	TaskPoll
 	IFD	PROFILE
 	xref	ProfRead
@@ -857,11 +857,9 @@ IsLetter:
 	move.b	d0,d1
 	or.b	#$20,d1
 	sub.b	#'a',d1
-	cmp.b	#25,d1
-	bls.s	.yes
-	moveq	#0,d1
-	rts
-.yes:	moveq	#1,d1
+	cmp.b	#26,d1
+	scs	d1
+	tst.b	d1
 	rts
 
 ;--------------------------------------------------------------------

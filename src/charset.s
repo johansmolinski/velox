@@ -469,16 +469,14 @@ DecodeEntities:
 IsAlnum:
 	move.b	d0,d1
 	sub.b	#'0',d1
-	cmp.b	#9,d1
-	bls.s	.yes
+	cmp.b	#10,d1
+	bcs.s	.y
 	move.b	d0,d1
 	or.b	#$20,d1
 	sub.b	#'a',d1
-	cmp.b	#25,d1
-	bls.s	.yes
-	moveq	#0,d1
-	rts
-.yes:	moveq	#1,d1
+	cmp.b	#26,d1
+.y:	scs	d1
+	tst.b	d1
 	rts
 
 ;--------------------------------------------------------------------

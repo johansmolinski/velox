@@ -236,17 +236,9 @@ DcTrim1:
 	move.l	a0,d0
 	beq.s	.unl			; (none left)
 	move.l	a0,-(sp)
-	lea	g_DcDir(a4),a0
-	lea	g_DcPath(a4),a1
-	move.l	#DCPATH_MAX-1,d0
-	jsr	StrCopyN
-	lea	g_DcPath(a4),a0
-	move.l	a0,d1
-	move.l	(sp),a0
 	pea	dt_Name(a0)
 	move.l	(sp)+,d2
-	move.l	#DCPATH_MAX,d3
-	DOS	AddPart
+	bsr	DcPathD2
 	lea	g_DcPath(a4),a0
 	move.l	a0,d1
 	DOS	DeleteFile
@@ -298,20 +290,26 @@ DcPathOf:
 	bne.s	.nx
 	move.b	#'p',-1(a1)
 .nx:	clr.b	(a1)
+	lea	g_DcName(a4),a0
+	move.l	a0,d2
+	bsr.s	DcPathD2
+	movem.l	(sp)+,d2-d4
+	rts
+
+Hex:	dc.b	"0123456789ABCDEF"
+
+; DcPathD2 - g_DcPath = the cache directory and the file name d2
+; (d3 changed)
+DcPathD2:
 	lea	g_DcDir(a4),a0
 	lea	g_DcPath(a4),a1
 	move.l	#DCPATH_MAX-1,d0
 	jsr	StrCopyN
 	lea	g_DcPath(a4),a0
 	move.l	a0,d1
-	lea	g_DcName(a4),a0
-	move.l	a0,d2
 	move.l	#DCPATH_MAX,d3
 	DOS	AddPart
-	movem.l	(sp)+,d2-d4
 	rts
-
-Hex:	dc.b	"0123456789ABCDEF"
 
 ;--------------------------------------------------------------------
 ; DcNow - Out: d0 = the time in seconds (since 1978)
@@ -359,24 +357,9 @@ DcFresh:
 DcOpenEntry:
 	movem.l	d2-d4/a2,-(sp)
 	move.l	a0,a2
-	tst.l	g_DcOn(a4)
-	beq	.no
-	bsr	DcPathOf
-	lea	g_DcPath(a4),a0
-	move.l	a0,d1
-	move.l	#MODE_OLDFILE,d2
-	DOS	Open
+	bsr	DcHdrOpen
 	move.l	d0,d4
-	beq	.no
-	move.l	d4,d1			; the header
-	lea	g_DcHdr(a4),a0
-	move.l	a0,d2
-	moveq	#DH_SIZEOF,d3
-	DOS	Read
-	cmp.l	#DH_SIZEOF,d0
-	bne.s	.bad
-	cmp.l	#DC_MAGIC,g_DcHdr+dh_Magic(a4)
-	bne.s	.bad
+	beq.s	.no
 	move.l	g_DcHdr+dh_StrLen(a4),d3	; the strings
 	cmp.l	#DCSTR_MAX,d3
 	bhi.s	.bad
@@ -416,6 +399,38 @@ DcOpenEntry:
 .x:	movem.l	(sp)+,d2-d4/a2
 	rts
 
+; DcHdrOpen - open the entry of key a0 (d0 = 1: an image) and read its
+; header (g_DcHdr)
+; Out: d0 = the file handle, 0 if there is none or its header is not
+;      one of Velox's (CCR set)
+DcHdrOpen:
+	movem.l	d2-d4,-(sp)
+	tst.l	g_DcOn(a4)
+	beq.s	.no
+	bsr	DcPathOf
+	lea	g_DcPath(a4),a0
+	move.l	a0,d1
+	move.l	#MODE_OLDFILE,d2
+	DOS	Open
+	move.l	d0,d4
+	beq.s	.x
+	move.l	d4,d1
+	lea	g_DcHdr(a4),a0
+	move.l	a0,d2
+	moveq	#DH_SIZEOF,d3
+	DOS	Read
+	cmp.l	#DH_SIZEOF,d0
+	bne.s	.bad
+	cmp.l	#DC_MAGIC,g_DcHdr+dh_Magic(a4)
+	bne.s	.bad
+	move.l	d4,d0
+	bra.s	.x
+.bad:	move.l	d4,d1
+	DOS	Close
+.no:	moveq	#0,d0
+.x:	movem.l	(sp)+,d2-d4
+	rts
+
 ;--------------------------------------------------------------------
 ; DcPeek - the header and validators of the entry of key a0 (d0 = 1: an
 ; image) (g_DcHdr, g_DcETag/LM; DcCond can use them), not its data
@@ -437,24 +452,9 @@ DcPeek:
 ;--------------------------------------------------------------------
 DcTouch:
 	movem.l	d2-d4,-(sp)
-	tst.l	g_DcOn(a4)
-	beq.s	.x
-	bsr	DcPathOf
-	lea	g_DcPath(a4),a0
-	move.l	a0,d1
-	move.l	#MODE_OLDFILE,d2
-	DOS	Open
+	bsr	DcHdrOpen
 	move.l	d0,d4
 	beq.s	.x
-	move.l	d4,d1
-	lea	g_DcHdr(a4),a0
-	move.l	a0,d2
-	moveq	#DH_SIZEOF,d3
-	DOS	Read
-	cmp.l	#DH_SIZEOF,d0
-	bne.s	.c
-	cmp.l	#DC_MAGIC,g_DcHdr+dh_Magic(a4)
-	bne.s	.c
 	bsr	DcNow
 	move.l	d0,g_DcHdr+dh_Time(a4)
 	move.l	g_Resp+r_MaxAge(a4),d0
@@ -469,7 +469,7 @@ DcTouch:
 	move.l	a0,d2
 	moveq	#DH_SIZEOF,d3
 	DOS	Write
-.c:	move.l	d4,d1
+	move.l	d4,d1
 	DOS	Close
 .x:	movem.l	(sp)+,d2-d4
 	rts

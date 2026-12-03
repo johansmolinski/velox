@@ -2074,6 +2074,9 @@ Edge:
 	moveq	#0,d3
 	moveq	#0,d5
 	rts
+.sv4:	add.l	a3,a0			; (not filtered)
+	dbf	d6,.pv4
+	bra	.nextv
 .pv4:	move.b	-2(a0),d0		; p1
 	move.b	-1(a0),d1		; p0
 	move.b	(a0),d2		; q0
@@ -2087,7 +2090,7 @@ Edge:
 	sub.w	d3,d7
 	add.w	(a6,d7.w*2),d4
 	cmp.w	a5,d4
-	bhi	.nv4
+	bhi	.sv4
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
 	move.w	(a6,d4.w*2),d4
@@ -2098,31 +2101,31 @@ Edge:
 	bhs.s	.mv4
 	move.w	d7,d4
 .mv4:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
-	bhi	.nv4
+	bhi	.sv4
 	move.b	-3(a0),d5		; p2
 	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv4
+	bhi	.sv4
 	moveq	#0,d7			; |p3 - p2|
 	move.b	-4(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv4
+	bhi	.sv4
 	move.b	2(a0),d5		; q2 (kept in d5): |q2 - q1|
 	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv4
+	bhi	.sv4
 	moveq	#0,d7			; |q3 - q2|
 	move.b	3(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv4
+	bhi	.sv4
 	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.tv4
 	move.w	d2,d4			; 4 taps: a1 = sclip2((3 (q0 - p0)
@@ -2171,6 +2174,9 @@ Edge:
 	move.w	R_C1(a6,d2.w*2),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nv4
+.sv6:	add.l	a3,a0			; (not filtered)
+	dbf	d6,.pv6
+	bra	.nextv
 .pv6:	move.b	-2(a0),d0		; p1
 	move.b	-1(a0),d1		; p0
 	move.b	(a0),d2		; q0
@@ -2184,7 +2190,7 @@ Edge:
 	sub.w	d3,d7
 	add.w	(a6,d7.w*2),d4
 	cmp.w	a5,d4
-	bhi	.nv6
+	bhi	.sv6
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
 	move.w	(a6,d4.w*2),d4
@@ -2195,25 +2201,25 @@ Edge:
 	bhs.s	.mv6
 	move.w	d7,d4
 .mv6:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
-	bhi	.nv6
+	bhi	.sv6
 	move.b	-3(a0),d5		; p2
 	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv6
+	bhi	.sv6
 	moveq	#0,d7			; |p3 - p2|
 	move.b	-4(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv6
+	bhi	.sv6
 	move.b	2(a0),d5		; q2 (kept in d5): |q2 - q1|
 	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
-	bhi	.nv6
+	bhi	.sv6
 	moveq	#0,d7			; |q3 - q2|
 	move.b	3(a0),d7
 	sub.w	d5,d7
@@ -2317,6 +2323,12 @@ Edge:
 .nvs:	add.l	a3,a0
 	dbf	d6,.pvs
 	bra	.nextv
+.sh4:	addq.l	#1,a0			; (not filtered)
+	addq.l	#1,a1
+	addq.l	#1,a2
+	sub.l	#$10000,d6
+	bcc	.ph4
+	bra	.nexth
 .ph4:	move.b	(a1,d6.w*2),d0		; p1
 	move.b	(a2),d1		; p0
 	move.b	(a0),d2		; q0
@@ -2330,7 +2342,7 @@ Edge:
 	sub.w	d3,d7
 	add.w	(a6,d7.w*2),d4
 	cmp.w	g_8FT2(a4),d4
-	bhi	.nh4
+	bhi	.sh4
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
 	move.w	(a6,d4.w*2),d4
@@ -2341,25 +2353,25 @@ Edge:
 	bhs.s	.mh4
 	move.w	d7,d4
 .mh4:	cmp.w	a3,d4			; <= ilevel, as |p2 - p1| ...
-	bhi	.nh4
+	bhi	.sh4
 	move.b	(a1,d6.w),d5		; p2
 	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.nh4
+	bhi	.sh4
 	moveq	#0,d7			; |p3 - p2|
 	move.b	(a1),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.nh4
+	bhi	.sh4
 	move.b	(a0,d6.w*2),d5		; q2 (kept in d5): |q2 - q1|
 	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.nh4
+	bhi	.sh4
 	moveq	#0,d7			; |q3 - q2|
 	move.b	(a2,d6.w*4),d7
 	sub.w	d5,d7
@@ -2417,6 +2429,12 @@ Edge:
 	move.w	R_C1(a6,d2.w*2),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nh4
+.sh6:	addq.l	#1,a0			; (not filtered)
+	addq.l	#1,a1
+	addq.l	#1,a2
+	sub.l	#$10000,d6
+	bcc	.ph6
+	bra	.nexth
 .ph6:	move.b	(a1,d6.w*2),d0		; p1
 	move.b	(a2),d1		; p0
 	move.b	(a0),d2		; q0
@@ -2430,7 +2448,7 @@ Edge:
 	sub.w	d3,d7
 	add.w	(a6,d7.w*2),d4
 	cmp.w	g_8FT2(a4),d4
-	bhi	.nh6
+	bhi	.sh6
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
 	move.w	(a6,d4.w*2),d4
@@ -2441,25 +2459,25 @@ Edge:
 	bhs.s	.mh6
 	move.w	d7,d4
 .mh6:	cmp.w	a3,d4			; <= ilevel, as |p2 - p1| ...
-	bhi	.nh6
+	bhi	.sh6
 	move.b	(a1,d6.w),d5		; p2
 	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.nh6
+	bhi	.sh6
 	moveq	#0,d7			; |p3 - p2|
 	move.b	(a1),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.nh6
+	bhi	.sh6
 	move.b	(a0,d6.w*2),d5		; q2 (kept in d5): |q2 - q1|
 	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.nh6
+	bhi	.sh6
 	moveq	#0,d7			; |q3 - q2|
 	move.b	(a2,d6.w*4),d7
 	sub.w	d5,d7

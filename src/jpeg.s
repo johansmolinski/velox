@@ -972,7 +972,7 @@ Restart:
 ; the bits (d2/d3, a2/a5); a marker or the end gives zeros
 ;--------------------------------------------------------------------
 
-; Fill - at least 25 bits in d2 (a6 kept)
+; Fill - at least 25 bits in d2 (a0 and a6 kept)
 Fill:
 	tst.l	g_JMarker(a4)
 	bne.s	.zero
@@ -1248,11 +1248,13 @@ DecACRefine:
 	move.l	d0,d5			; d5 = r
 	tst.l	d7
 	beq.s	.zs
-	moveq	#1,d0			; new: +p1 or -p1
-	bsr	Get
+	tst.l	d3			; new: +p1 or -p1 (a bit, as Get
+	bgt.s	.b			; reads it)
+	bsr	Fill
+.b:	subq.l	#1,d3
 	move.l	d6,d7
-	tst.l	d0
-	bne.s	.adv
+	add.l	d2,d2
+	bcs.s	.adv
 	neg.l	d7
 	bra.s	.adv
 .zs:	cmp.l	#15,d5
@@ -1305,12 +1307,12 @@ Refine:
 	lea	(a3,d0.l*2),a0
 	tst.w	(a0)
 	beq.s	.zero
-	move.l	a0,-(sp)
-	moveq	#1,d0
-	bsr	Get
-	move.l	(sp)+,a0
-	tst.l	d0
-	beq.s	.done
+	tst.l	d3			; a bit, as Get reads it
+	bgt.s	.b
+	bsr	Fill
+.b:	subq.l	#1,d3
+	add.l	d2,d2
+	bcc.s	.done			; 0: as it is
 	move.w	(a0),d0
 	move.w	d0,d1
 	and.w	d6,d1

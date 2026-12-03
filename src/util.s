@@ -84,8 +84,16 @@ StrIPrefix:
 .l:	move.b	(a1)+,d1
 	beq.s	.yes
 	move.b	(a0)+,d0
+	cmp.b	#'Z',d0			; (ToLower, the common cases here)
+	bhi.s	.hi
+	cmp.b	#'A',d0
+	blo.s	.c
+	add.b	#32,d0
+	bra.s	.c
+.hi:	cmp.b	#$c0,d0
+	blo.s	.c
 	bsr.s	ToLower
-	cmp.b	d0,d1
+.c:	cmp.b	d0,d1
 	beq.s	.l
 	move.l	(sp)+,a0
 	moveq	#0,d0
@@ -280,41 +288,40 @@ FlushOut:
 ; In: a0 = text1, a1 = text2 or 0, d0 = number or $80000000 for none
 ;--------------------------------------------------------------------
 LogEvent:
-	movem.l	d2-d4/a2-a3,-(sp)
+	movem.l	d2-d4/a3,-(sp)
 	move.l	g_LogFH(a4),d4
 	beq.s	.x
 	move.l	a1,a3
 	move.l	d0,d3
-	move.l	d4,d1
 	move.l	a0,d2
-	DOS	FPuts
-	move.l	a3,d0
-	beq.s	.nt2
-	move.l	d4,d1
-	moveq	#' ',d2
-	DOS	FPutC
-	move.l	d4,d1
+	bsr.s	.puts
 	move.l	a3,d2
-	DOS	FPuts
+	beq.s	.nt2
+	bsr.s	.sp
+	move.l	a3,d2
+	bsr.s	.puts
 .nt2:	cmp.l	#$80000000,d3
 	beq.s	.nl
-	move.l	d4,d1
-	moveq	#' ',d2
-	DOS	FPutC
+	bsr.s	.sp
 	lea	-16(sp),sp
 	move.l	d3,d0
 	move.l	sp,a0
 	bsr	FmtDec
-	move.l	d4,d1
 	move.l	sp,d2
-	DOS	FPuts
+	bsr.s	.puts
 	lea	16(sp),sp
-.nl:	move.l	d4,d1
-	moveq	#10,d2
-	DOS	FPutC
+.nl:	moveq	#10,d2
+	bsr.s	.putc
 	move.l	d4,d1
 	DOS	Flush
-.x:	movem.l	(sp)+,d2-d4/a2-a3
+.x:	movem.l	(sp)+,d2-d4/a3
+	rts
+.sp:	moveq	#' ',d2
+.putc:	move.l	d4,d1
+	DOS	FPutC
+	rts
+.puts:	move.l	d4,d1
+	DOS	FPuts
 	rts
 
 ;--------------------------------------------------------------------

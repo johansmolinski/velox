@@ -167,14 +167,12 @@ GuiOpen:
 	move.w	wd_LeftEdge(a2),d0
 	add.l	g_PageX(a4),d0
 	lea	LogPageX(pc),a0
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 	moveq	#0,d0
 	move.w	wd_TopEdge(a2),d0
 	add.l	g_PageY(a4),d0
 	lea	LogPageY(pc),a0
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 	bsr	CreateMenus		; (no menus is not fatal)
 	jsr	DropInit		; (the list under the address field)
 	moveq	#1,d0
@@ -870,9 +868,8 @@ RefreshView:
 	moveq	#1,d0
 	move.l	d0,g_BandsOk(a4)
 .done:	lea	LogPaint(pc),a0
-	suba.l	a1,a1
 	move.l	d6,d0
-	jsr	LogEvent
+	bsr	LogNum
 	bsr	DrawStatus
 	bsr	UpdateScroller
 .x:	movem.l	(sp)+,d2-d6/a2-a3
@@ -1287,10 +1284,7 @@ PaintRange:
 	moveq	#STRIP_H-1,d3
 	GFX	RectFill
 	move.l	g_PaintX0(a4),d0	; the page's background image
-	moveq	#0,d1
-	move.l	g_PaintX1(a4),d2
-	subq.l	#1,d2
-	moveq	#STRIP_H-1,d3
+	moveq	#0,d1			; (d2/d3 kept by RectFill)
 	bsr	PageBgImage
 	bsr	StripClip		; (a rectangle: runs clipped to it)
 	move.l	d6,d0
@@ -1443,7 +1437,6 @@ GuiPaintNode:
 ; RunBox - In: a0 = run; Out: d0 = its left (document x), d1 = its top
 ; (a0 kept)
 RunBox:
-	moveq	#0,d0
 	move.w	ru_X(a0),d0
 	ext.l	d0
 	move.l	ru_Y(a0),d1
@@ -1678,13 +1671,7 @@ PaintMarquee:
 	move.l	rp_Layer(a3),d0
 	beq	.x
 	move.l	d0,a5			; a5 = the layer
-	moveq	#0,d0			; its font
-	move.b	ru_Soft(a2),d0
-	lsl.w	#8,d0
-	move.b	ru_Font(a2),d0
-	move.l	a3,a1
-	lea	g_PaintFont(a4),a0
-	bsr	SetRPFont
+	bsr	RunFont3		; its font
 	move.l	a3,a1			; d4 = the text's width
 	move.l	ru_Text(a2),a0
 	move.l	ru_Len(a2),d0
@@ -1759,12 +1746,11 @@ PaintMarquee:
 	move.l	(sp),a1
 	LAYERS	InstallClipRegion
 	move.l	d0,-(sp)		; (the one there)
-	move.l	a3,a1
 	move.l	d2,d0
 	add.l	d7,d0
 	move.l	d3,d1
 	add.w	ru_Base(a2),d1
-	GFX	Move
+	bsr	Move3
 	move.l	a3,a1
 	move.l	ru_Text(a2),a0
 	move.l	ru_Len(a2),d0
@@ -2127,43 +2113,18 @@ PaintRun:
 	move.l	a3,a1
 	bsr	TileRect
 	bra.s	.x
-.box:	move.l	a3,a1
-	move.l	d2,d0
-	move.l	d3,d1
-	GFX	Move
-	move.l	a3,a1
-	move.l	d4,d0
-	move.l	d3,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d4,d0
-	move.l	d5,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d2,d0
-	move.l	d5,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d2,d0
-	move.l	d3,d1
-	GFX	Draw
+.box:	move.l	d2,d0
+	bsr	Outline
 	bra.s	.x
-.text:	moveq	#0,d0
-	move.b	ru_Soft(a2),d0
-	lsl.w	#8,d0
-	move.b	ru_Font(a2),d0
-	move.l	a3,a1
-	lea	g_PaintFont(a4),a0
-	bsr	SetRPFont
+.text:	bsr	RunFont3
 	add.w	ru_Base(a2),d3
 	btst	#4,ru_Soft(a2)		; (SOFT_BLINK: hidden now and then)
 	beq.s	.nbl
 	tst.l	g_BlinkOff(a4)
 	bne.s	.bloff
-.nbl:	move.l	a3,a1
-	move.l	d2,d0
+.nbl:	move.l	d2,d0
 	move.l	d3,d1
-	GFX	Move
+	bsr	Move3
 	move.l	a3,a1
 	move.l	ru_Text(a2),a0
 	move.l	ru_Len(a2),d0
@@ -2237,10 +2198,7 @@ PaintWidget:
 	moveq	#8,d6
 	cmp.b	#FK_SELECT,fs_Kind(a5)
 	beq.s	.lx
-	moveq	#0,d0
-	move.b	ru_Soft(a2),d0
-	lsl.w	#8,d0
-	move.b	ru_Font(a2),d0
+	bsr	RunFont
 	move.l	fs_Label(a5),a0
 	move.l	d7,d1
 	bsr	GuiMeasure
@@ -2268,25 +2226,21 @@ PaintWidget:
 	move.l	d0,-(sp)
 	move.l	g_PageFg(a4),d0
 	bsr	SetPenRGB
-	move.l	a3,a1
 	move.l	d6,d0
 	move.l	d7,d1
-	GFX	Move
-	movem.l	(sp)+,d0
-	move.l	d0,-(sp)
+	bsr	Move3
+	move.l	(sp),d0
 	add.l	d0,d6
 	add.l	d0,d7
-	move.l	a3,a1
 	move.l	d6,d0
 	move.l	d7,d1
-	GFX	Draw
+	bsr	Draw3
 	movem.l	(sp)+,d0
 	add.l	d0,d6
 	sub.l	d0,d7
-	move.l	a3,a1
 	move.l	d6,d0
 	move.l	d7,d1
-	GFX	Draw
+	bsr	Draw3
 	bra	.focus
 
 .field:	move.l	#$ffffff,d0		; recessed white box with the text
@@ -2308,30 +2262,26 @@ PaintWidget:
 	beq.s	.focus
 	move.l	g_PageFg(a4),d0		; a cross
 	bsr	SetPenRGB
-	move.l	a3,a1
 	move.l	d2,d0
 	addq.l	#2,d0
 	move.l	d3,d1
 	addq.l	#2,d1
-	GFX	Move
-	move.l	a3,a1
+	bsr	Move3
 	move.l	d4,d0
 	subq.l	#2,d0
 	move.l	d5,d1
 	subq.l	#2,d1
-	GFX	Draw
-	move.l	a3,a1
+	bsr	Draw3
 	move.l	d4,d0
 	subq.l	#2,d0
 	move.l	d3,d1
 	addq.l	#2,d1
-	GFX	Move
-	move.l	a3,a1
+	bsr	Move3
 	move.l	d2,d0
 	addq.l	#2,d0
 	move.l	d5,d1
 	subq.l	#2,d1
-	GFX	Draw
+	bsr	Draw3
 	bra.s	.focus
 
 .radio:	move.l	#$ffffff,d0
@@ -2395,61 +2345,59 @@ Bevel:
 	bne.s	.l1
 	move.l	#$000000,d0
 .l1:	bsr	SetPenRGB
-	move.l	a3,a1
 	move.l	d2,d0
 	move.l	d5,d1
-	GFX	Move
-	move.l	a3,a1
+	bsr	Move3
 	move.l	d2,d0
 	move.l	d3,d1
-	GFX	Draw
-	move.l	a3,a1
+	bsr	Draw3
 	move.l	d4,d0
 	move.l	d3,d1
-	GFX	Draw
+	bsr	Draw3
 	move.l	#$000000,d0		; dark edge: bottom and right
 	tst.l	d6
 	bne.s	.l2
 	move.l	#$ffffff,d0
 .l2:	bsr	SetPenRGB
-	move.l	a3,a1
 	move.l	d4,d0
 	move.l	d3,d1
 	addq.l	#1,d1
-	GFX	Move
-	move.l	a3,a1
+	bsr	Move3
 	move.l	d4,d0
 	move.l	d5,d1
-	GFX	Draw
-	move.l	a3,a1
+	bsr	Draw3
 	move.l	d2,d0
 	addq.l	#1,d0
 	move.l	d5,d1
+	bsr	Draw3
+	rts
+
+; Outline - rectangle d0/d3 .. d4/d5 (d0 = left) in RastPort a3
+Outline:
+	move.l	d0,-(sp)
+	move.l	d3,d1
+	bsr.s	Move3
+	move.l	d4,d0
+	move.l	d3,d1
+	bsr.s	Draw3
+	move.l	d4,d0
+	move.l	d5,d1
+	bsr.s	Draw3
+	move.l	(sp),d0
+	move.l	d5,d1
+	bsr.s	Draw3
+	move.l	(sp)+,d0
+	move.l	d3,d1
+	; fall through
+
+; Draw3 - a line to d0/d1 in RastPort a3
+Draw3:	move.l	a3,a1
 	GFX	Draw
 	rts
 
-; Outline - rectangle d0/d3 .. d4/d5 (d0 = left)
-Outline:
-	move.l	d0,-(sp)
-	move.l	a3,a1
-	move.l	d3,d1
+; Move3 - the pen of RastPort a3 to d0/d1
+Move3:	move.l	a3,a1
 	GFX	Move
-	move.l	a3,a1
-	move.l	d4,d0
-	move.l	d3,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d4,d0
-	move.l	d5,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	(sp),d0
-	move.l	d5,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	(sp)+,d0
-	move.l	d3,d1
-	GFX	Draw
 	rts
 
 ; SetPenRGB - In: d0 = $RRGGBB; sets the A pen of a3
@@ -2465,20 +2413,13 @@ WidgetText:
 	movem.l	d2/a2,-(sp)
 	move.l	a0,-(sp)
 	move.l	d0,-(sp)
-	moveq	#0,d0
-	move.b	ru_Soft(a2),d0
-	lsl.w	#8,d0
-	move.b	ru_Font(a2),d0
-	move.l	a3,a1
-	lea	g_PaintFont(a4),a0
-	bsr	SetRPFont
+	bsr	RunFont3
 	move.l	g_PageFg(a4),d0
 	bsr	SetPenRGB
-	move.l	a3,a1
 	move.l	d6,d0
 	move.l	d3,d1
 	add.w	ru_Base(a2),d1
-	GFX	Move
+	bsr	Move3
 	move.l	(sp)+,d0
 	move.l	(sp)+,a0
 	move.l	a3,a1
@@ -2617,11 +2558,23 @@ FieldText:
 	cmp.l	#STARS_MAX,d1
 	bls.s	.m
 	moveq	#STARS_MAX,d1
-.m:	moveq	#0,d0
+.m:	bsr.s	RunFont
+	bra	GuiMeasure
+
+; RunFont3 - the font of run a2 in RastPort a3 (g_PaintFont)
+RunFont3:
+	bsr.s	RunFont
+	move.l	a3,a1
+	lea	g_PaintFont(a4),a0
+	bra	SetRPFont
+
+; RunFont - Out: d0 = the font of run a2 (font | soft << 8)
+RunFont:
+	moveq	#0,d0
 	move.b	ru_Soft(a2),d0
 	lsl.w	#8,d0
 	move.b	ru_Font(a2),d0
-	bra	GuiMeasure
+	rts
 
 STARS_MAX	equ	64
 Stars:	dcb.b	STARS_MAX,'*'
@@ -2949,26 +2902,13 @@ ProgDraw:
 	move.l	a3,a1			; the frame
 	move.l	g_PenShadow(a4),d0
 	GFX	SetAPen
-	move.l	a3,a1
+	movem.l	d4-d5,-(sp)
 	move.l	d4,d0
-	move.l	d5,d1
-	GFX	Move
-	move.l	a3,a1
-	move.l	d6,d0
-	move.l	d5,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d6,d0
-	move.l	d7,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d4,d0
-	move.l	d7,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d4,d0
-	move.l	d5,d1
-	GFX	Draw
+	move.l	d5,d3
+	move.l	d6,d4
+	move.l	d7,d5
+	bsr	Outline
+	movem.l	(sp)+,d4-d5
 	addq.l	#1,d4			; inside it
 	subq.l	#1,d6
 	addq.l	#1,d5
@@ -3095,16 +3035,16 @@ PaintBlank:
 	bne	HidX
 	clr.l	g_BandsOk(a4)		; (what was painted is gone: the next
 					;  page all painted, the same or not)
-	movem.l	d2-d3/a2-a3,-(sp)
+	movem.l	d2-d3/a3,-(sp)
 	move.l	g_Window(a4),d0
 	beq.s	.x
+	move.l	d0,a0
+	move.l	wd_RPort(a0),a3
 	move.l	#$ffffff,d0
 	bsr	GetPen
-	move.l	g_Window(a4),a0
-	move.l	wd_RPort(a0),a1
+	move.l	a3,a1
 	GFX	SetAPen
-	move.l	g_Window(a4),a0
-	move.l	wd_RPort(a0),a1
+	move.l	a3,a1
 	move.l	g_PageX(a4),d0
 	move.l	g_PageY(a4),d1
 	move.l	d0,d2
@@ -3114,18 +3054,11 @@ PaintBlank:
 	add.l	g_PageH(a4),d3
 	subq.l	#1,d3
 	GFX	RectFill
-	move.l	g_GadScroll(a4),d0
-	beq.s	.ns
-	move.l	d0,a0
-	clr.l	ScrTagTop+4
-	move.l	g_PageH(a4),ScrTagTotal+4
-	move.l	g_PageH(a4),ScrTagVis+4
-	move.l	g_Window(a4),a1
-	suba.l	a2,a2
-	lea	ScrTags,a3
-	GT	GT_SetGadgetAttrsA
-.ns:	bsr	DrawStatus
-.x:	movem.l	(sp)+,d2-d3/a2-a3
+	moveq	#0,d0
+	move.l	g_PageH(a4),d1
+	bsr.s	ScrSet
+	bsr	DrawStatus
+.x:	movem.l	(sp)+,d2-d3/a3
 ScrollNone:
 	rts
 
@@ -3167,16 +3100,23 @@ UpdateScroller:
 	cmp.l	g_FrActive(a4),d0
 	bne.s	.x
 .go:
+	move.l	g_DocHeight(a4),d1
+	cmp.l	g_PageH(a4),d1
+	bge.s	.t
+	move.l	g_PageH(a4),d1
+.t:	move.l	g_ScrollY(a4),d0
+	bra.s	ScrSet
+.x:	rts
+
+; ScrSet - the scroller (if there is one): top d0, total d1, visible
+; g_PageH
+ScrSet:
+	move.l	d0,ScrTagTop+4
 	move.l	g_GadScroll(a4),d0
 	beq.s	.x
 	movem.l	a2-a3,-(sp)
 	move.l	d0,a0
-	move.l	g_ScrollY(a4),ScrTagTop+4
-	move.l	g_DocHeight(a4),d0
-	cmp.l	g_PageH(a4),d0
-	bge.s	.t
-	move.l	g_PageH(a4),d0
-.t:	move.l	d0,ScrTagTotal+4
+	move.l	d1,ScrTagTotal+4
 	move.l	g_PageH(a4),ScrTagVis+4
 	move.l	g_Window(a4),a1
 	suba.l	a2,a2
@@ -3190,30 +3130,19 @@ GuiScrollTo:
 	tst.l	g_Blank(a4)		; (blank: nothing to scroll)
 	bne	ScrollNone
 	movem.l	d2-d3,-(sp)
-	move.l	g_DocHeight(a4),d1
-	sub.l	g_PageH(a4),d1
-	bpl.s	.m
-	moveq	#0,d1
-.m:	cmp.l	d1,d0
-	ble.s	.lo
-	move.l	d1,d0
-.lo:	tst.l	d0
-	bpl.s	.ok
-	moveq	#0,d0
-.ok:	move.l	d0,d2
+	bsr	ClampScroll
+	move.l	d0,d2
 	sub.l	g_ScrollY(a4),d2	; dy
 	beq	.x
 	move.l	d0,g_ScrollY(a4)
 	clr.l	g_BandsOk(a4)		; (the bands moved)
 	lea	LogScroll(pc),a0
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 	tst.l	g_FrN(a4)		; (a page of frames: which, for tests)
 	beq.s	.nf
 	lea	LogFScroll(pc),a0
-	suba.l	a1,a1
 	move.l	g_ViewCur(a4),d0
-	jsr	LogEvent
+	bsr	LogNum
 .nf:	tst.l	g_TabHidden(a4)		; (a tab in the background: the
 	bne	.x			;  position only)
 	move.l	d2,d0
@@ -3222,8 +3151,6 @@ GuiScrollTo:
 .abs:	cmp.l	g_PageH(a4),d0
 	bge.s	.full
 	; move the visible part, then paint the uncovered strip
-	move.l	g_Window(a4),a0
-	move.l	wd_RPort(a0),a1
 	move.l	g_PageBg(a4),d0
 	bsr	GetPen
 	move.l	g_Window(a4),a0
@@ -3361,6 +3288,19 @@ UrlX:	rts
 ; HidX - (a tab in the background) nothing painted
 HidX:	rts
 
+; WinRefreshed - (IDCMP_REFRESHWINDOW) the window's damage done with
+WinRefreshed:
+	move.l	g_Window(a4),a0
+	GT	GT_BeginRefresh
+	move.l	g_Window(a4),a0
+	moveq	#-1,d0
+	GT	GT_EndRefresh
+	rts
+
+; LogNum - LogEvent a0 with the number d0 (no text)
+LogNum:	suba.l	a1,a1
+	jmp	LogEvent
+
 ;--------------------------------------------------------------------
 ; FieldPress - (the left button pressed on element a0, LinkAt's run
 ; g_LinkRun) a text field or area: edited, the cursor where the mouse
@@ -3412,8 +3352,7 @@ FieldAt:
 	tst.l	d0
 	beq.s	.x
 	move.l	d0,a3
-	move.l	g_FieldRun(a4),d0	; its run (the same as when pressed?)
-	jsr	RunCount
+	jsr	RunCount		; its run (the same as when pressed?)
 	cmp.l	g_FieldRun(a4),d0
 	bls.s	.stop
 	move.l	g_FieldRun(a4),d0
@@ -3422,7 +3361,6 @@ FieldAt:
 	bne.s	.stop
 	move.l	d5,d3			; the mouse in its text
 	sub.l	g_PageX(a4),d3
-	moveq	#0,d0
 	move.w	ru_X(a0),d0
 	ext.l	d0
 	sub.l	d0,d3
@@ -3468,6 +3406,13 @@ StripGeom:
 ; GuiStripSync - (the shown tab in G) the strip there if there are two
 ; tabs or more, gone if not (the page area changes), else painted
 GuiStripSync:
+	bsr.s	StripChange
+	beq	PaintStrip
+	bra	OnResize
+
+; StripChange - is the strip to come or go (the number of tabs)?
+; Out: Z clear if so
+StripChange:
 	moveq	#0,d0
 	cmp.l	#1,g_TabN(a4)
 	blo.s	.w
@@ -3476,22 +3421,14 @@ GuiStripSync:
 	sne	d1
 	and.l	#1,d1
 	cmp.l	d0,d1
-	beq	PaintStrip
-	bra	OnResize
+	rts
 
 ; GuiTabShown - (tabs.s TabShow) the tab now in G shown: all of the
 ; window is its
 GuiTabShown:
 	movem.l	d2,-(sp)
-	moveq	#0,d0			; the strip (it may come or go)
-	cmp.l	#1,g_TabN(a4)
-	blo.s	.w
-	moveq	#1,d0
-.w:	tst.l	g_StripH(a4)
-	sne	d1
-	and.l	#1,d1
 	moveq	#0,d2			; d2 = 1: laid out and painted
-	cmp.l	d0,d1
+	bsr.s	StripChange		; the strip (it may come or go)
 	beq.s	.st
 	bsr	OnResize
 	moveq	#1,d2
@@ -3531,15 +3468,13 @@ GuiTabShown:
 	bsr	StripGeom
 	move.l	d1,d0
 	lea	LogStripW(pc),a0
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 	move.l	g_Window(a4),a0		; (and its y on the screen)
 	moveq	#0,d0
 	move.w	wd_TopEdge(a0),d0
 	add.l	g_StripY(a4),d0
 	lea	LogStripY(pc),a0
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 .ns:	movem.l	(sp)+,d2
 	rts
 
@@ -3614,13 +3549,7 @@ StripClick:
 	bhs.s	.y
 	cmp.w	#IECODE_LBUTTON,d3
 	bne.s	.y
-	suba.l	a0,a0		; (a new tab: the home page, the
-	suba.l	a1,a1		;  address field ready for typing)
-	moveq	#1,d0
-	jsr	TabNew
-	bmi.s	.y
-	jsr	NavHome
-	bsr	ActivateUrl
+	bsr	MenuNewTab		; (a new tab)
 	bra.s	.y
 .tab:	cmp.w	#IECODE_LBUTTON,d3
 	bne.s	.mid
@@ -3729,8 +3658,7 @@ PaintStrip:
 	addq.l	#4,d6			; (text x)
 	tst.l	d1
 	beq.s	.nb
-	move.l	#$0000c0,d0		; a mark: it loads
-	movem.l	d2-d5,-(sp)
+	movem.l	d2-d5,-(sp)		; a mark: it loads
 	move.l	d6,d2
 	move.l	g_StripH(a4),d3		; (in the middle)
 	lsr.l	#1,d3
@@ -3887,26 +3815,22 @@ StripX:
 	lsr.l	#1,d3
 	add.l	g_StripY(a4),d3
 	subq.l	#3,d3
-	move.l	a3,a1
 	move.l	d2,d0
 	move.l	d3,d1
-	GFX	Move
-	move.l	a3,a1
+	bsr	Move3
 	move.l	d2,d0
 	addq.l	#6,d0
 	move.l	d3,d1
 	addq.l	#6,d1
-	GFX	Draw
-	move.l	a3,a1
+	bsr	Draw3
 	move.l	d2,d0
 	move.l	d3,d1
 	addq.l	#6,d1
-	GFX	Move
-	move.l	a3,a1
+	bsr	Move3
 	move.l	d2,d0
 	addq.l	#6,d0
 	move.l	d3,d1
-	GFX	Draw
+	bsr	Draw3
 	movem.l	(sp)+,d2-d3
 	rts
 
@@ -3986,8 +3910,7 @@ GuiEventLoop:
 	cmp.l	#7,d0
 	blt.s	.fast
 	lea	LogSlowMsg(pc),a0
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 .fast:
 	ENDC
 	tst.l	g_Quit(a4)
@@ -4484,19 +4407,12 @@ HandleEvent1:
 	move.l	d0,g_UserTick(a4)
 	movem.l	(sp)+,d0-d1/a0-a1
 .nu:	cmp.l	#IDCMP_CLOSEWINDOW,d2
-	bne.s	.nc
-	moveq	#1,d0
-	move.l	d0,g_Quit(a4)
-	rts
-.nc:	cmp.l	#IDCMP_NEWSIZE,d2
+	beq	MenuQuit
+	cmp.l	#IDCMP_NEWSIZE,d2
 	beq	OnResize
 	cmp.l	#IDCMP_REFRESHWINDOW,d2
 	bne.s	.nr
-	move.l	g_Window(a4),a0
-	GT	GT_BeginRefresh
-	move.l	g_Window(a4),a0
-	moveq	#-1,d0
-	GT	GT_EndRefresh
+	bsr	WinRefreshed
 	bsr	GuiPaintAll
 	bra	PaintStrip
 .nr:	cmp.l	#IDCMP_GADGETUP,d2
@@ -4534,9 +4450,8 @@ HandleEvent1:
 	cmp.l	#IDCMP_RAWKEY,d2
 	bne.s	.x
 	lea	LogKey(pc),a0		; (key events are logged for tests)
-	suba.l	a1,a1
 	move.l	d3,d0
-	jsr	LogEvent
+	bsr	LogNum
 	bra	OnKey
 .x:	rts
 
@@ -4655,11 +4570,8 @@ OnKey:
 	cmp.w	#RAW_K,d3
 	beq	MenuBookmarks
 	cmp.w	#RAW_Q,d3
-	bne.s	.nq
-	moveq	#1,d0
-	move.l	d0,g_Quit(a4)
-	rts
-.nq:	cmp.w	#RAW_UP,d3
+	beq	MenuQuit
+	cmp.w	#RAW_UP,d3
 	bne.s	.nt
 	moveq	#0,d0			; top
 	bra	GuiScrollTo
@@ -5329,11 +5241,7 @@ BusyEvents:
 .ntk:
 	cmp.l	#IDCMP_REFRESHWINDOW,d2
 	bne.s	.nr
-	move.l	g_Window(a4),a0
-	GT	GT_BeginRefresh
-	move.l	g_Window(a4),a0
-	moveq	#-1,d0
-	GT	GT_EndRefresh
+	bsr	WinRefreshed
 	clr.l	g_BandsOk(a4)		; (painted now, or after the load)
 	tst.l	g_Blank(a4)
 	bne.s	.pa
@@ -5583,8 +5491,7 @@ GuiProgress:
 	move.l	d0,g_ProgKB(a4)
 	move.l	d1,d2
 	lea	LogRecv(pc),a0		; (for tests)
-	suba.l	a1,a1
-	jsr	LogEvent
+	bsr	LogNum
 	lea	MsgRecv(pc),a0
 	lea	g_StatusBuf(a4),a1
 	jsr	StrCopy

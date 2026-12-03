@@ -1852,7 +1852,7 @@ Filter:
 	moveq	#0,d5
 	move.b	(a6),d5			; limit
 	beq	.next
-	move.l	d7,d0			; a2 = Y, a3 = U, a5 = V
+	move.l	d7,d0			; a2 = Y, a3 = U
 	lsl.l	#4,d0
 	mulu.l	g_8YS(a4),d0
 	move.l	d6,d1
@@ -1868,64 +1868,41 @@ Filter:
 	add.l	d1,d0
 	move.l	g_8U(a4),a3
 	add.l	d0,a3
-	move.l	g_8V(a4),a5
-	add.l	d0,a5
 	moveq	#0,d0
 	move.b	1(a6),d0
 	move.l	d0,g_8FI(a4)		; interior limit
 	move.b	2(a6),d0
 	move.l	d0,g_8FHev(a4)		; high edge variance
-	; the left edge (vertical: across it is 1, along it a row)
-	tst.l	d6
-	beq.s	.nl
+	tst.l	d6			; the left edge (vertical: across
+	beq.s	.nl			; it is 1, along it a row)
+	moveq	#0,d2
+	moveq	#1,d3
 	move.l	d5,d0
 	addq.l	#4,d0
 	moveq	#2,d1			; (MB edge: 6 taps)
 	bsr	.vert
 .nl:	tst.b	3(a6)			; the inner vertical edges
 	beq.s	.ni
-	moveq	#4,d4
-.iv:	move.l	d5,d0
+	moveq	#4,d2
+	moveq	#3,d3
+	move.l	d5,d0
 	moveq	#1,d1			; (inner: 4 taps)
-	add.l	d4,a2
-	add.l	d4,a3
-	add.l	d4,a5
 	bsr	.vert
-	sub.l	d4,a2
-	sub.l	d4,a3
-	sub.l	d4,a5
-	addq.l	#4,d4
-	cmp.l	#16,d4
-	blo.s	.iv
 .ni:	tst.l	d7			; the top edge
 	beq.s	.nt
+	moveq	#0,d2
+	moveq	#1,d3
 	move.l	d5,d0
 	addq.l	#4,d0
 	moveq	#2,d1
 	bsr	.horz
 .nt:	tst.b	3(a6)			; inner horizontal edges
 	beq.s	.next
-	moveq	#4,d4
-.ih:	move.l	d4,d0
-	mulu.l	g_8YS(a4),d0
-	add.l	d0,a2
-	move.l	d0,-(sp)
-	move.l	d4,d0			; (U/V: only at 4, filtered then)
-	mulu.l	g_8US(a4),d0
-	move.l	d0,-(sp)
-	add.l	d0,a3
-	add.l	d0,a5
+	moveq	#1,d2
+	moveq	#3,d3
 	move.l	d5,d0
 	moveq	#1,d1
 	bsr	.horz
-	move.l	(sp)+,d0
-	sub.l	d0,a3
-	sub.l	d0,a5
-	move.l	(sp)+,d0
-	sub.l	d0,a2
-	addq.l	#4,d4
-	cmp.l	#16,d4
-	blo.s	.ih
 .next:	addq.l	#4,a6
 	addq.l	#1,d6
 	bra	.mb
@@ -1933,52 +1910,56 @@ Filter:
 	bra	.y
 .x:	movem.l	(sp)+,d2-d7/a2-a3/a5-a6
 	rts
-; .vert - a vertical edge at a2 (Y), a3/a5 (U/V unless inner Y-only
-; positions); d0 = limit, d1 = 2 (MB edge) or 1 (inner)
+; .vert - vertical edges: d3 of Y at a2 + d2 (0, or 4: the inner ones,
+; 4 apart), then U and V at a3 + d2 (but simple: luma only); d0 =
+; limit, d1 = 2 (MB edge) or 1 (inner)
 .vert:	move.l	d0,g_8FT(a4)
 	move.l	d1,g_8FKind(a4)
 	moveq	#1,d0
 	move.l	d0,g_8FH(a4)		; across: 1
 	move.l	g_8YS(a4),g_8FV(a4)	; along: a row
-	move.l	a2,a0
+	lea	(a2,d2.l),a0
 	moveq	#16,d0
-	bsr	Edge
-	cmp.l	#1,g_8FType(a4)		; simple: luma only
-	beq.s	.v1
-	cmp.l	#1,d1			; inner: U/V only at 4
-	bne.s	.vuv
-	cmp.l	#4,d4
-	bne.s	.v1
-.vuv:	move.l	g_8US(a4),g_8FV(a4)
-	move.l	a3,a0
-	moveq	#8,d0
-	bsr	Edge
-	move.l	a5,a0
-	moveq	#8,d0
-	bsr	Edge
-.v1:	rts
-.horz:	move.l	d0,g_8FT(a4)
-	move.l	d1,g_8FKind(a4)
-	move.l	g_8YS(a4),g_8FH(a4)	; across: a row
-	moveq	#1,d0
-	move.l	d0,g_8FV(a4)		; along: 1
-	move.l	a2,a0
-	moveq	#16,d0
+	move.l	d3,d1
+	move.w	#4,a1
 	bsr	Edge
 	cmp.l	#1,g_8FType(a4)
-	beq.s	.h1
-	cmp.l	#1,g_8FKind(a4)
-	bne.s	.huv
-	cmp.l	#4,d4
-	bne.s	.h1
-.huv:	move.l	g_8US(a4),g_8FH(a4)
+	beq.s	.v1
+	move.l	g_8US(a4),g_8FV(a4)
+	lea	(a3,d2.l),a0
+	bra.s	.uv
+; .horz - horizontal edges: d3 of Y at a2 (d2 = 1: the inner ones, from
+; 4 rows down, 4 apart), then U and V at a3 (inner: 4 rows down)
+.horz:	move.l	d0,g_8FT(a4)
+	move.l	d1,g_8FKind(a4)
+	moveq	#1,d0
+	move.l	d0,g_8FV(a4)		; along: 1
+	move.l	g_8YS(a4),d0		; across: a row
+	move.l	d0,g_8FH(a4)
+	lsl.l	#2,d0
+	move.l	d0,a1
+	move.l	a2,a0
+	tst.l	d2
+	beq.s	.h0
+	add.l	d0,a0
+.h0:	moveq	#16,d0
+	move.l	d3,d1
+	bsr	Edge
+	cmp.l	#1,g_8FType(a4)
+	beq.s	.v1
+	move.l	g_8US(a4),d0
+	move.l	d0,g_8FH(a4)
 	move.l	a3,a0
-	moveq	#8,d0
+	tst.l	d2
+	beq.s	.uv
+	lsl.l	#2,d0
+	add.l	d0,a0
+.uv:	moveq	#8,d0			; U, then V
+	moveq	#2,d1
+	move.l	g_8V(a4),a1
+	sub.l	g_8U(a4),a1
 	bsr	Edge
-	move.l	a5,a0
-	moveq	#8,d0
-	bsr	Edge
-.h1:	rts
+.v1:	rts
 
 ; loop filter tables (FilterTabs): word tables, offsets of their centre
 TAB_AB		equ	255*2			; |v|, v = -255..255
@@ -2005,21 +1986,26 @@ R_A12		equ	TAB_A12-TAB_AB
 
 
 ;--------------------------------------------------------------------
-; Edge - filter d0 pixels along an edge at a0 (q0 of the first):
-; g_8FH = step across it, g_8FV = step along it, g_8FT = limit,
-; g_8FI = interior limit, g_8FHev = high edge variance threshold,
-; g_8FKind = 2 (6 taps on MB edges) or 1 (4 taps inside); the simple
-; filter (2 taps) if g_8FType = 1.  libwebp's filters, with its tables
-; (FilterTabs).  A small loop for each kind and direction: on vertical
-; edges (across: 1 byte) the taps are at -4..3(a0), a1 = I, a2 = 2I,
-; a5 = thresh2, d6 = count; on horizontal ones a1 = p3, p2 = (a1,s),
-; p1 = (a1,2s), a2 = p0, q3 = (a2,4s), q1 = (a0,s), q2 = (a0,2s),
-; a3 = I, a5 = 2I, d6 = count << 16 | s.  |x| <= I is x + I <= 2I,
-; unsigned.  d0-d5 hold bytes in words (the high bytes stay 0)
-; (d1 kept)
+; Edge - filter d1 edges of d0 pixels, the first at a0 (q0 of its
+; first pixel), the others a1 apart: g_8FH = step across them, g_8FV
+; = step along them, g_8FT = limit, g_8FI = interior limit, g_8FHev =
+; high edge variance threshold, g_8FKind = 2 (6 taps on MB edges) or
+; 1 (4 taps inside); the simple filter (2 taps) if g_8FType = 1.
+; libwebp's filters, with its tables (FilterTabs).  A small loop for
+; each kind and direction: on vertical edges (across: 1 byte) the taps
+; are at -4..3(a0), a1 = I, a2 = 2I, a5 = thresh2, d6 = count; on
+; horizontal ones a1 = p3, p2 = (a1,s), p1 = (a1,2s), a2 = p0, q3 =
+; (a2,4s), q1 = (a0,s), q2 = (a0,2s), a3 = I, a5 = 2I, d6 = count << 16
+; | s.  |x| <= I is x + I <= 2I, unsigned.  d0-d5 hold bytes in words
+; (the high bytes stay 0).  On the stack: the edges left, what takes
+; the pointers from the end of an edge to the next, d6 and d4 at the
+; start of one.
 ;--------------------------------------------------------------------
 Edge:
-	movem.l	d1-d7/a1-a3/a5-a6,-(sp)
+	movem.l	d2-d7/a2-a3/a5-a6,-(sp)
+	lea	-16(sp),sp
+	move.l	d1,(sp)
+	move.l	a1,4(sp)
 	lea	g_8FTab+TAB_AB(a4),a6
 	move.l	d0,d7			; d7 = pixels - 1
 	subq.l	#1,d7
@@ -2031,36 +2017,57 @@ Edge:
 	subq.l	#1,d4
 	beq.s	.k
 	move.l	g_8FKind(a4),d4
-.k:	moveq	#1,d1
+.k:	move.l	d4,12(sp)
+	moveq	#1,d1
 	cmp.l	g_8FH(a4),d1
 	bne.s	.hz
 	move.l	g_8FV(a4),a3		; vertical: a3 = step along
+	move.l	d7,d1			; (the next edge: - pixels * step)
+	addq.l	#1,d1
+	mulu.l	g_8FV(a4),d1
+	sub.l	d1,4(sp)
 	move.l	g_8FI(a4),a1
 	lea	(a1,a1.l),a2
 	move.l	d0,a5
-	move.l	d7,d6
+	move.l	d7,8(sp)
 	bsr.s	.clr
+.ev:	move.l	8(sp),d6
+	move.l	12(sp),d4
 	subq.l	#1,d4
 	bmi	.pvs
 	beq	.pv4
 	bra	.pv6
-.hz:	move.l	g_8FH(a4),d6		; horizontal: d6 = count << 16 | s
+.nextv:	subq.l	#1,(sp)			; the next vertical edge
+	beq	.x
+	add.l	4(sp),a0
+	bra.s	.ev
+.hz:	move.l	d7,d1			; (the next edge: - pixels)
+	addq.l	#1,d1
+	sub.l	d1,4(sp)
+	move.l	g_8FH(a4),d6		; horizontal: d6 = count << 16 | s
 	swap	d6
 	move.w	d7,d6
 	swap	d6
+	move.l	d6,8(sp)
+	move.l	g_8FI(a4),a3
+	lea	(a3,a3.l),a5
+	bsr.s	.clr
+.eh:	move.l	8(sp),d6
 	move.l	a0,a2
 	sub.w	d6,a2			; a2 = p0
 	move.l	a2,a1
 	sub.w	d6,a1
 	sub.w	d6,a1
 	sub.w	d6,a1			; a1 = p3
-	move.l	g_8FI(a4),a3
-	lea	(a3,a3.l),a5
-	bsr.s	.clr
+	move.l	12(sp),d4
 	subq.l	#1,d4
 	bmi	.phs
 	beq	.ph4
 	bra	.ph6
+.nexth:	subq.l	#1,(sp)			; the next horizontal edge
+	beq	.x
+	add.l	4(sp),a0
+	bra.s	.eh
 .clr:	moveq	#0,d0
 	moveq	#0,d1
 	moveq	#0,d2
@@ -2140,7 +2147,7 @@ Edge:
 	move.b	d3,1(a0)		; q1 - a3
 .nv4:	add.l	a3,a0
 	dbf	d6,.pv4
-	bra	.x
+	bra	.nextv
 .tv4:
 	move.w	d2,d4			; 2 taps: a = 3 (q0 - p0) + sclip1(p1 - q1)
 	sub.w	d1,d4
@@ -2248,7 +2255,7 @@ Edge:
 	move.b	d5,-3(a0)
 .nv6:	add.l	a3,a0
 	dbf	d6,.pv6
-	bra	.x
+	bra	.nextv
 .tv6:
 	move.w	d2,d4			; 2 taps: a = 3 (q0 - p0) + sclip1(p1 - q1)
 	sub.w	d1,d4
@@ -2309,7 +2316,7 @@ Edge:
 	move.b	d2,(a0)		; q0 - a1
 .nvs:	add.l	a3,a0
 	dbf	d6,.pvs
-	bra	.x
+	bra	.nextv
 .ph4:	move.b	(a1,d6.w*2),d0		; p1
 	move.b	(a2),d1		; p0
 	move.b	(a0),d2		; q0
@@ -2386,7 +2393,7 @@ Edge:
 	addq.l	#1,a2
 	sub.l	#$10000,d6
 	bcc	.ph4
-	bra	.x
+	bra	.nexth
 .th4:
 	move.w	d2,d4			; 2 taps: a = 3 (q0 - p0) + sclip1(p1 - q1)
 	sub.w	d1,d4
@@ -2497,7 +2504,7 @@ Edge:
 	addq.l	#1,a2
 	sub.l	#$10000,d6
 	bcc	.ph6
-	bra	.x
+	bra	.nexth
 .th6:
 	move.w	d2,d4			; 2 taps: a = 3 (q0 - p0) + sclip1(p1 - q1)
 	sub.w	d1,d4
@@ -2561,8 +2568,9 @@ Edge:
 	addq.l	#1,a2
 	sub.l	#$10000,d6
 	bcc	.phs
-	bra	.x
-.x:	movem.l	(sp)+,d1-d7/a1-a3/a5-a6
+	bra	.nexth
+.x:	lea	16(sp),sp
+	movem.l	(sp)+,d2-d7/a2-a3/a5-a6
 	rts
 
 ;--------------------------------------------------------------------

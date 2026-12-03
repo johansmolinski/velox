@@ -112,15 +112,19 @@ sc_Text		rs.l	1		; the file
 sc_End		rs.l	1
 sc_W		rs.l	1		; the image
 sc_H		rs.l	1
-sc_Edges	rs.l	1		; MAXEDGES edges
-sc_NEdges	rs.l	1
+sc_Edges	rs.l	1		; the buffers (Buffers): MAXEDGES edges,
 sc_Act		rs.l	1		; the active ones (pointers), sorted
 sc_Sort		rs.l	1		; edges by top (pointers)
 sc_Cross	rs.l	1		; a sample row's crossings: x, dir
-sc_Cov		rs.l	1		; a pixel row's coverage (words)
+sc_Cov		rs.l	1		; a pixel row's coverage (words; 0
+					; where it is not being made)
 sc_Pts		rs.l	1		; the outline: x, y (24.8) pairs
-sc_NPts		rs.l	1
 sc_Subs		rs.l	1		; its subpaths
+NBUFS		equ	7
+sc_NEdges	rs.l	1
+sc_X0		rs.l	1		; the pixels of sc_Cov covered: first,
+sc_X1		rs.l	1		; last (sc_X1 < sc_X0: none)
+sc_NPts		rs.l	1
 sc_NSubs	rs.l	1
 sc_St		rs.b	GS_SIZEOF	; the current drawing state
 sc_Stack	rs.b	GS_SIZEOF*MAXDEPTH
@@ -319,56 +323,39 @@ SvgCtx:	movem.l	a2-a3,-(sp)
 	tst.l	d0
 	rts
 
-; Buffers - (SvgDecode) the working memory; Out: d0 = 0 if none
+; Buffers - (SvgDecode) the working memory (sc_Edges .. sc_Subs)
+; Out: d0 = 0 if none
 Buffers:
-	move.l	#MAXEDGES*ED_SIZEOF,d0
-	jsr	PicAlloc
-	move.l	d0,sc_Edges(a5)
-	beq.s	.x
-	move.l	#MAXEDGES*4,d0
-	jsr	PicAlloc
-	move.l	d0,sc_Act(a5)
-	beq.s	.x
-	move.l	#MAXEDGES*4,d0
-	jsr	PicAlloc
-	move.l	d0,sc_Sort(a5)
-	beq.s	.x
-	move.l	#MAXEDGES*8,d0
-	jsr	PicAlloc
-	move.l	d0,sc_Cross(a5)
-	beq.s	.x
-	move.l	sc_W(a5),d0
+	movem.l	d2/a2,-(sp)
+	lea	sc_Edges(a5),a2
+	moveq	#0,d2
+.l:	move.l	.sizes(pc,d2.l*4),d0
+	bne.s	.a
+	move.l	sc_W(a5),d0		; (0: the coverage row)
 	addq.l	#4,d0
 	add.l	d0,d0
-	jsr	PicAlloc
-	move.l	d0,sc_Cov(a5)
+.a:	jsr	PicAlloc
+	move.l	d0,(a2)+
 	beq.s	.x
-	move.l	#MAXPTS*8+8,d0		; (FillShape reads one past)
-	jsr	PicAlloc
-	move.l	d0,sc_Pts(a5)
-	beq.s	.x
-	move.l	#MAXSUBS*SP_SIZEOF,d0
-	jsr	PicAlloc
-	move.l	d0,sc_Subs(a5)
-.x:	tst.l	d0
+	addq.l	#1,d2
+	cmp.l	#NBUFS,d2
+	blo.s	.l
+.x:	movem.l	(sp)+,d2/a2
+	tst.l	d0
 	rts
+.sizes:	dc.l	MAXEDGES*ED_SIZEOF,MAXEDGES*4,MAXEDGES*4,MAXEDGES*8,0
+	dc.l	MAXPTS*8+8		; (FillShape reads one past)
+	dc.l	MAXSUBS*SP_SIZEOF
 
 ; SvgFree - the context and its memory
 SvgFree:
-	move.l	sc_Edges(a5),a1
+	movem.l	d2/a2,-(sp)
+	lea	sc_Edges(a5),a2
+	moveq	#NBUFS-1,d2
+.l:	move.l	(a2)+,a1
 	jsr	PicFreeMem
-	move.l	sc_Act(a5),a1
-	jsr	PicFreeMem
-	move.l	sc_Sort(a5),a1
-	jsr	PicFreeMem
-	move.l	sc_Cross(a5),a1
-	jsr	PicFreeMem
-	move.l	sc_Cov(a5),a1
-	jsr	PicFreeMem
-	move.l	sc_Pts(a5),a1
-	jsr	PicFreeMem
-	move.l	sc_Subs(a5),a1
-	jsr	PicFreeMem
+	dbf	d2,.l
+	movem.l	(sp)+,d2/a2
 	move.l	a5,a1
 	jmp	PicFreeMem
 
@@ -474,11 +461,8 @@ Length:	bsr	Attr
 	move.l	d0,d1
 	lsr.l	#2,d1
 	add.l	d1,d0
-	add.l	d1,d0
-	sub.l	d1,d0
 	move.l	d0,d1
-	lsr.l	#1,d1
-	lsr.l	#2,d1
+	lsr.l	#3,d1
 	add.l	d1,d0
 .px:	tst.l	d0
 	rts
@@ -488,7 +472,7 @@ Length:	bsr	Attr
 ;--------------------------------------------------------------------
 ; Draw - (SvgDecode) the file's elements, in order
 ;--------------------------------------------------------------------
-Draw:	movem.l	d2/a2,-(sp)
+Draw:
 	; the state at the start: the viewBox into the image (meet, centred),
 	; fill black, no stroke, width 1, opaque
 	lea	sc_St(a5),a0
@@ -505,9 +489,7 @@ Draw:	movem.l	d2/a2,-(sp)
 	bsr	ReadGrads		; the gradients
 	move.l	sc_Text(a5),a0
 	move.l	sc_End(a5),a1
-	bsr	DrawRange
-	movem.l	(sp)+,d2/a2
-	rts
+	bra	DrawRange
 
 ; DrawRange - (Draw, UseElem) the elements in a0 .. a1, in order (what
 ; is passed over, <defs>, kept as they were around it)
@@ -639,8 +621,7 @@ NextTag:
 	move.l	a0,a2
 	move.l	d2,d0
 	bra.s	.x
-.bang:	cmp.l	#3,d1			; "<!--": to "-->"
-	move.l	a3,d1
+.bang:	move.l	a3,d1			; "<!--": to "-->"
 	sub.l	a2,d1
 	cmp.l	#3,d1
 	blo.s	.gt
@@ -878,12 +859,11 @@ ValCopy:
 ; StartTag - (Draw) a start tag: a group opened, a shape drawn; what is
 ; not drawn passed over (its subtree: sc_Skip)
 StartTag:
-	movem.l	d2/a2,-(sp)
+	move.l	a2,-(sp)
 	tst.l	sc_Skip(a5)		; in a subtree passed over: its depth
 	beq.s	.go
 	tst.l	sc_Empty(a5)
 	bne.s	.x
-	lea	sc_Tag(a5),a0
 	addq.l	#1,sc_Skip(a5)
 	bra.s	.x
 .go:	lea	GradTags(pc),a2		; gradients (ReadGrads): passed over
@@ -922,7 +902,7 @@ StartTag:
 .skip:	tst.l	sc_Empty(a5)
 	bne.s	.x
 	move.l	#1,sc_Skip(a5)
-.x:	movem.l	(sp)+,d2/a2
+.x:	move.l	(sp)+,a2
 	rts
 
 ; EndTag - (Draw) an end tag: a subtree passed over, an element in
@@ -1009,8 +989,7 @@ Pop:	tst.l	sc_Over(a5)
 
 ; Shape - (StartTag) a shape element: its outline, drawn with its style
 ; (the group's state then again)
-Shape:	movem.l	d2/a2,-(sp)
-	clr.l	sc_NPts(a5)
+Shape:	clr.l	sc_NPts(a5)
 	clr.l	sc_NSubs(a5)
 	bsr	Push			; (its own style, for itself only)
 	bsr	ElStyle
@@ -1058,9 +1037,7 @@ Shape:	movem.l	d2/a2,-(sp)
 	beq.s	.pop
 	bsr	FillShape
 	bsr	StrokeShape
-.pop:	bsr	Pop
-	movem.l	(sp)+,d2/a2
-	rts
+.pop:	bra	Pop
 
 GroupTags:	dc.b	"g",0,"a",0,"svg",0,"switch",0,0
 SkipTags:	dc.b	"symbol",0,"clipPath",0,"mask",0,"pattern",0
@@ -1347,7 +1324,7 @@ PropNames:	dc.b	"color",0,"fill",0,"stroke",0,"stroke-width",0,"opacity",0
 
 ; Prop - property a0 (one of PropNames) = value a1 (NUL ended) into the
 ; state
-Prop:	movem.l	d2/a2,-(sp)
+Prop:	move.l	a2,-(sp)
 	move.l	a1,a2
 	lea	sc_St(a5),a1
 	cmp.b	#'c',(a0)
@@ -1412,7 +1389,7 @@ Prop:	movem.l	d2/a2,-(sp)
 	cmp.b	#'e',(a0)
 	bne.s	.x
 	move.l	#1,gs_Rule(a1)
-.x:	movem.l	(sp)+,d2/a2
+.x:	move.l	(sp)+,a2
 	rts
 
 ; Opacity - a number 0 - 1 (or a percent) at a0: Out: d0 = 0 - 256, or
@@ -2147,7 +2124,7 @@ PathData:
 	movem.l	8(sp),d0-d1		; (the control point for S)
 	movem.l	d0-d1,sc_CtlX(a5)
 	lea	24(sp),sp
-	bra	.np2
+	bra	.l
 .q:	lea	-16(sp),sp		; Q x1 y1 x y
 	bsr	PathPt
 	beq.s	.qf
@@ -2170,7 +2147,7 @@ PathData:
 	movem.l	(sp),d0-d1
 	movem.l	d0-d1,sc_CtlX(a5)
 	lea	16(sp),sp
-	bra.s	.np2
+	bra	.l
 .a:	lea	-28(sp),sp		; A rx ry phi large sweep x y
 	bsr	Num
 	move.l	d0,(sp)
@@ -2198,7 +2175,6 @@ PathData:
 .np:	move.l	sc_CurX(a5),sc_CtlX(a5)	; (no control point kept)
 	move.l	sc_CurY(a5),sc_CtlY(a5)
 	bra	.l
-.np2:	bra	.l
 .x:	movem.l	(sp)+,d2-d7/a2
 	rts
 
@@ -3010,33 +2986,75 @@ AddEdge:
 Raster:	movem.l	d2-d7/a2-a3,-(sp)
 	move.l	sc_NEdges(a5),d7
 	beq	.out
-	; the edges by their top (insertion sort of pointers)
+	; the edges by their top: a merge sort of pointers (stable), runs of
+	; 1, 2, 4 ... merged from one buffer into the other (sc_Sort, sc_Act)
 	move.l	sc_Edges(a5),a0
 	move.l	sc_Sort(a5),a1
+	move.l	a1,d5			; d5 = from, d6 = into
+	move.l	sc_Act(a5),d6
 	moveq	#0,d0
 .sp:	move.l	a0,(a1,d0.l*4)
 	lea	ED_SIZEOF(a0),a0
 	addq.l	#1,d0
 	cmp.l	d7,d0
 	blo.s	.sp
-	move.l	sc_Sort(a5),a1
-	moveq	#1,d0
-.si:	cmp.l	d7,d0
-	bhs.s	.sd
-	move.l	(a1,d0.l*4),a2		; a2 = the one to put in place
-	move.l	ed_Y0(a2),d2
-	move.l	d0,d1
-.sm:	subq.l	#1,d1
-	bmi.s	.sput
-	move.l	(a1,d1.l*4),a3
-	cmp.l	ed_Y0(a3),d2
-	bge.s	.sput
-	move.l	a3,4(a1,d1.l*4)
-	bra.s	.sm
-.sput:	move.l	a2,4(a1,d1.l*4)
+	moveq	#1,d4			; d4 = the runs' length
+.pass:	cmp.l	d7,d4
+	bhs.s	.sorted
+	move.l	d6,a3
+	moveq	#0,d0			; d0 = where into (a pair of runs)
+.pair:	cmp.l	d7,d0
+	bhs.s	.pe
+	move.l	d0,d1			; d1 = the left's end, d2 = the right's
+	add.l	d4,d1
+	cmp.l	d7,d1
+	bls.s	.p1
+	move.l	d7,d1
+.p1:	move.l	d1,d2
+	add.l	d4,d2
+	cmp.l	d7,d2
+	bls.s	.p2
+	move.l	d7,d2
+.p2:	move.l	d5,a0			; (as pointers)
+	lea	(a0,d1.l*4),a1		; a1 = the right
+	lea	(a0,d2.l*4),a2
+	move.l	a2,d2
+	move.l	a1,d1
+	lea	(a0,d0.l*4),a0		; a0 = the left
+.mg:	cmp.l	d1,a0
+	bhs.s	.rr
+	cmp.l	d2,a1
+	bhs.s	.ll
+	move.l	(a1),a2
+	move.l	ed_Y0(a2),d3
+	move.l	(a0),a2
+	cmp.l	ed_Y0(a2),d3		; (the same: the left first)
+	blt.s	.tr
+	move.l	a2,(a3,d0.l*4)
+	addq.l	#4,a0
 	addq.l	#1,d0
-	bra.s	.si
-.sd:	; rows: from the first edge's top to the last bottom
+	bra.s	.mg
+.tr:	move.l	(a1)+,(a3,d0.l*4)
+	addq.l	#1,d0
+	bra.s	.mg
+.ll:	move.l	(a0)+,(a3,d0.l*4)	; the rest of one
+	addq.l	#1,d0
+	cmp.l	d1,a0
+	blo.s	.ll
+	bra.s	.pair
+.rr:	cmp.l	d2,a1
+	bhs.s	.pair
+	move.l	(a1)+,(a3,d0.l*4)
+	addq.l	#1,d0
+	bra.s	.rr
+.pe:	exg	d5,d6
+	add.l	d4,d4
+	bra.s	.pass
+.sorted:
+	move.l	d5,sc_Sort(a5)
+	move.l	d6,sc_Act(a5)
+	move.l	d5,a1
+	; rows: from the first edge's top to the last bottom
 	move.l	(a1),a0
 	move.l	ed_Y0(a0),d6
 	asr.l	#8,d6			; d6 = row
@@ -3046,11 +3064,9 @@ Raster:	movem.l	d2-d7/a2-a3,-(sp)
 	clr.l	sc_NAct(a5)
 .row:	cmp.l	sc_H(a5),d6
 	bge	.done
-	move.l	sc_Cov(a5),a0		; the row's coverage cleared
-	move.l	sc_W(a5),d0
-	addq.l	#1,d0
-.cc:	clr.w	(a0)+
-	dbf	d0,.cc
+	move.l	sc_W(a5),sc_X0(a5)	; no pixel covered yet
+	moveq	#-1,d0
+	move.l	d0,sc_X1(a5)
 	moveq	#0,d4			; d4 = sample (0 - 3)
 .smp:	move.l	d6,d3			; d3 = the sample's y (24.8)
 	lsl.l	#8,d3
@@ -3134,36 +3150,34 @@ Active:	movem.l	d2/d4/d6/a2-a3,-(sp)
 
 ; Spans - (Raster) the crossings' inside spans (non-zero or even-odd)
 ; added to the row's coverage
-Spans:	movem.l	d2-d6/a2,-(sp)
+Spans:	movem.l	d2-d7/a2,-(sp)
 	move.l	sc_Cross(a5),a2
 	move.l	sc_NCross(a5),d6
 	moveq	#0,d5			; d5 = winding
+	moveq	#0,d4			; d4 = inside (before the crossing)
+	moveq	#-1,d7			; d7 = the winding's bits that tell:
+	tst.l	sc_RRule(a5)		; inside if not 0 (or odd)
+	beq.s	.e
+	moveq	#1,d7
 	bra.s	.e
 .l:	move.l	(a2)+,d2		; x
-	move.l	d5,d0
-	bsr.s	.in
-	move.l	d0,d4			; d4 = inside before
 	add.l	(a2)+,d5		; (its direction)
 	move.l	d5,d0
-	bsr.s	.in			; inside after?
-	tst.l	d4
-	bne.s	.was
-	tst.l	d0			; entering: the span's start
-	beq.s	.e
+	and.l	d7,d0			; inside after?
+	beq.s	.out
+	tst.l	d4			; entering: the span's start
+	bne.s	.n
 	move.l	d2,d3
-	bra.s	.e
-.was:	tst.l	d0			; leaving: the span d3 .. d2
-	bne.s	.e
+	bra.s	.n
+.out:	tst.l	d4			; leaving: the span d3 .. d2
+	beq.s	.n
 	move.l	d3,d0
 	move.l	d2,d1
 	bsr	Span
+	moveq	#0,d0
+.n:	move.l	d0,d4
 .e:	dbf	d6,.l
-	movem.l	(sp)+,d2-d6/a2
-	rts
-.in:	tst.l	sc_RRule(a5)		; winding d0: inside if not 0 (or odd)
-	beq.s	.nz
-	and.l	#1,d0
-.nz:	tst.l	d0
+	movem.l	(sp)+,d2-d7/a2
 	rts
 
 ; OpOf - (FillShape, StrokeShape) opacity d0 x the group's: sc_ROp
@@ -3174,7 +3188,8 @@ OpOf:	mulu.w	sc_St+gs_Op+2(a5),d0
 	rts
 
 ; Span - (Spans) x d0 .. d1 (24.8) of a sample row covered: added to the
-; pixel row's coverage (64 a pixel wholly covered)
+; pixel row's coverage (64 a pixel wholly covered), its pixels to
+; sc_X0 .. sc_X1
 Span:	movem.l	d2-d4,-(sp)
 	tst.l	d0
 	bpl.s	.a
@@ -3191,7 +3206,13 @@ Span:	movem.l	d2-d4,-(sp)
 	lsr.l	#8,d2			; d2 = first pixel
 	move.l	d1,d3
 	lsr.l	#8,d3			; d3 = last
-	lea	(a0,d2.l*2),a0
+	cmp.l	sc_X0(a5),d2
+	bge.s	.x0
+	move.l	d2,sc_X0(a5)
+.x0:	cmp.l	sc_X1(a5),d3
+	ble.s	.x1
+	move.l	d3,sc_X1(a5)
+.x1:	lea	(a0,d2.l*2),a0
 	cmp.l	d2,d3
 	bne.s	.more
 	sub.l	d0,d1			; within one pixel
@@ -3214,28 +3235,43 @@ Span:	movem.l	d2-d4,-(sp)
 .x:	movem.l	(sp)+,d2-d4
 	rts
 
-; PaintRow - (Raster) pixel row d0 painted from its coverage: the colour
-; sc_RCol at coverage x sc_ROp, over what is there
+; PaintRow - (Raster) pixel row d0 painted from its coverage (sc_X0 ..
+; sc_X1, then cleared): the colour sc_RCol at coverage x sc_ROp, over
+; what is there
 PaintRow:
-	movem.l	d2-d7/a2,-(sp)
+	movem.l	d2-d7/a2-a3,-(sp)
+	move.l	sc_W(a5),d1		; d5 = the pixels - 1 (the last is
+	move.l	sc_X1(a5),d5		;  before the word past the row,
+	cmp.l	d1,d5			;  which gets nothing)
+	blt.s	.l1
+	move.l	d1,d5
+	subq.l	#1,d5
+.l1:	move.l	sc_X0(a5),d2		; d2 = the first
+	sub.l	d2,d5
+	bmi	.x
 	move.l	d0,d4			; d4 = row
-	move.l	sc_Cov(a5),a2
+	mulu.l	d1,d0
+	add.l	d2,d0
 	move.l	g_PicData(a4),a1
-	mulu.l	sc_W(a5),d0
 	lea	(a1,d0.l*4),a1
+	move.l	sc_Cov(a5),a2
+	lea	(a2,d2.l*2),a2
 	move.l	sc_RCol(a5),d7
 	and.l	#$ffffff,d7
 	move.l	sc_ROp(a5),d6
-	move.l	sc_W(a5),d5
-	subq.l	#1,d5
-	moveq	#8,d2			; d2 = x (28.4), d3 = linear index
-	moveq	#0,d3
+	move.l	sc_GB(a5),a3		; a3 = the linear index a pixel
+	moveq	#0,d3			; d3 = linear index, d2 = x (28.4)
 	cmp.l	#1,sc_RGrad(a5)
-	bne.s	.l
-	bsr	GradRow
-.l:	moveq	#0,d0
-	move.w	(a2)+,d0
+	bne.s	.x8
+	bsr	GradRow			; (at the row's start: on to the first)
+	move.l	d2,d0
+	mulu.l	sc_GB(a5),d0
+	add.l	d0,d3
+.x8:	lsl.l	#4,d2
+	addq.l	#8,d2
+.l:	move.w	(a2),d0
 	beq.s	.n
+	clr.w	(a2)
 	mulu.w	d6,d0			; a = coverage x opacity
 	lsr.l	#8,d0
 	beq.s	.n
@@ -3246,9 +3282,7 @@ PaintRow:
 	beq.s	.a
 	bsr	GradPixel
 	beq.s	.n
-.a:	move.l	(a1),d1
-	rol.l	#8,d1			; da (its alpha)
-	tst.b	d1
+.a:	tst.b	(a1)			; da (its alpha)
 	beq.s	.set
 	cmp.b	#255,d0
 	beq.s	.set
@@ -3257,11 +3291,12 @@ PaintRow:
 .set:	ror.l	#8,d0
 	or.l	d7,d0
 	move.l	d0,(a1)
-.n:	addq.l	#4,a1
+.n:	addq.l	#2,a2
+	addq.l	#4,a1
 	add.l	#16,d2
-	add.l	sc_GB(a5),d3
+	add.l	a3,d3
 	dbf	d5,.l
-	movem.l	(sp)+,d2-d7/a2
+.x:	movem.l	(sp)+,d2-d7/a2-a3
 	rts
 
 ; Blend - (PaintRow) colour d7 at alpha d0 (1 - 254) over the pixel at
@@ -3275,9 +3310,12 @@ Blend:	movem.l	d2-d6,-(sp)
 	and.l	#255,d2			; da
 	move.l	#255,d3
 	sub.l	d0,d3
-	mulu.w	d3,d2
-	divu.w	#255,d2
-	and.l	#$ffff,d2		; d2 = k
+	mulu.w	d3,d2			; / 255 (below 65535: without a
+	move.l	d2,d1			;  division, (x + 1 + x >> 8) >> 8)
+	lsr.l	#8,d1
+	add.l	d1,d2
+	addq.l	#1,d2
+	lsr.l	#8,d2			; d2 = k
 	move.l	a0,d3
 	add.l	d2,d3			; d3 = out alpha
 	move.l	d3,d5			; d5 = the result, alpha first
@@ -3292,9 +3330,17 @@ Blend:	movem.l	d2-d6,-(sp)
 	and.l	#255,d0
 	mulu.w	d2,d0
 	add.l	d0,d1
-	divu.w	d3,d1
+	cmp.w	#255,d3			; (/ 255: as above)
+	bne.s	.dv
+	move.l	d1,d0
+	lsr.l	#8,d0
+	add.l	d0,d1
+	addq.l	#1,d1
+	lsr.l	#8,d1
+	bra.s	.o
+.dv:	divu.w	d3,d1
 	and.l	#$ffff,d1
-	lsl.l	#8,d5
+.o:	lsl.l	#8,d5
 	or.l	d1,d5
 	subq.l	#8,d4
 	bpl.s	.c
@@ -3324,18 +3370,7 @@ StrokeShape:
 	bsr	OpOf
 	beq	.x
 	clr.l	sc_RRule(a5)
-	move.l	gs_M(a2),d0		; the scale: sqrt |ad - bc|
-	move.l	gs_M+12(a2),d1
-	bsr	XMul
-	move.l	d0,d2
-	move.l	gs_M+4(a2),d0
-	move.l	gs_M+8(a2),d1
-	bsr	XMul
-	sub.l	d0,d2
-	bpl.s	.p
-	neg.l	d2
-.p:	move.l	d2,d0
-	bsr	XSqrt
+	bsr	XScale			; the scale: sqrt |ad - bc|
 	move.l	d7,d1			; x the width, / 2: 24.8
 	bsr	XMul
 	asr.l	#8,d0
@@ -4079,9 +4114,8 @@ UseElem:
 	move.l	d0,d1
 	move.l	a1,d0
 	bsr	SymBox
-.in:	move.l	a2,a0			; its content: after its start tag, to
-	bsr	NextTag			;  its end
-	move.l	a3,a1
+.in:	move.l	d6,a0			; its content: after its start tag, to
+	move.l	a3,a1			;  its end
 	bsr	DrawRange
 .pop:	bsr	Pop
 	subq.l	#1,sc_UseDepth(a5)
@@ -4258,8 +4292,7 @@ ReadGrad:
 	bsr	Coord
 	lea	NR(pc),a0
 	lea	gd_X2(a3),a1
-	bsr	Coord
-	rts
+	bra	Coord
 .lin:	move.l	#FIX1,gd_X2(a3)		; x1 y1 x2 y2
 	lea	NX1(pc),a0
 	lea	gd_X1(a3),a1
@@ -4476,19 +4509,12 @@ SetupGrad:
 	asr.l	#8,d0
 	move.l	d0,sc_GDX(a5)
 .dev:	; 24.8 to 28.4; linear: the vector, its length^2, an index a pixel
-	moveq	#4,d1
-	move.l	sc_GX(a5),d0
-	asr.l	d1,d0
-	move.l	d0,sc_GX(a5)
-	move.l	sc_GY(a5),d0
-	asr.l	d1,d0
-	move.l	d0,sc_GY(a5)
-	move.l	sc_GDX(a5),d0
-	asr.l	d1,d0
-	move.l	d0,sc_GDX(a5)
-	move.l	sc_GDY(a5),d0
-	asr.l	d1,d0
-	move.l	d0,sc_GDY(a5)
+	lea	sc_GX(a5),a0		; (sc_GX, sc_GY, sc_GDX, sc_GDY)
+	moveq	#4-1,d1
+.d4:	move.l	(a0),d0
+	asr.l	#4,d0
+	move.l	d0,(a0)+
+	dbf	d1,.d4
 	tst.l	gd_Radial(a2)
 	bne.s	.rad
 	move.l	sc_GDX(a5),d0		; the vector: to - from
@@ -4555,7 +4581,6 @@ XScale:	movem.l	d2,-(sp)
 	move.l	gs_M+12(a0),d1
 	bsr	XMul
 	move.l	d0,d2
-	lea	sc_St(a5),a0
 	move.l	gs_M+4(a0),d0
 	move.l	gs_M+8(a0),d1
 	bsr	XMul

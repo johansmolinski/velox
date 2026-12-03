@@ -658,8 +658,8 @@ Get:
 	mulu.w	d0,d1
 	lsr.w	#8,d1
 	addq.w	#1,d1
-Split:	move.l	d1,d0			; (d1 = split, range in d4: both
-	ror.l	#8,d0			; bytes in longs)
+Split:	move.l	d1,d0			; (Flag: from here; d1 = split and
+	ror.l	#8,d0			; d4 = range, both < 256)
 	cmp.l	d0,d2			; split << 24
 	bhs.s	.one
 	move.b	d1,d4			; 0: range = split
@@ -1840,7 +1840,7 @@ Pred4:
 ; Filter - the loop filter, macroblock by macroblock (as libwebp)
 ;--------------------------------------------------------------------
 Filter:
-	movem.l	d2-d7/a2-a3/a5-a6,-(sp)
+	movem.l	d2-d7/a2-a3/a6,-(sp)
 	bsr	FilterTabs
 	move.l	g_8Info(a4),a6
 	moveq	#0,d7			; y
@@ -1908,7 +1908,7 @@ Filter:
 	bra	.mb
 .yn:	addq.l	#1,d7
 	bra	.y
-.x:	movem.l	(sp)+,d2-d7/a2-a3/a5-a6
+.x:	movem.l	(sp)+,d2-d7/a2-a3/a6
 	rts
 ; .vert - vertical edges: d3 of Y at a2 + d2 (0, or 4: the inner ones,
 ; 4 apart), then U and V at a3 + d2 (but simple: luma only); d0 =

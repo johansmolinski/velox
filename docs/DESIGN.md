@@ -668,26 +668,28 @@ versions in brackets):
 
 | Format           | decode       | bitmap     |
 |------------------|--------------|------------|
-| baseline JPEG    | 7.3 (9.5)    | 1.4 (2.7)  |
-| progressive JPEG | 11.5 (13.7)  | 1.4 (2.7)  |
-| PNG              | 9.2 (17.4)   | 1.4 (2.8)  |
-| WebP (lossy)     | 19.2 (35.9)  | 1.4 (2.8)  |
-| GIF              | 3.2          | 1.4 (2.7)  |
+| baseline JPEG    | 9.2 (9.5)    | 1.3 (2.7)  |
+| progressive JPEG | 11.5 (13.7)  | 1.3 (2.7)  |
+| PNG              | 7.8 (17.4)   | 1.3 (2.8)  |
+| WebP (lossy)     | 15.3 (35.9)  | 1.3 (2.8)  |
+| GIF              | 2.5 (3.6)    | 1.4 (2.7)  |
 
-The same baseline JPEG shown at 320 is decoded at 1/2 in 4.4 s (bitmap
-0.9 s), and at 160 it is decoded at 1/4 in 2.6 s (bitmap 0.24 s). The
-progressive one at 160 takes 6.9 s, because all its scans must still be
-decoded.
+The first two are decoded while the page is still being laid out and
+its other images fetched, so their times vary by a second or two from
+run to run (the progressive one took 11.5 to 13.0 s). The same baseline
+JPEG shown at 320 is decoded at 1/2 in 3.8 s (bitmap 0.9 s), and at
+160 it is decoded at 1/4 in 2.4 s (bitmap 0.28 s). The progressive one
+at 160 takes 6.7 s, because all its scans must still be decoded.
 
 `PROFILE=1` with the same command times each stage. What is left, for a
 640x480 image:
-- JPEG: the IDCT takes 3.9 s, mostly in its `muls.l` (80 for each block).
-  Colour conversion takes 2.2 s.
-- PNG: Paeth unfiltering takes 6.3 s, inflate 1.8 s.
-- WebP: the loop filter takes 6.6 s, VP8 to RGB 4.8 s, reconstruction
-  4.5 s and tokens 3.0 s.
+- JPEG: the IDCT takes 2.6 s, mostly in its `muls.l`. Colour
+  conversion takes 2.2 s.
+- PNG: Paeth unfiltering takes 5.7 s, inflate 1.2 s.
+- WebP: the loop filter takes 5.8 s, VP8 to RGB 4.4 s, tokens 2.6 s and
+  reconstruction 2.5 s.
 - The bitmap: dithering takes 0.8 s and the chunky-to-planar conversion
-  0.6 s.
+  0.5 s.
 
 What made the difference:
 - Small loops without subroutine calls.
@@ -697,6 +699,8 @@ What made the difference:
 - Bytes kept in registers whose upper bytes stay zero, so no `moveq #0`
   before each load.
 - The DC-only and two-coefficient IDCT shortcuts.
+- Longs at long boundaries in G (`RSALIGN` in velox.i): in Chip RAM, a
+  long 2 bytes past one takes two bus cycles.
 
 The 68020's cache holds 256 bytes, so a hot loop should fit in it.
 

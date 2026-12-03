@@ -84,4 +84,8 @@ files larger than the Amiga's memory can be saved. Downloads go on in
 the background (up to four), the tab free at once; the status line
 shows their progress. Project/Stop downloads (Amiga+J) stops them and
 deletes what came; quitting while one goes on asks first. JSON and XML
-are shown as text.
+are shown as text. Faster: images (lossy WebP 20%, GIF 30%, PNG 15%,
+JPEG 10-20%, SVG about twice as fast), switching between loading
+tabs, find in page and page reading. On screens of 64 to 256 colours,
+images no longer show some pens in wrong colours. Velox is 8 KB
+smaller.

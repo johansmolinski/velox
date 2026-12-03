@@ -1453,7 +1453,8 @@ VarHash:
 	bra.s	.e
 .l:	moveq	#0,d2
 	move.b	(a0)+,d2
-	mulu.l	#31,d0
+	sub.l	d0,d2			; (x 31: x 32 - x)
+	lsl.l	#5,d0
 	add.l	d2,d0
 .e:	subq.l	#1,d1
 	bpl.s	.l
@@ -2570,7 +2571,8 @@ AncWord:
 	cmp.b	#' ',d1
 	bls.s	.e
 	addq.l	#1,a0
-	mulu.l	#31,d0
+	sub.l	d0,d1			; (x 31: x 32 - x)
+	lsl.l	#5,d0
 	add.l	d1,d0
 	bra.s	.l
 .e:	mulu.l	#$85ebca6b,d0
@@ -2689,7 +2691,8 @@ Hash:
 .l:	moveq	#0,d2
 	move.b	(a0)+,d2
 	beq.s	.x
-	mulu.l	#31,d0
+	sub.l	d0,d2			; (x 31: x 32 - x)
+	lsl.l	#5,d0
 	add.l	d2,d0
 	bra.s	.l
 .x:	and.l	d1,d0

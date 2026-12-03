@@ -226,92 +226,52 @@ OpenLog:
 LoadSettings:
 	movem.l	d2-d4,-(sp)
 	lea	VarProxy(pc),a0
-	move.l	a0,d1
-	lea	g_VarBuf(a4),a0
-	move.l	a0,d2
-	move.l	#255,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_VarBuf(a4),a1
+	bsr	GetEnv
 	ble.s	.np
 	lea	g_VarBuf(a4),a0
 	bsr	SetProxy
 .np:	lea	VarDlDir(pc),a0		; Velox/DownloadDir (default RAM:)
-	move.l	a0,d1
-	lea	g_DownloadDir(a4),a0
-	move.l	a0,d2
-	move.l	#255,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_DownloadDir(a4),a1
+	bsr	GetEnv
 	bgt.s	.dl
 	lea	g_DownloadDir(a4),a1
 	lea	SRam(pc),a0
 .dc:	move.b	(a0)+,(a1)+
 	bne.s	.dc
 .dl:	lea	VarPubScr(pc),a0	; Velox/PubScreen: the screen
-	move.l	a0,d1
-	lea	g_PubScreen(a4),a0
-	move.l	a0,d2
-	moveq	#63,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_PubScreen(a4),a1
+	bsr	GetEnvS
 	bgt.s	.ps
 	clr.b	g_PubScreen(a4)
 .ps:	lea	VarHome(pc),a0		; Velox/Home: the home page
-	move.l	a0,d1
-	lea	g_HomeUrl(a4),a0
-	move.l	a0,d2
-	move.l	#255,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_HomeUrl(a4),a1
+	bsr	GetEnv
 	bgt.s	.home
 	clr.b	g_HomeUrl(a4)
 .home:	lea	VarNoImg(pc),a0		; Velox/NoImages: no images
-	move.l	a0,d1
-	lea	g_VarBuf(a4),a0
-	move.l	a0,d2
-	move.l	#255,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_VarBuf(a4),a1
+	bsr	GetEnv
 	bmi.s	.img
 	moveq	#1,d0
 	move.l	d0,g_NoImages(a4)
 .img:	lea	VarInsecure(pc),a0	; Velox/InsecureTLS: no certificate
-	move.l	a0,d1			; checks (testing with self-signed
-	lea	g_VarBuf(a4),a0		; certificates only!)
-	move.l	a0,d2
-	move.l	#255,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_VarBuf(a4),a1		; checks (testing with self-signed
+	bsr	GetEnv			; certificates only!)
 	ble.s	.keep
 	moveq	#1,d0
 	move.l	d0,g_Insecure(a4)
 	lea	VarLang(pc),a0		; Velox/Language: Accept-Language
-	move.l	a0,d1			; (default "en")
-	lea	g_AcceptLang(a4),a0
-	move.l	a0,d2
-	moveq	#63,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_AcceptLang(a4),a1	; (default "en")
+	bsr	GetEnvS
 	bgt.s	.keep
 	lea	g_AcceptLang(a4),a1
 	move.b	#'e',(a1)+
 	move.b	#'n',(a1)+
 	clr.b	(a1)
 .keep:	lea	VarKeep(pc),a0		; Velox/KeepPages: pages kept for
-	move.l	a0,d1			; Back/Forward (0: none)
-	lea	g_VarBuf(a4),a0
-	move.l	a0,d2
-	move.l	#255,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	lea	g_VarBuf(a4),a1		; Back/Forward (0: none)
+	bsr	GetEnv
 	ble.s	.x
 	lea	g_VarBuf(a4),a0
 	jsr	ParseDec
@@ -320,6 +280,22 @@ LoadSettings:
 	moveq	#HIST_ENTRIES,d0
 .km:	move.l	d0,g_KeepMax(a4)
 .x:	movem.l	(sp)+,d2-d4
+	rts
+
+; GetEnv - (LoadSettings) the variable named a0 into a1, 256 bytes at
+; most (GetEnvS: 64); d2-d4 changed
+; Out: d0 = its length, -1 if there is none (CCR set)
+GetEnvS:
+	moveq	#63,d3
+	bra.s	GetEnvN
+GetEnv:
+	move.l	#255,d3
+GetEnvN:
+	move.l	a0,d1
+	move.l	a1,d2
+	moveq	#0,d4
+	DOS	GetVar
+	tst.l	d0
 	rts
 
 VarProxy:	dc.b	"Velox/Proxy",0
@@ -367,20 +343,17 @@ ToolTypes:
 	bsr	.find
 	beq.s	.t2
 	lea	g_HomeUrl(a4),a1
-	move.l	#255,d0
-	jsr	StrCopyN
+	bsr.s	.cp
 .t2:	lea	TtUrl(pc),a1
 	bsr	.find
 	beq.s	.t3
 	lea	g_StartUrl(a4),a1
-	move.l	#255,d0
-	jsr	StrCopyN
+	bsr.s	.cp
 .t3:	lea	TtDlDir(pc),a1
 	bsr	.find
 	beq.s	.t4
 	lea	g_DownloadDir(a4),a1
-	move.l	#255,d0
-	jsr	StrCopyN
+	bsr.s	.cp
 .t4:	lea	TtNoImg(pc),a1
 	bsr	.find
 	beq.s	.t5
@@ -407,6 +380,9 @@ ToolTypes:
 	EXEC	CloseLibrary
 .x:	movem.l	(sp)+,d2-d4/a2-a3
 	rts
+; .cp - value a0 to a1, 256 bytes at most
+.cp:	move.l	#255,d0
+	jmp	StrCopyN
 ; .find - In: a1 = tool type name; Out: a0 = value, Z clear if found
 .find:	move.l	a2,a0
 	move.l	g_IconBase(a4),a6

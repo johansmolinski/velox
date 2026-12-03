@@ -252,11 +252,9 @@ TextAt:
 	jsr	RunCount
 	move.l	d0,d4
 	moveq	#0,d5
+	move.l	g_Runs+buf_Data(a4),a2	; a2 = run d5 (RunPtr)
 .l:	cmp.l	d4,d5
 	bhs.s	.done
-	move.l	d5,d0
-	jsr	RunPtr
-	move.l	a0,a2
 	cmp.b	#RT_TEXT,ru_Type(a2)
 	bne.s	.n
 	move.l	ru_Y(a2),d0		; on this line?
@@ -280,7 +278,8 @@ TextAt:
 .in:	move.l	d5,d6
 	bsr	Offset
 	move.l	d0,d7
-.n:	addq.l	#1,d5
+.n:	lea	RUN_SIZEOF(a2),a2
+	addq.l	#1,d5
 	bra.s	.l
 .done:	move.l	d6,d0
 	move.l	d7,d1
@@ -295,13 +294,14 @@ TextAt:
 Offset:
 	movem.l	d2-d4,-(sp)
 	move.l	d0,d3			; x
+	moveq	#0,d4			; d4 = the font
+	move.b	ru_Soft(a2),d4
+	lsl.w	#8,d4
+	move.b	ru_Font(a2),d4
 	moveq	#0,d2			; characters
 .l:	cmp.l	ru_Len(a2),d2
 	bhs.s	.x
-	moveq	#0,d0			; width of d2+1 characters
-	move.b	ru_Soft(a2),d0
-	lsl.w	#8,d0
-	move.b	ru_Font(a2),d0
+	move.l	d4,d0			; width of d2+1 characters
 	move.l	ru_Text(a2),a0
 	move.l	d2,d1
 	addq.l	#1,d1

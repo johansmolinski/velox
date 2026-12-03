@@ -1897,46 +1897,108 @@ RedDC:
 .no:	moveq	#0,d0
 	rts
 
+; IDCT_EVEN - the even part: d0-d3 = rows/columns 0, 2, 4, 6
+; Out: d4-d7 = e0-e3 (d0-d3 changed)
+IDCT_EVEN	MACRO
+	move.l	d0,d4
+	add.l	d2,d4			; tmp10 = tmp0 + tmp2
+	sub.l	d2,d0			; tmp11 = tmp0 - tmp2
+	move.l	d1,d5
+	add.l	d3,d5			; tmp13 = tmp1 + tmp3
+	sub.l	d3,d1			; tmp12 = (tmp1 - tmp3) * 1.414 - tmp13
+	muls.l	#FIX_1_414,d1
+	asr.l	#8,d1
+	sub.l	d5,d1
+	move.l	d4,d7
+	sub.l	d5,d7			; e3 = tmp10 - tmp13
+	add.l	d5,d4			; e0 = tmp10 + tmp13
+	move.l	d0,d5
+	add.l	d1,d5			; e1 = tmp11 + tmp12
+	move.l	d0,d6
+	sub.l	d1,d6			; e2 = tmp11 - tmp12
+	ENDM
+; IDCT_ODD - the odd part: d0-d3 = rows/columns 1, 3, 5, 7
+; Out: \1 (an address register) = tmp7, d2 = tmp6, d1 = tmp5,
+; d0 = tmp4 (d3 changed)
+IDCT_ODD	MACRO
+	move.l	d2,\1
+	add.l	d1,\1			; z13 = 5 + 3
+	sub.l	d1,d2			; z10 = 5 - 3
+	move.l	d0,d1
+	add.l	d3,d1			; z11 = 1 + 7
+	sub.l	d3,d0			; z12 = 1 - 7
+	move.l	d1,d3
+	add.l	\1,d3			; tmp7 = z11 + z13
+	sub.l	\1,d1
+	muls.l	#FIX_1_414,d1
+	asr.l	#8,d1			; tmp11
+	move.l	d3,\1
+	move.l	d2,d3
+	add.l	d0,d3
+	muls.l	#FIX_1_847,d3
+	asr.l	#8,d3			; z5
+	muls.l	#FIX_1_082,d0
+	asr.l	#8,d0
+	sub.l	d3,d0			; tmp10 = z12 * 1.082 - z5
+	muls.l	#-FIX_2_613,d2
+	asr.l	#8,d2
+	add.l	d3,d2			; tmp12 = z10 * -2.613 + z5
+	sub.l	\1,d2			; tmp6 = tmp12 - tmp7
+	sub.l	d2,d1			; tmp5 = tmp11 - tmp6
+	add.l	d1,d0			; tmp4 = tmp10 + tmp5
+	ENDM
+; IDCT_OUT - output sample: (\1 >> 5) through the range table to (a2)+
+IDCT_OUT	MACRO
+	asr.l	#5,\1
+	and.w	#1023,\1
+	move.b	(a3,\1.w),(a2)+
+	ENDM
+
 ; IdctFull - 8x8 inverse DCT (libjpeg's jidctfst): a0 = coefficients,
 ; a1 = AAN-scaled quantization, a2 = output, d1 = bytes per row
+; When columns 2-7 are empty, only columns 0 and 1 go through pass 1,
+; and the rows take the short ways for w0 and w1 only; a column with
+; rows 2-7 empty takes one too.  The short ways give the same values.
+; The workspace holds pass 1's columns one after the other (8 longs).
 FIX_1_082	equ	277			; 1.082392200 << 8
 FIX_1_414	equ	362			; 1.414213562
 FIX_1_847	equ	473			; 1.847759065
 FIX_2_613	equ	669			; 2.613125930
 IdctFull:
-	move.w	2(a0),d0		; no AC at all: one value (often)
-	or.l	4(a0),d0
+	move.l	4(a0),d0		; columns 2-7 empty?
 	or.l	8(a0),d0
 	or.l	12(a0),d0
-	or.l	16(a0),d0
 	or.l	20(a0),d0
 	or.l	24(a0),d0
 	or.l	28(a0),d0
-	or.l	32(a0),d0
 	or.l	36(a0),d0
 	or.l	40(a0),d0
 	or.l	44(a0),d0
-	or.l	48(a0),d0
 	or.l	52(a0),d0
 	or.l	56(a0),d0
 	or.l	60(a0),d0
-	or.l	64(a0),d0
 	or.l	68(a0),d0
 	or.l	72(a0),d0
 	or.l	76(a0),d0
-	or.l	80(a0),d0
 	or.l	84(a0),d0
 	or.l	88(a0),d0
 	or.l	92(a0),d0
-	or.l	96(a0),d0
 	or.l	100(a0),d0
 	or.l	104(a0),d0
 	or.l	108(a0),d0
-	or.l	112(a0),d0
 	or.l	116(a0),d0
 	or.l	120(a0),d0
 	or.l	124(a0),d0
-	bne.s	.full
+	bne.s	.hi
+	move.w	2(a0),d0		; no AC at all: one value (often)
+	or.l	16(a0),d0
+	or.l	32(a0),d0
+	or.l	48(a0),d0
+	or.l	64(a0),d0
+	or.l	80(a0),d0
+	or.l	96(a0),d0
+	or.l	112(a0),d0
+	bne.s	.lo
 	move.w	(a0),d0
 	muls.w	(a1),d0
 	add.l	#512<<5,d0
@@ -1971,42 +2033,157 @@ IdctFull:
 	move.l	d0,4(a0)
 	add.l	d1,a0
 	rts
+.lo:	moveq	#64,d0			; d0 = the columns' workspace needed
+	bra.s	.full
+.hi:	move.l	#256,d0
 .full:	movem.l	d2-d7/a2-a3/a5,-(sp)
-	move.l	d1,-(sp)		; (row stride)
+	movem.l	d1/a2,-(sp)		; (row stride, output)
 	lea	jw_WS(a6),a5
-	moveq	#8-1,d0
-	move.l	d0,-(sp)		; columns to go
-	; pass 1: columns, into the workspace (longs, rows 32 bytes)
-.col:	move.w	16(a0),d0		; no AC: all the DC
-	or.w	32(a0),d0
+	lea	(a5,d0.l),a2		; a2 = the end of the columns
+	; pass 1: columns, into the workspace
+.col:	move.w	32(a0),d0		; rows 2-7 empty: DC (and row 1)
 	or.w	48(a0),d0
 	or.w	64(a0),d0
 	or.w	80(a0),d0
 	or.w	96(a0),d0
 	or.w	112(a0),d0
-	bne.s	.c2
-	move.w	(a0),d0
+	beq	.c01
+	move.w	(a0),d0			; even part: rows 0, 2, 4, 6
 	muls.w	(a1),d0
-	move.l	d0,(a5)
-	move.l	d0,32(a5)
-	move.l	d0,64(a5)
-	move.l	d0,96(a5)
-	move.l	d0,128(a5)
-	move.l	d0,160(a5)
-	move.l	d0,192(a5)
-	move.l	d0,224(a5)
-	bra	.cnext
-.c2:	move.w	32(a0),d0		; rows 2-7 empty?
-	or.w	48(a0),d0
-	or.w	64(a0),d0
-	or.w	80(a0),d0
-	or.w	96(a0),d0
-	or.w	112(a0),d0
-	bne.s	.cfull
-	move.w	(a0),d0
+	move.w	32(a0),d1
+	muls.w	32(a1),d1
+	move.w	64(a0),d2
+	muls.w	64(a1),d2
+	move.w	96(a0),d3
+	muls.w	96(a1),d3
+	IDCT_EVEN
+	move.w	16(a0),d0		; odd part: rows 1, 3, 5, 7
+	muls.w	16(a1),d0
+	move.w	48(a0),d1
+	muls.w	48(a1),d1
+	move.w	80(a0),d2
+	muls.w	80(a1),d2
+	move.w	112(a0),d3
+	muls.w	112(a1),d3
+	IDCT_ODD	a3
+	move.l	d4,d3			; out, from the top: e0 + tmp7
+	add.l	a3,d3
+	move.l	d3,(a5)+
+	move.l	d5,d3			; e1 + tmp6
+	add.l	d2,d3
+	move.l	d3,(a5)+
+	move.l	d6,d3			; e2 + tmp5
+	add.l	d1,d3
+	move.l	d3,(a5)+
+	move.l	d7,d3			; e3 - tmp4
+	sub.l	d0,d3
+	move.l	d3,(a5)+
+	add.l	d0,d7			; e3 + tmp4
+	move.l	d7,(a5)+
+	sub.l	d1,d6			; e2 - tmp5
+	move.l	d6,(a5)+
+	sub.l	d2,d5			; e1 - tmp6
+	move.l	d5,(a5)+
+	sub.l	a3,d4			; e0 - tmp7
+	move.l	d4,(a5)+
+.cnext:	addq.l	#2,a0
+	addq.l	#2,a1
+	cmp.l	a2,a5
+	bne.s	.col
+	; pass 2: rows, to samples (+16384 to column 0: the +512 of the
+	; range table)
+	move.l	a5,d1
+	sub.l	a6,d1			; d1 = the end's offset
+	lea	jw_WS(a6),a5
+	move.l	#512<<5,d0
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	add.l	d0,(a5)+
+	lea	-32(a5),a5
+	move.l	(sp)+,a1
+	subq.l	#8,a1			; a1 = to the next row
+	move.l	(sp)+,a2		; a2 = output
+	lea	jw_WS+32(a6),a0		; a0 = the end of the rows
+	lea	jw_Range(a6),a3		; (a6 is the odd part's until the end)
+	cmp.w	#jw_WS+64,d1
+	beq	.rlo
+.row:	move.l	(a5),d0			; even: 0, 2, 4, 6
+	move.l	64(a5),d1
+	move.l	128(a5),d2
+	move.l	192(a5),d3
+	IDCT_EVEN
+	move.l	32(a5),d0		; odd: 1, 3, 5, 7
+	move.l	96(a5),d1
+	move.l	160(a5),d2
+	move.l	224(a5),d3
+	IDCT_ODD	a6
+	move.l	d4,d3			; out, from the left: e0 + tmp7
+	add.l	a6,d3
+	IDCT_OUT	d3
+	move.l	d5,d3			; e1 + tmp6
+	add.l	d2,d3
+	IDCT_OUT	d3
+	move.l	d6,d3			; e2 + tmp5
+	add.l	d1,d3
+	IDCT_OUT	d3
+	move.l	d7,d3			; e3 - tmp4
+	sub.l	d0,d3
+	IDCT_OUT	d3
+	add.l	d0,d7			; e3 + tmp4
+	IDCT_OUT	d7
+	sub.l	d1,d6			; e2 - tmp5
+	IDCT_OUT	d6
+	sub.l	d2,d5			; e1 - tmp6
+	IDCT_OUT	d5
+	sub.l	a6,d4			; e0 - tmp7
+	IDCT_OUT	d4
+	add.l	a1,a2
+	addq.l	#4,a5
+	cmp.l	a0,a5
+	bne.s	.row
+.x:	lea	-jw_Range(a3),a6
+	movem.l	(sp)+,d2-d7/a2-a3/a5
+	rts
+	; columns 2-7 empty: the rows have w0 and w1 only
+.rlo:	move.l	(a5),d0			; w0 (+ the range offset)
+	move.l	32(a5),d1		; w1
+	bne.s	.r2
+	asr.l	#5,d0			; no AC: one value
+	and.w	#1023,d0
+	move.b	(a3,d0.w),d0
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+.rnext:	add.l	a1,a2
+	addq.l	#4,a5
+	cmp.l	a0,a5
+	bne.s	.rlo
+	bra.s	.x
+	; columns with rows 2-7 empty
+.c01:	move.w	(a0),d0
 	muls.w	(a1),d0			; w0
 	move.w	16(a0),d1
-	muls.w	16(a1),d1		; w1
+	bne.s	.c2
+	move.l	d0,(a5)+		; no AC: all the DC
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	bra	.cnext
+.c2:	muls.w	16(a1),d1		; w1
 	move.l	d1,d2			; only w0, w1: the butterflies with
 	muls.l	#FIX_1_414,d2		; zeros (3 multiplications, not 5)
 	asr.l	#8,d2			; tmp11
@@ -2022,131 +2199,31 @@ IdctFull:
 	add.l	d2,d4			; tmp4 = tmp10 + tmp5
 	move.l	d0,d5
 	add.l	d1,d5
-	move.l	d5,0(a5)
+	move.l	d5,(a5)
 	move.l	d0,d5
 	sub.l	d1,d5
-	move.l	d5,224(a5)
+	move.l	d5,28(a5)
 	move.l	d0,d5
 	add.l	d3,d5
-	move.l	d5,32(a5)
+	move.l	d5,4(a5)
 	move.l	d0,d5
 	sub.l	d3,d5
-	move.l	d5,192(a5)
+	move.l	d5,24(a5)
 	move.l	d0,d5
 	add.l	d2,d5
-	move.l	d5,64(a5)
+	move.l	d5,8(a5)
 	move.l	d0,d5
 	sub.l	d2,d5
-	move.l	d5,160(a5)
+	move.l	d5,20(a5)
 	move.l	d0,d5
 	add.l	d4,d5
-	move.l	d5,128(a5)
+	move.l	d5,16(a5)
 	move.l	d0,d5
 	sub.l	d4,d5
-	move.l	d5,96(a5)
+	move.l	d5,12(a5)
+	lea	32(a5),a5
 	bra	.cnext
-.cfull:	move.w	(a0),d0			; even part: rows 0, 2, 4, 6
-	muls.w	(a1),d0
-	move.w	32(a0),d1
-	muls.w	32(a1),d1
-	move.w	64(a0),d2
-	muls.w	64(a1),d2
-	move.w	96(a0),d3
-	muls.w	96(a1),d3
-	move.l	d0,d4			; tmp10 = tmp0 + tmp2
-	add.l	d2,d4
-	sub.l	d2,d0			; tmp11 = tmp0 - tmp2
-	move.l	d1,d5			; tmp13 = tmp1 + tmp3
-	add.l	d3,d5
-	sub.l	d3,d1			; tmp12 = (tmp1 - tmp3) * 1.414 - tmp13
-	muls.l	#FIX_1_414,d1
-	asr.l	#8,d1
-	sub.l	d5,d1
-	move.l	d4,d2
-	add.l	d5,d2
-	move.l	d2,(a5)			; e0 = tmp10 + tmp13
-	sub.l	d5,d4
-	move.l	d4,96(a5)		; e3 = tmp10 - tmp13
-	move.l	d0,d2
-	add.l	d1,d2
-	move.l	d2,32(a5)		; e1 = tmp11 + tmp12
-	sub.l	d1,d0
-	move.l	d0,64(a5)		; e2 = tmp11 - tmp12
-	move.w	16(a0),d0		; odd part: rows 1, 3, 5, 7
-	muls.w	16(a1),d0
-	move.w	48(a0),d1
-	muls.w	48(a1),d1
-	move.w	80(a0),d2
-	muls.w	80(a1),d2
-	move.w	112(a0),d3
-	muls.w	112(a1),d3
-	bsr	Odd
-	move.l	(a5),d1			; out: e0 +- tmp7 ...
-	move.l	d1,d3
-	add.l	d7,d1
-	move.l	d1,(a5)
-	sub.l	d7,d3
-	move.l	d3,224(a5)
-	move.l	32(a5),d1
-	move.l	d1,d3
-	add.l	d2,d1
-	move.l	d1,32(a5)
-	sub.l	d2,d3
-	move.l	d3,192(a5)
-	move.l	64(a5),d1
-	move.l	d1,d3
-	add.l	d5,d1
-	move.l	d1,64(a5)
-	sub.l	d5,d3
-	move.l	d3,160(a5)
-	move.l	96(a5),d1
-	move.l	d1,d3
-	add.l	d0,d1
-	move.l	d1,128(a5)
-	sub.l	d0,d3
-	move.l	d3,96(a5)
-.cnext:	addq.l	#2,a0
-	addq.l	#2,a1
-	addq.l	#4,a5
-	subq.l	#1,(sp)
-	bpl	.col
-	; pass 2: rows, to samples (+16384: the +512 of the range table)
-	lea	jw_WS(a6),a5
-	lea	jw_Range(a6),a3
-	moveq	#8-1,d0
-	move.l	d0,(sp)
-.row:	add.l	#512<<5,(a5)
-	move.l	4(a5),d0		; no AC
-	or.l	8(a5),d0
-	or.l	12(a5),d0
-	or.l	16(a5),d0
-	or.l	20(a5),d0
-	or.l	24(a5),d0
-	or.l	28(a5),d0
-	bne.s	.r2
-	move.l	(a5),d0
-	asr.l	#5,d0
-	and.l	#1023,d0
-	move.b	(a3,d0.l),d0
-	move.b	d0,(a2)
-	move.b	d0,1(a2)
-	move.b	d0,2(a2)
-	move.b	d0,3(a2)
-	move.b	d0,4(a2)
-	move.b	d0,5(a2)
-	move.b	d0,6(a2)
-	move.b	d0,7(a2)
-	bra	.rnext
-.r2:	move.l	8(a5),d0		; w2-w7 empty?
-	or.l	12(a5),d0
-	or.l	16(a5),d0
-	or.l	20(a5),d0
-	or.l	24(a5),d0
-	or.l	28(a5),d0
-	bne.s	.rfull
-	move.l	(a5),d0			; w0 (+ the range offset)
-	move.l	4(a5),d1		; w1
-	move.l	d1,d2			; only w0, w1: the butterflies with
+.r2:	move.l	d1,d2			; only w0, w1: the butterflies with
 	muls.l	#FIX_1_414,d2		; zeros (3 multiplications, not 5)
 	asr.l	#8,d2			; tmp11
 	move.l	d1,d3
@@ -2199,111 +2276,8 @@ IdctFull:
 	asr.l	#5,d5
 	and.l	#1023,d5
 	move.b	(a3,d5.l),3(a2)
+	addq.l	#8,a2
 	bra	.rnext
-.rfull:	move.l	(a5),d0			; even: 0, 2, 4, 6
-	move.l	8(a5),d1
-	move.l	16(a5),d2
-	move.l	24(a5),d3
-	move.l	d0,d4
-	add.l	d2,d4			; tmp10
-	sub.l	d2,d0			; tmp11
-	move.l	d1,d5
-	add.l	d3,d5			; tmp13
-	sub.l	d3,d1
-	muls.l	#FIX_1_414,d1
-	asr.l	#8,d1
-	sub.l	d5,d1			; tmp12
-	move.l	d4,d2
-	add.l	d5,d2
-	move.l	d2,(a5)			; e0
-	sub.l	d5,d4
-	move.l	d4,24(a5)		; e3
-	move.l	d0,d2
-	add.l	d1,d2
-	move.l	d2,8(a5)		; e1
-	sub.l	d1,d0
-	move.l	d0,16(a5)		; e2
-	move.l	4(a5),d0		; odd: 1, 3, 5, 7
-	move.l	12(a5),d1
-	move.l	20(a5),d2
-	move.l	28(a5),d3
-	bsr	Odd
-	move.l	(a5),d1
-	move.l	d1,d3
-	add.l	d7,d1
-	asr.l	#5,d1
-	and.l	#1023,d1
-	move.b	(a3,d1.l),(a2)
-	sub.l	d7,d3
-	asr.l	#5,d3
-	and.l	#1023,d3
-	move.b	(a3,d3.l),7(a2)
-	move.l	8(a5),d1
-	move.l	d1,d3
-	add.l	d2,d1
-	asr.l	#5,d1
-	and.l	#1023,d1
-	move.b	(a3,d1.l),1(a2)
-	sub.l	d2,d3
-	asr.l	#5,d3
-	and.l	#1023,d3
-	move.b	(a3,d3.l),6(a2)
-	move.l	16(a5),d1
-	move.l	d1,d3
-	add.l	d5,d1
-	asr.l	#5,d1
-	and.l	#1023,d1
-	move.b	(a3,d1.l),2(a2)
-	sub.l	d5,d3
-	asr.l	#5,d3
-	and.l	#1023,d3
-	move.b	(a3,d3.l),5(a2)
-	move.l	24(a5),d1
-	move.l	d1,d3
-	add.l	d0,d1
-	asr.l	#5,d1
-	and.l	#1023,d1
-	move.b	(a3,d1.l),4(a2)
-	sub.l	d0,d3
-	asr.l	#5,d3
-	and.l	#1023,d3
-	move.b	(a3,d3.l),3(a2)
-.rnext:	add.l	4(sp),a2
-	lea	32(a5),a5
-	subq.l	#1,(sp)
-	bpl	.row
-	addq.l	#8,sp
-	movem.l	(sp)+,d2-d7/a2-a3/a5
-	rts
-
-; Odd - the odd part: d0-d3 = rows/columns 1, 3, 5, 7
-; Out: d7 = tmp7, d2 = tmp6, d5 = tmp5, d0 = tmp4
-Odd:
-	move.l	d2,d4
-	add.l	d1,d4			; z13 = 5 + 3
-	sub.l	d1,d2			; z10 = 5 - 3
-	move.l	d0,d5
-	add.l	d3,d5			; z11 = 1 + 7
-	sub.l	d3,d0			; z12 = 1 - 7
-	move.l	d5,d7
-	add.l	d4,d7			; tmp7 = z11 + z13
-	sub.l	d4,d5
-	muls.l	#FIX_1_414,d5
-	asr.l	#8,d5			; tmp11
-	move.l	d2,d6
-	add.l	d0,d6
-	muls.l	#FIX_1_847,d6
-	asr.l	#8,d6			; z5
-	muls.l	#FIX_1_082,d0
-	asr.l	#8,d0
-	sub.l	d6,d0			; tmp10 = z12 * 1.082 - z5
-	muls.l	#-FIX_2_613,d2
-	asr.l	#8,d2
-	add.l	d6,d2			; tmp12 = z10 * -2.613 + z5
-	sub.l	d7,d2			; tmp6 = tmp12 - tmp7
-	sub.l	d2,d5			; tmp5 = tmp11 - tmp6
-	add.l	d5,d0			; tmp4 = tmp10 + tmp5
-	rts
 
 ; zigzag -> natural order (16 more: damaged runs stay in the block)
 Natural:

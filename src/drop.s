@@ -289,13 +289,17 @@ DropShow:
 	move.l	#IDCMP_MOUSEBUTTONS,d0
 	INTUI	ModifyIDCMP
 .draw:	bsr	DropDraw
-	lea	LogDrop(pc),a0		; (for tests: "drop N")
-	suba.l	a1,a1
-	move.l	g_DropN(a4),d0
-	jsr	LogEvent
+	move.l	g_DropN(a4),d0		; (for tests: "drop N")
+	bsr.s	LogDrop
 .x:	movem.l	(sp)+,d2-d5/a2
 	rts
-LogDrop:	dc.b	"drop",0
+
+; LogDrop - (for tests) "drop d0"
+LogDrop:
+	lea	LogDropS(pc),a0
+	suba.l	a1,a1
+	jmp	LogEvent
+LogDropS:	dc.b	"drop",0
 	even
 
 ;--------------------------------------------------------------------
@@ -330,10 +334,8 @@ DropHide:
 	EXEC	Permit
 	move.l	a3,a0
 	INTUI	CloseWindow
-	lea	LogDrop(pc),a0		; ("drop 0")
-	suba.l	a1,a1
-	moveq	#0,d0
-	jsr	LogEvent
+	moveq	#0,d0			; ("drop 0")
+	bsr.s	LogDrop
 	movem.l	(sp)+,a2-a3
 .x:	rts
 
@@ -363,33 +365,25 @@ DropDraw:
 	subq.l	#1,d2
 	move.l	d7,d3
 	subq.l	#1,d3
-	GFX	RectFill
+	GFX	RectFill		; (d2/d3 kept: right, bottom)
 	moveq	#0,d0
 	bsr	Pen
 	move.l	a3,a1
 	moveq	#0,d0
 	moveq	#0,d1
 	GFX	Move
-	move.l	a3,a1
-	move.l	d6,d0
-	subq.l	#1,d0
+	move.l	d2,d0
 	moveq	#0,d1
-	GFX	Draw
-	move.l	a3,a1
-	move.l	d6,d0
-	subq.l	#1,d0
-	move.l	d7,d1
-	subq.l	#1,d1
-	GFX	Draw
-	move.l	a3,a1
+	bsr.s	.dr
+	move.l	d2,d0
+	move.l	d3,d1
+	bsr.s	.dr
 	moveq	#0,d0
-	move.l	d7,d1
-	subq.l	#1,d1
-	GFX	Draw
-	move.l	a3,a1
+	move.l	d3,d1
+	bsr.s	.dr
 	moveq	#0,d0
 	moveq	#0,d1
-	GFX	Draw
+	bsr.s	.dr
 	moveq	#0,d4			; d4 = the entry
 .e:	cmp.l	g_DropN(a4),d4
 	bhs	.x
@@ -449,6 +443,9 @@ DropDraw:
 	addq.l	#1,d4
 	bra	.e
 .x:	movem.l	(sp)+,d2-d7/a2-a3
+	rts
+.dr:	move.l	a3,a1			; a line to d0/d1
+	GFX	Draw
 	rts
 
 ; Pen - the A pen of a3 the pen for colour d0

@@ -553,10 +553,8 @@ TabSlot:
 TabFresh:
 	move.l	d2,d0
 	bsr	TabRec
-	move.w	#TB_SIZEOF/2-1,d0
 	move.l	a0,a1
-.c:	clr.w	(a1)+
-	dbf	d0,.c
+	bsr.s	TabClr
 	move.l	g_TabIdNext(a4),d0
 	move.l	d0,tb_Id(a0)
 	move.l	d0,g_TabId(a4)
@@ -568,6 +566,13 @@ TabFresh:
 	clr.l	g_TkState(a4)
 	moveq	#1,d0
 	move.l	d0,g_TabHidden(a4)
+	rts
+
+; TabClr - clear the record at a1 (a0 kept)
+TabClr:
+	move.w	#TB_SIZEOF/2-1,d0
+.c:	clr.w	(a1)+
+	dbf	d0,.c
 	rts
 
 ;--------------------------------------------------------------------
@@ -685,9 +690,8 @@ TabDrop:
 	EXEC	FreeVec
 	cmp.l	#TAB_MAX,d2		; a download's slot: free again
 	blo.s	.tab
-	move.w	#TB_SIZEOF/2-1,d0
-.zs:	clr.w	(a2)+
-	dbf	d0,.zs
+	move.l	a2,a1
+	bsr	TabClr
 	moveq	#-1,d0
 	move.l	d0,g_TabIn(a4)
 	clr.l	g_TabId(a4)
@@ -700,9 +704,8 @@ TabDrop:
 	bra.s	.ms
 .m:	move.w	TB_SIZEOF(a2),(a2)+
 .ms:	dbf	d0,.m
-	move.w	#TB_SIZEOF/2-1,d0	; (the last: empty)
-.z:	clr.w	(a2)+
-	dbf	d0,.z
+	move.l	a2,a1			; (the last: empty)
+	bsr	TabClr
 	subq.l	#1,g_TabN(a4)
 	moveq	#-1,d0
 	move.l	d0,g_TabIn(a4)

@@ -120,7 +120,16 @@ TO_FRAG	equ	TBBIN-(g_PageUrl-g_FragName)	; (TabHistBase)
 	TS	g_FrNav,g_FrCount
 	TB	g_FrCount,g_ViewTop
 	TABE	4,g_ViewTop,g_FrViews	; (g_ViewCur before it)
-	TB	g_FrViews,g_TabBEnd
+	TB	g_FrViews,g_FrNode
+	TABE	5,g_FrNode,g_FrRect	; (g_FrN before them)
+	TABE	6,g_FrRect,g_FrSb
+	TABE	5,g_FrSb,g_SbDrag
+	TB	g_SbDrag,g_FrLogBuf
+	TS	g_FrLogBuf,g_FrTgt
+	TS	g_FrTgt,g_FrGapN
+	TB	g_FrGapN,g_FrGap
+	TABE	7,g_FrGap,g_LayTarget	; (g_FrGapN before it)
+	TB	g_LayTarget,g_TabBEnd
 	TABEND	g_TabBEnd
 	dc.l	0
 TAB_BIN	equ	TBBIN			; the copied parts' bytes
@@ -189,26 +198,40 @@ TabCopy:
 	rts
 
 ; TabPart - (TabCopy) the bytes of an entry of kind 2.. that hold
-; something, from the globals before it, in G (loading: already there)
+; something, from the globals before it, in G (loading: already there):
+; 2 the open elements (0 .. g_Depth), 3 the bands if they are known
+; (g_BandN), 4 the page's view while a frame's is in G, 5 and 6 a long
+; and 4 of them for each frame (g_FrN), 7 4 for each border (g_FrGapN)
 ; In: d2 = its bytes, d3 = its kind - 1; Out: d2 = those bytes
 TabPart:
+	moveq	#2,d0			; d0 = log2 of an item's bytes
 	subq.w	#2,d3
-	bhi.s	.vt
+	bmi.s	.os
 	beq.s	.bd
-	move.l	g_Depth(a4),d1		; the open elements: 0 .. g_Depth
+	subq.w	#2,d3
+	bmi.s	.vt
+	beq.s	.fr
+	moveq	#4,d0
+	subq.w	#1,d3
+	beq.s	.fr
+	move.l	g_FrGapN(a4),d1
+	bra.s	.n
+.fr:	move.l	g_FrN(a4),d1
+	bra.s	.n
+.os:	move.l	g_Depth(a4),d1
 	addq.l	#1,d1
 	bra.s	.n
-.bd:	moveq	#0,d1			; the bands, if they are known
+.bd:	moveq	#0,d1
 	tst.l	g_BandsOk(a4)
 	beq.s	.n
 	move.l	g_BandN(a4),d1
-.n:	lsl.l	#2,d1
+.n:	lsl.l	d0,d1
 	cmp.l	d2,d1
 	bhs.s	.x
 	move.l	d1,d2
 .x:	rts
-.vt:	tst.l	g_ViewCur(a4)		; the page's view: while a frame's is
-	bne.s	.x			; in G
+.vt:	tst.l	g_ViewCur(a4)
+	bne.s	.x
 	moveq	#0,d2
 	rts
 

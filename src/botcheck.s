@@ -109,8 +109,9 @@ bs_Node		rs.l	1		; the challenge's <script>
 bs_T0		rs.l	1		; when the work began (ticks)
 bs_Mid		rs.l	8		; the hash after the data's full blocks
 bs_Work		rs.l	8		; the hash of a try
-bs_Tail		rs.b	88		; the rest of the data, the separator,
-					; then the nonce
+bs_Tail		rs.b	128		; the rest of the data, the separator,
+					; the nonce, then the padding: the
+					; last block or two
 bs_Id		rs.b	68		; Anubis: the challenge's id
 bs_Sep		rs.b	8		; cfg: between the data and the nonce,
 bs_Chal		rs.b	164		; the data,
@@ -264,34 +265,74 @@ BotSolve:
 	jsr	TaskNow
 	move.l	d0,bs_T0(a5)
 	moveq	#0,d2			; d2 = the nonce
+	moveq	#-1,d7			; d7 = the length padded for
 	bsr	.status
-.try:	lea	bs_Tail(a5,d4.l),a0
-	move.l	d2,d0
+.try:	lea	bs_Tail(a5,d4.l),a0	; a0 = the nonce
 	move.w	bs_Bin(a5),d1
 	bne.s	.nb
-	jsr	FmtUDec
+	lea	bs_Tail(a5,d6.l),a1	; in decimal: "0", then the last
+	tst.l	d2			; one + 1, in place
+	bne.s	.inc
+	move.b	#'0',(a0)+
 	bra.s	.nt
-.nb:	subq.w	#1,d1			; 4 bytes, big- or little-endian
+.inc:	move.l	a1,a6
+.id:	addq.b	#1,-(a6)
+	cmp.b	#'9',(a6)
+	bls.s	.ie
+	move.b	#'0',(a6)
+	cmp.l	a0,a6
+	bne.s	.id
+	move.b	#'1',(a6)		; (9..9 + 1: a digit more)
+	move.b	#'0',(a1)+
+.ie:	move.l	a1,a0
+	bra.s	.nt
+.nb:	move.l	d2,d0
+	subq.w	#1,d1			; 4 bytes, big- or little-endian
 	beq.s	.nbe
 	ror.w	#8,d0
 	swap	d0
 	ror.w	#8,d0
 .nbe:	move.l	d0,(a0)+
-.nt:	move.l	a0,d6
+.nt:	move.b	#$80,(a0)		; the padding
+	move.l	a0,d6
 	lea	bs_Tail(a5),a1
 	sub.l	a1,d6			; d6 = the bytes to hash now
-	lea	bs_Mid(a5),a0
+	cmp.l	d7,d6
+	beq.s	.pdd
+	move.l	d6,d7			; a new length: zeros after it, then
+	lea	1(a0),a1		; the length in bits at the end of
+	lea	bs_Tail+128(a5),a6	; the block (or of a second one)
+.pz:	clr.b	(a1)+
+	cmp.l	a6,a1
+	blo.s	.pz
+	lea	bs_Tail+56(a5),a1
+	moveq	#56,d0
+	cmp.l	d0,d6
+	blo.s	.pl
+	lea	64(a1),a1
+.pl:	move.l	d5,d0
+	add.l	d6,d0
+	rol.l	#3,d0
+	moveq	#7,d1
+	and.l	d0,d1
+	move.l	d1,(a1)+
+	eor.l	d1,d0
+	move.l	d0,(a1)
+.pdd:	lea	bs_Mid(a5),a0
 	lea	bs_Work(a5),a1
 	moveq	#7,d0
 .cpw:	move.l	(a0)+,(a1)+
 	dbf	d0,.cpw
 	lea	bs_Work(a5),a0
 	lea	bs_Tail(a5),a1
-	move.l	d6,d0
-	move.l	d5,d1
-	add.l	d6,d1
-	bsr	Sha256Final
-	move.l	bs_Work(a5),d0
+	bsr	Sha256Block
+	moveq	#56,d0
+	cmp.l	d0,d6
+	blo.s	.h1
+	lea	bs_Work(a5),a0
+	lea	bs_Tail+64(a5),a1
+	bsr	Sha256Block
+.h1:	move.l	bs_Work(a5),d0
 	and.l	d3,d0
 	beq.s	.found
 	addq.l	#1,d2

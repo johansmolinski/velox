@@ -1352,21 +1352,17 @@ OutputRow:
 .c0:	moveq	#0,d4			; v
 .v:	cmp.l	d5,d4
 	bhs.s	.cd
+	moveq	#0,d1			; a2 = plane + v * bs * PW
+	move.b	jc_Sh(a5),d1
+	moveq	#8,d0
+	lsr.l	d1,d0			; (the block side)
+	mulu.l	d4,d0
+	mulu.l	jc_PW(a5),d0
+	move.l	jc_Plane(a5),a2
+	add.l	d0,a2
 	moveq	#0,d3			; block
 .b:	cmp.l	jc_BW(a5),d3
 	bhs.s	.vn
-	moveq	#0,d1			; to plane + v * bs * PW + b * bs
-	move.b	jc_Sh(a5),d1
-	moveq	#8,d2
-	lsr.l	d1,d2			; (the block side)
-	move.l	d4,d0
-	mulu.l	d2,d0
-	mulu.l	jc_PW(a5),d0
-	move.l	d3,d1
-	mulu.l	d2,d1
-	add.l	d1,d0
-	move.l	jc_Plane(a5),a2
-	add.l	d0,a2
 	move.l	a3,a0
 	moveq	#0,d0
 	move.b	jc_Tq(a5),d0
@@ -1374,6 +1370,11 @@ OutputRow:
 	moveq	#0,d2
 	move.b	jc_Sh(a5),d2
 	bsr	Idct
+	moveq	#0,d1			; + bs: the next block
+	move.b	jc_Sh(a5),d1
+	moveq	#8,d0
+	lsr.l	d1,d0
+	add.l	d0,a2
 	lea	128(a3),a3
 	addq.l	#1,d3
 	bra.s	.b

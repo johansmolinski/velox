@@ -161,8 +161,28 @@ its stack is big enough), while the page left comes back; then
 is never cached, nor retried on a new connection once begun (the file
 has its start). FTP does the same in its data hook, asking when the
 first data comes (a directory named without its `/` must not ask).
-Stopped (Esc, a link followed, the tab closed: TaskAbort runs the
-loader to its end) or failed, `DlEnd` deletes what came.
+Stopped or failed, `DlEnd` deletes what came.
+
+The tab's loader does not keep it: `DlDetach` (dl.s) hands it to a
+loader of its own, and the tab is free at once. That loader runs in a
+slot, `TAB_MAX + k`: a tab record and save area like a tab's (the
+template's globals), in no tab strip, so the scheduler (task.s loops
+over all `TAB_ALL` records, `TabLoader`) runs it as it runs a tab
+behind, and its TLS jobs and waits are a tab's. An HTTP body goes on
+from the connection handed over (a copy of the `Conn`: the tab's
+loader closes an empty one), read by `HttpBody`, the end of
+`HttpReadResponse`. An FTP file is fetched again: vecto.library's
+transfer cannot change hands, so the tab's transfer stops (and its
+session reconnects next time: an ABOR sent as the file ended leaves
+the replies one behind). The slot's entry `g_Dls+k` is shared: the
+event loop (`DlWork`) starts the slots handed over, frees those that
+ended (`TabDrop`), and shows their progress and messages
+(`g_DlMsg`) in the shown tab's status line when that one loads nothing.
+"Stop downloads" (Amiga-J), Ctrl-C when nothing else loads, and
+quitting (asked first) stop them: `TabDrop`'s TaskAbort runs the loader
+to its end. With no slot free (four), the tab's loader saves it as
+before. The ASL requester is modal: while it is open, the other
+downloads wait.
 
 ### ftp://
 

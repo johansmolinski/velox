@@ -15,7 +15,7 @@
 
 	xdef	TabSave,TabLoad,TabInit,TabSelect,TabRec,TabBase
 	xdef	TabTemplate,TabExit,TabNew,TabClose,TabShow,TabByName,TabQuit
-	xdef	TabCaption,TabNext,TabHistBase
+	xdef	TabCaption,TabNext,TabHistBase,TabLoader,TabSlot,TabDrop
 	xref	TaskInit,TaskExit,TaskAbort,NavGo,NavTabFree,LogEvent,GuiStatus
 	xref	GuiTabShown,GuiStripSync,PaintStrip
 
@@ -197,7 +197,7 @@ TabNeed:
 ;--------------------------------------------------------------------
 TabInit:
 	lea	g_Tabs(a4),a0
-	move.w	#TAB_MAX*TB_SIZEOF/2-1,d0
+	move.w	#TAB_ALL*TB_SIZEOF/2-1,d0
 .c:	clr.w	(a0)+
 	dbf	d0,.c
 	moveq	#1,d0
@@ -220,6 +220,20 @@ TabRec:
 	exg	d0,a0
 	add.l	a4,a0
 	lea	g_Tabs(a0),a0
+	rts
+
+; TabLoader - In: d0 = a tab or a download's slot (0 .. TAB_ALL-1);
+; Out: d0 = a0 = where its g_TabA .. g_TkEnd are, 0 if there is none
+; (CCR set; d1 kept)
+TabLoader:
+	cmp.l	g_TabIn(a4),d0
+	beq.s	.g
+	bsr.s	TabRec
+	move.l	tb_Save(a0),d0		; (none: not there; one not in G has
+	move.l	d0,a0			;  its save area)
+	rts
+.g:	lea	g_TabA(a4),a0
+	move.l	a0,d0
 	rts
 
 ; TabBase - In: d0 = tab; Out: a0 = where its g_TabA .. g_TkEnd are
@@ -375,7 +389,7 @@ TabTemplate:
 ;--------------------------------------------------------------------
 TabExit:
 	movem.l	d2,-(sp)
-	moveq	#TAB_MAX-1,d2
+	moveq	#TAB_ALL-1,d2
 .l:	move.l	d2,d0
 	bsr	TabRec
 	move.l	tb_Save(a0),a1
@@ -461,6 +475,41 @@ TabNew:
 .fail:	moveq	#-1,d0
 .x:	movem.l	(sp)+,d2-d3/a2-a3
 	tst.l	d0
+	rts
+
+;--------------------------------------------------------------------
+; TabSlot - (event loop) slot d0 (TAB_MAX + k: dl.s) gets a loader:
+; a tab's globals as a new tab's, in G, not shown and in no strip
+; Out: d0 = 0 if there was no memory (CCR set; the tab in G stays)
+;--------------------------------------------------------------------
+TabSlot:
+	movem.l	d2,-(sp)
+	move.l	d0,d2
+	tst.l	g_TabTpl(a4)
+	beq.s	.fail
+	tst.l	g_TabIn(a4)		; the one in G: away
+	bmi.s	.in
+	bsr	TabPut
+	beq.s	.x
+.in:	move.l	d2,d0
+	bsr	TabRec
+	move.w	#TB_SIZEOF/2-1,d0
+	move.l	a0,a1
+.c:	clr.w	(a1)+
+	dbf	d0,.c
+	move.l	g_TabIdNext(a4),tb_Id(a0)
+	move.l	g_TabIdNext(a4),g_TabId(a4)
+	addq.l	#1,g_TabIdNext(a4)
+	move.l	g_TabTpl(a4),a0
+	bsr	TabLoad
+	move.l	d2,g_TabIn(a4)
+	clr.l	g_TkStack(a4)
+	clr.l	g_TkState(a4)
+	moveq	#1,d0
+	move.l	d0,g_TabHidden(a4)
+	bra.s	.x
+.fail:	moveq	#0,d0
+.x:	movem.l	(sp)+,d2
 	rts
 
 ;--------------------------------------------------------------------
@@ -560,7 +609,8 @@ TabQuit:
 
 ; TabDrop - tab d0 goes: its load stops, it is freed, its record taken
 ; out; nothing is in G after (g_TabIn = -1), g_TabFront is the tab to
-; show then
+; show then.  (A download's slot, d0 >= TAB_MAX, too: its record is
+; cleared.)
 ; Out: d0 = 0 if it could not be brought in (CCR set)
 TabDrop:
 	movem.l	d2/a2,-(sp)
@@ -575,7 +625,17 @@ TabDrop:
 	move.l	a0,a2
 	move.l	tb_Save(a2),a1
 	EXEC	FreeVec
-	move.l	g_TabN(a4),d0		; the records after it: one down
+	cmp.l	#TAB_MAX,d2		; a download's slot: free again
+	blo.s	.tab
+	move.w	#TB_SIZEOF/2-1,d0
+.zs:	clr.w	(a2)+
+	dbf	d0,.zs
+	moveq	#-1,d0
+	move.l	d0,g_TabIn(a4)
+	clr.l	g_TabId(a4)
+	moveq	#1,d0
+	bra.s	.x
+.tab:	move.l	g_TabN(a4),d0		; the records after it: one down
 	subq.l	#1,d0
 	sub.l	d2,d0
 	mulu.w	#TB_SIZEOF/2,d0

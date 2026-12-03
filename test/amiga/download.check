@@ -13,4 +13,10 @@ p = os.path.join(d, "big")
 if not os.path.exists(p) or open(p, "rb").read() != big:
     print("saved file differs:", os.path.getsize(p) if os.path.exists(p) else "missing")
     fail = True
+p = os.path.join(d, "2")
+block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
+want = (block * 33)[:2 << 20]
+if not os.path.exists(p) or open(p, "rb").read() != want:
+    print("the chunked file differs:", os.path.getsize(p) if os.path.exists(p) else "missing")
+    fail = True
 sys.exit(1 if fail else 0)

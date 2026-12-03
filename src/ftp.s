@@ -22,7 +22,7 @@
 	xdef	FtpGet,FtpExit
 	xref	G,NetOpen,WaitSocket,GuiProgress,TaskWaitLock,LogEvent
 	xref	BufClear,BufAppend,BufAppendStr,BufAppendByte
-	xref	StrCopy,StrCopyN,StrIPrefix,FmtDec,DlWrite
+	xref	StrCopy,StrCopyN,StrIPrefix,FmtDec,DlWrite,DlDetach
 
 VX	MACRO
 	move.l	g_VxBase(a4),a6
@@ -92,6 +92,7 @@ FtpGet:
 .dir:	bsr	Listing
 	bne.s	.ok
 .again:	tst.l	g_DlFH(a4)		; (a download begun: not again)
+	bmi.s	.drop
 	bne.s	.err
 	move.l	g_FtpSess(a4),a0
 	tst.l	vxs_Connected(a0)
@@ -105,6 +106,10 @@ FtpGet:
 	dbf	d2,.try
 .err:	bsr	FtpError
 	bra.s	.fail
+.drop:	move.l	g_FtpSess(a4),a0	; stopped by DataHook (not wanted, or
+	VX	VxQuit			; fetched in the background): after
+	bra.s	.err			; an ABOR as the file ended, the
+					; replies would be one behind
 .redir:	lea	r_Url(a3),a0		; Location: the URL and a /
 	lea	r_Location(a3),a1
 	move.l	#URL_MAX-2,d0
@@ -202,13 +207,19 @@ WaitHook:
 ProgHook:
 	move.l	a4,-(sp)
 	lea	G,a4
-	tst.l	g_ProgressHook(a4)	; (a page load shows it)
-	beq.s	.x
 	move.l	vxs_Bytes(a0),d0
 	move.l	vxs_Total(a0),d1
+	move.l	g_DlSlot(a4),a0		; a download in the background:
+	tst.l	g_DlSlot(a4)		; its entry (dl.s)
+	bne.s	.dl
+	tst.l	g_ProgressHook(a4)	; (a page load shows it)
+	beq.s	.x
 	jsr	GuiProgress
 .x:	move.l	(sp)+,a4
 	rts
+.dl:	move.l	d0,dl_Bytes(a0)
+	move.l	d1,dl_Length(a0)
+	bra.s	.x
 
 ;--------------------------------------------------------------------
 ; (these use a5 = g_FtpMem)
@@ -357,6 +368,12 @@ DataHook:
 	clr.l	g_DlBytes(a4)
 	tst.l	d0
 	bmi.s	.stop
+	suba.l	a0,a0			; a download: fetched again in the
+	jsr	DlDetach		; background if it can (this one
+	beq.s	.go			; stops), else here
+	moveq	#-1,d0
+	move.l	d0,g_DlFH(a4)
+	bra.s	.stop
 .go:	move.l	a2,a1
 	move.l	d2,d0
 	tst.l	g_DlFH(a4)

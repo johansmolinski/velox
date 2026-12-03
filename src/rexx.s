@@ -300,7 +300,7 @@ CmStop:	jsr	NavStop
 	bra	Ok
 CmHome:	jsr	NavHome
 	bra	Ok
-CmQuit:	moveq	#1,d0
+CmQuit:	moveq	#2,d0			; (2: no questions, dl.s)
 	move.l	d0,g_Quit(a4)
 	bra	Ok
 CmGetUrl:

@@ -224,17 +224,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif p.startswith("/huge/"):
             # /huge/N: N MB of /big's pattern (more than the Amiga's RAM:
             # a download goes to its file as it comes), sent as it is made
-            n = int(p[len("/huge/"):]) << 20
+            # (/huge/N?chunked: in chunks, no length)
+            chunked = p.endswith("?chunked")
+            n = int(p[len("/huge/"):].split("?")[0]) << 20
             block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
-            self.send_header("Content-Length", str(n))
+            if chunked:
+                self.send_header("Transfer-Encoding", "chunked")
+            else:
+                self.send_header("Content-Length", str(n))
             self.end_headers()
             try:
                 while n > 0:
                     k = min(n, len(block))
-                    self.wfile.write(block[:k])
+                    if chunked:
+                        self.wfile.write(b"%x\r\n" % k + block[:k] + b"\r\n")
+                    else:
+                        self.wfile.write(block[:k])
                     n -= k
+                if chunked:
+                    self.wfile.write(b"0\r\n\r\n")
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
         elif p == "/attach":

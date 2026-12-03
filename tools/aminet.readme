@@ -80,5 +80,8 @@ and files of the formats Velox decodes whatever type the server says.
 It is fetched once, and Amiga+S saves it. A file to download (not a
 page or an image, or sent as an attachment) is asked for first, the
 page staying, and then written as it comes, over http, https and ftp:
-files larger than the Amiga's memory can be saved. Esc stops a
-download and deletes what came of it. JSON and XML are shown as text.
+files larger than the Amiga's memory can be saved. Downloads go on in
+the background (up to four), the tab free at once; the status line
+shows their progress. Project/Stop downloads (Amiga+J) stops them and
+deletes what came; quitting while one goes on asks first. JSON and XML
+are shown as text.

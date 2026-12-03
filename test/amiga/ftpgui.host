@@ -53,7 +53,9 @@ try:
         raise AssertionError(saved)
     if [x for x in lines if x.startswith("page ftp://127.0.0.1:2121/pub/big.bin")]:
         raise AssertionError("a page was made of it")
-    step("big.bin saved")
+    if not [x for x in lines if x.startswith("dlbg VELOX:r/big.bin")]:
+        raise AssertionError("not in the background")
+    step("big.bin saved (in the background)")
     a.key("ctrl+q")
     step("ok")
 except Exception as e:

@@ -598,6 +598,25 @@ tb_DrawnBusy	rs.l	1		; ... and if it shows it loading
 tb_Fav		rs.l	1		; its page's icon (ImageInfo) or 0
 tb_DrawnFav	rs.l	1		; ... the one the strip shows
 TB_SIZEOF	rs.b	0
+; A download in the background (dl.s) has a loader of its own: a tab
+; record and save area TAB_MAX + k, not in the tab strip, and g_Dls+k.
+DL_MAX		equ	4
+TAB_ALL		equ	TAB_MAX+DL_MAX
+DL_QUEUED	equ	1		; dl_State: handed over, to be started
+DL_RUN		equ	2		; ... its loader runs
+DL_DONE		equ	3		; ... it ended (its slot to be freed)
+	RSRESET
+dl_State	rs.l	1		; 0: free
+dl_Conn		rs.l	1		; HTTP: the connection, the body next;
+					; 0: fetched again (FTP)
+dl_FH		rs.l	1		; the file
+dl_Length	rs.l	1		; its length, -1 not known
+dl_Chunked	rs.l	1		; (the response's r_Chunked, r_ConnHdr)
+dl_ConnHdr	rs.l	1
+dl_Bytes	rs.l	1		; bytes so far
+dl_Path		rs.b	256		; the file's path
+dl_Url		rs.b	URL_MAX
+DL_SIZEOF	rs.b	0
 ; A save area begins with g_TabA .. g_TkEnd as they are in G: the
 ; scheduler reads any tab's loader state at x-g_TabA(area) (tabs.s).
 
@@ -803,6 +822,7 @@ g_DlFH		rs.l	1		; a download streamed into this file
 g_DlBytes	rs.l	1		; ... bytes written so far
 g_DlAttach	rs.l	1		; Content-Disposition: attachment
 g_DlAsked	rs.l	1		; FTP: NavHead asked for this file
+g_DlSlot	rs.l	1		; a download's slot: its g_Dls entry
 g_DlDisp	rs.b	108		; ... its filename= (or empty)
 g_DlPath	rs.b	256		; the file saved to (drawer and name)
 g_DownloadName	rs.b	108
@@ -1295,8 +1315,8 @@ g_UrlShow	rs.b	URL_MAX		; a URL as shown (without them)
 g_UrlBase	rs.b	URL_MAX		; url.s: a base URL without them
 g_TkT0		rs.l	1		; (profiling: task.s TaskGap)
 g_TkWhere	rs.l	1
-; tabs (tabs.s)
-g_Tabs		rs.b	TAB_MAX*TB_SIZEOF
+; tabs (tabs.s); then the downloads' slots (dl.s: TAB_MAX + k)
+g_Tabs		rs.b	TAB_ALL*TB_SIZEOF
 g_TabN		rs.l	1		; tabs
 g_TabIn		rs.l	1		; the one in G
 g_TabFront	rs.l	1		; the one shown
@@ -1306,6 +1326,12 @@ g_TabId		rs.l	1		; the tb_Id of the one in G (locks)
 g_TabIdNext	rs.l	1		; ... the next one made
 g_TabTpl	rs.l	1		; a new tab's globals (a save area)
 g_TabArg	rs.b	TAB_NAME	; a tab's name, passed (TabNew)
+; downloads going on in the background (dl.s)
+g_Dls		rs.b	DL_MAX*DL_SIZEOF
+g_DlCount	rs.l	1		; entries in use
+g_DlMsg		rs.b	STATUS_MAX	; a download's message, for the shown tab
+g_DlMsgNew	rs.l	1		; ... not shown yet
+g_DlShowT	rs.l	1		; its progress last shown (ticks)
 g_EdWid		rs.w	256		; edit.s: the width of each character,
 g_EdWFont	rs.l	1		; ... in this font | soft << 8, + 1
 g_Visits	rs.l	1		; visits.s: the pages visited (latest first),

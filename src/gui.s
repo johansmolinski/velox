@@ -38,6 +38,7 @@
 	xref	RexxMenus,RexxRun,RexxMenuFree
 	xdef	GuiAnimTick,GuiAnimFind
 	xref	TaskPick,TabSelect,TabNew,TabClose,TabNext,TabShow,TabQuit,TabCaption
+	xref	DlWork,DlStopAll,DlQuitOk
 	xref	DropInit,DropExit,DropUpdate,DropCheck,DropClick,DropChosen,UrlHook
 	xdef	GetPen
 	xref	TabBase,TabRec
@@ -3951,6 +3952,7 @@ GuiEventLoop:
 	bne	.x
 	jsr	AnimCheck		; (blink, marquees: a step)
 	jsr	RexxCheck		; (ARexx commands)
+	jsr	DlWork			; (downloads: started, ended, shown)
 	bsr	FrontWork		; something for the shown tab?
 	beq.s	.run
 	move.l	g_TabFront(a4),d0
@@ -4029,10 +4031,19 @@ GuiEventLoop:
 	move.l	g_TabFront(a4),d0
 	jsr	TabSelect
 	jsr	TaskBusy
+	bne.s	.stop
+	tst.l	g_DlCount(a4)		; (then the downloads, then Velox)
 	beq.s	.x
-	jsr	NavStop
+	jsr	DlStopAll
 	bra	.loop
-.x:	jsr	TabQuit			; (each tab's load unwinds:
+.stop:	jsr	NavStop
+	bra	.loop
+.x:	jsr	DlQuitOk		; downloads going on: quit all the same?
+	bne.s	.quit
+	clr.l	g_Quit(a4)
+	bra	.loop
+.quit:	jsr	DlStopAll		; (their files deleted)
+	jsr	TabQuit			; (each tab's load unwinds:
 	jsr	TaskAbort		;  connections close)
 	jsr	ImagesQuit		; (and its decoder ends)
 	movem.l	(sp)+,d2-d7/a2
@@ -5082,6 +5093,7 @@ MA_NEWTAB	equ	13
 MA_CLOSETAB	equ	14
 MA_NEXTTAB	equ	15
 MA_PREVTAB	equ	16
+MA_STOPDL	equ	17
 MenuActions:
 	dc.w	ActivateUrl-MenuActions,MenuSave-MenuActions
 	dc.w	GuiAbout-MenuActions,MenuQuit-MenuActions
@@ -5092,8 +5104,10 @@ MenuActions:
 	dc.w	MenuSource-MenuActions
 	dc.w	MenuNewTab-MenuActions,MenuCloseTab-MenuActions
 	dc.w	MenuNextTab-MenuActions,MenuPrevTab-MenuActions
+	dc.w	MenuStopDl-MenuActions
 
 MenuSave:	jmp	SaveDownload
+MenuStopDl:	jmp	DlStopAll
 MenuAddBm:	jmp	BookmarkAdd
 MenuBookmarks:	jmp	BookmarksShow
 MenuFind:	jmp	FindStart
@@ -5695,6 +5709,7 @@ NewMenus:
 	NM	NM_TITLE,MProject,0,0
 	NM	NM_ITEM,MOpen,KeyL,MA_OPEN
 	NM	NM_ITEM,MSave,KeyS,MA_SAVE
+	NM	NM_ITEM,MStopDl,KeyJ,MA_STOPDL
 	NM	NM_ITEM,MFind,KeySlash,MA_FIND
 	NM	NM_ITEM,MCopy,KeyC,MA_COPY
 	NM	NM_ITEM,MSource,KeyU,MA_SOURCE
@@ -5720,6 +5735,7 @@ NewMenus:
 MProject:	dc.b	"Project",0
 MOpen:		dc.b	"Open location",0
 MSave:		dc.b	"Save file...",0
+MStopDl:	dc.b	"Stop downloads",0
 MAbout:		dc.b	"About...",0
 MQuit:		dc.b	"Quit",0
 MNavigate:	dc.b	"Navigate",0
@@ -5737,6 +5753,7 @@ MCloseTab:	dc.b	"Close tab",0
 MNextTab:	dc.b	"Next tab",0
 MPrevTab:	dc.b	"Previous tab",0
 KeyT:		dc.b	"T",0
+KeyJ:		dc.b	"J",0
 KeyW:		dc.b	"W",0
 KeyDot:		dc.b	".",0
 KeyComma:	dc.b	",",0

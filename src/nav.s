@@ -17,7 +17,7 @@
 	xref	ProfRead,ProfLog
 	ENDC
 	xdef	NavRefresh,PageFixups,CopyAddress,ViewSource,FragCheck
-	xdef	NavTabFree,NavTarget,NavIsHome,UrlHash
+	xdef	NavTabFree,NavTarget,NavIsHome,UrlHash,DlEnd,DlSay
 	xref	PicInfo,StrIFind
 	xref	FormCopy,VisitAdd,ToLower
 	xref	TabNew,TabShow,TabByName,FrTargetOf,KeepFreeAll,PageFree,DcImgFree
@@ -1835,6 +1835,20 @@ SavedMsg:
 	move.l	#STATUS_MAX-20,d0
 	jsr	StrCopyN
 	lea	g_StatusBuf(a4),a0
+	; fall through
+
+; DlSay - status message a0: the tab's, or (a download in the
+; background: dl.s) the shown tab's, once the event loop has it there
+DlSay:
+	tst.l	g_DlSlot(a4)
+	beq	GuiStatusJ
+	lea	g_DlMsg(a4),a1
+	move.l	#STATUS_MAX-1,d0
+	jsr	StrCopyN
+	moveq	#1,d0
+	move.l	d0,g_DlMsgNew(a4)
+	rts
+GuiStatusJ:
 	jmp	GuiStatus
 
 ;--------------------------------------------------------------------
@@ -1966,8 +1980,8 @@ NavHead:
 .x:	movem.l	(sp)+,d2
 	rts
 
-; DlEnd - (NavLoad) a download ended (d0 = the status: 200 all of it):
-; its file closed, or deleted if it is not whole
+; DlEnd - (NavLoad, dl.s DlRun) a download ended (d0 = the status: 200
+; all of it): its file closed, or deleted if it is not whole
 DlEnd:
 	movem.l	d2,-(sp)
 	move.l	d0,d2
@@ -2010,8 +2024,10 @@ DlEnd:
 	move.l	#STATUS_MAX-40,d0
 	jsr	StrCopyN
 	lea	g_StatusBuf(a4),a0
-.st:	jsr	GuiStatus
+.st:	bsr	DlSay
 .x:	tst.l	g_Quit(a4)
+	bne.s	.q
+	tst.l	g_DlSlot(a4)		; (in the background: no page)
 	bne.s	.q
 	jsr	GuiUnblank
 .q:	movem.l	(sp)+,d2

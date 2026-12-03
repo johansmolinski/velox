@@ -29,7 +29,7 @@
 	xdef	TaskInit,TaskExit,TaskStart,TaskResume,TaskAbort,TaskBusy
 	xdef	TaskYield,TaskPoll,TaskWaitSock,TaskWaitSig,TaskLoopWait,TaskNow
 	xdef	TaskPick,TaskWaitLock
-	xref	TabBase,TabRec
+	xref	TabBase,TabRec,TabLoader
 	xref	ViewSelect
 	IFD	PROFILE
 	xref	LogEvent
@@ -313,11 +313,12 @@ TaskWaitSig:
 ;--------------------------------------------------------------------
 TaskPick:
 	movem.l	d2-d3,-(sp)
-	move.l	g_TabN(a4),d2
+	move.l	#TAB_ALL,d2		; (the downloads' slots too)
 .l:	subq.l	#1,d2			; the locks
 	bmi.s	.front
 	move.l	d2,d0
-	jsr	TabBase
+	jsr	TabLoader
+	beq.s	.l
 	cmp.l	#LS_LOCK,g_TkState-g_TabA(a0)
 	bne.s	.l
 	move.l	g_TkLock-g_TabA(a0),a1
@@ -331,17 +332,18 @@ TaskPick:
 	cmp.l	#LS_RUN,g_TkState-g_TabA(a0)
 	beq.s	.got
 	moveq	#0,d3			; the others, from g_TabRR on
-.o:	cmp.l	g_TabN(a4),d3
+.o:	cmp.l	#TAB_ALL,d3
 	bhs.s	.none
 	move.l	g_TabRR(a4),d0
 	add.l	d3,d0
-	divul.l	g_TabN(a4),d1:d0
-	move.l	d1,d0
+	divul.l	#TAB_ALL,d1:d0
+	move.l	d1,d0			; (d1: the one, kept)
 	addq.l	#1,d3
-	jsr	TabBase
+	jsr	TabLoader
+	beq.s	.o
 	cmp.l	#LS_RUN,g_TkState-g_TabA(a0)
 	bne.s	.o
-	move.l	d0,d1
+	move.l	d1,d0
 	addq.l	#1,d1
 	move.l	d1,g_TabRR(a4)
 	bra.s	.got
@@ -370,11 +372,12 @@ TaskLoopWait:
 	move.l	#NET_TIMEOUT+1,d6	; d6 = seconds to wait at most
 	moveq	#0,d3			; d3 = received (none if one timed out)
 	moveq	#0,d4			; d4 = 1: one timed out
-	move.l	g_TabN(a4),d7
-.t:	subq.l	#1,d7			; each tab's waits
-	bmi	.wait
+	move.l	#TAB_ALL,d7
+.t:	subq.l	#1,d7			; each tab's waits (and the
+	bmi	.wait			; downloads')
 	move.l	d7,d0
-	jsr	TabBase
+	jsr	TabLoader
+	beq.s	.t
 	move.l	a0,a2
 	move.l	g_TkState-g_TabA(a2),d0
 	cmp.l	#LS_SIG,d0
@@ -437,11 +440,12 @@ TaskLoopWait:
 	SOCK	WaitSelect
 	move.l	(sp)+,d3		; signals received
 	move.l	d0,d4			; d4 = sockets ready, -1 error
-.got:	move.l	g_TabN(a4),d7		; who is ready now
+.got:	move.l	#TAB_ALL,d7		; who is ready now
 .r:	subq.l	#1,d7
 	bmi.s	.x
 	move.l	d7,d0
-	jsr	TabBase
+	jsr	TabLoader
+	beq.s	.r
 	move.l	a0,a2
 	move.l	g_TkState-g_TabA(a2),d0
 	cmp.l	#LS_SIG,d0

@@ -27,13 +27,21 @@ try:
         raise AssertionError("received before the requester was answered")
     a.key("Return")             # accept "big" in VELOX:r
     lines = wait_log(log, "saved VELOX:")   # (not pfsaved)
-    recv = [l for l in lines if l.startswith("recv ")]
-    if len(recv) < 2:
-        raise AssertionError("no progress shown: %r" % recv)
-    step("progress shown (%s)" % recv[-1])
-    step([l for l in lines if l.startswith("saved ")][-1])
+    if not [l for l in lines if l.startswith("dlbg VELOX:r/big")]:
+        raise AssertionError("not in the background")
+    step("in the background: " + [l for l in lines if l.startswith("saved ")][-1])
     if [l for l in lines if l.startswith("page ")]:
         raise AssertionError("a page was made of it")
+    # chunked (no length): the same
+    a.key("ctrl+l")
+    a.key("amiga+x")
+    a.type("http://127.0.0.1:8080/huge/2?chunked")
+    a.key("Return")
+    wait_log(log, "saveas 2", timeout=30)
+    time.sleep(2)
+    a.key("Return")
+    lines = wait_log(log, "saved VELOX:", 2, timeout=120)
+    step("chunked: " + [l for l in lines if l.startswith("saved ")][-1])
     a.key("ctrl+q")
     step("ok")
 except Exception as e:

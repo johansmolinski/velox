@@ -8,14 +8,14 @@
 
 	include	"velox.i"
 
-	xdef	HttpGet,HttpReadResponse,HttpCloseKept,DlWrite
+	xdef	HttpGet,HttpReadResponse,HttpCloseKept,DlWrite,HttpBody
 	xref	CacheStore,DcStore
 	xref	ParseDate,DcNow
 	xref	UrlParse,UrlResolve
 	xref	ConnOpen,ConnClose,ConnWrite,ConnRead,ConnReadLine
 	xref	BufAppend,BufAppendByte,BufAppendStr,BufClear,BufReserve
 	xref	StrCopyN,StrIPrefix,StrIFind,SkipSpace,ParseDec,ParseHex,FmtDec
-	xref	CookieSet,CookieHeader,FtpGet
+	xref	CookieSet,CookieHeader,FtpGet,DlDetach
 
 	section	code,code
 
@@ -737,10 +737,40 @@ HttpReadResponse:
 	move.l	d0,g_DlFH(a4)		; (-1: not wanted, NavLoad says so)
 	clr.l	g_DlBytes(a4)
 	tst.l	d0
-	bpl.s	.nohook
-	SETERR	ERR_ABORT
-	bra	.fail
+	bmi.s	.nodl
+	move.l	a2,a0			; a download: in the background if
+	jsr	DlDetach		; it can (the connection goes with
+	beq.s	.nohook			; it), else here
+	moveq	#-1,d0			; (gone: NavLoad has said so)
+	move.l	d0,g_DlFH(a4)
+.nodl:	SETERR	ERR_ABORT
+	bra.s	.fail
 .nohook:
+	bsr.s	RespBody
+.x:	movem.l	(sp)+,d2/a2-a3
+	rts
+.proto:	SETERR	ERR_PROTOCOL
+.fail:	moveq	#0,d0
+	bra.s	.x
+
+;--------------------------------------------------------------------
+; HttpBody - (a download's loader, dl.s) the body of the response in
+; g_Resp (r_Status, r_Length, r_Chunked and r_ConnHdr as its headers
+; said) from connection a0
+; Out: d0 = the status, 0 on failure (g_Error set)
+;--------------------------------------------------------------------
+HttpBody:
+	movem.l	d2/a2-a3,-(sp)
+	move.l	a0,a2
+	lea	g_Resp(a4),a3
+	bsr.s	RespBody
+	movem.l	(sp)+,d2/a2-a3
+	tst.l	d0
+	rts
+
+; RespBody - (a2 = Conn, a3 = Resp: its headers read) the body
+; Out: d0 = the status, 0 on failure (g_Error set)
+RespBody:
 	move.l	r_Status(a3),d0
 	cmp.l	#204,d0
 	beq.s	.done
@@ -782,11 +812,10 @@ HttpReadResponse:
 	move.l	d0,r_Reuse(a3)
 .noreuse:
 	move.l	r_Status(a3),d0
-.x:	movem.l	(sp)+,d2/a2-a3
 	rts
 .proto:	SETERR	ERR_PROTOCOL
 .fail:	moveq	#0,d0
-	bra.s	.x
+	rts
 
 ; Freshness - (a3 = Resp) no max-age given: until Expires, or (as
 ; browsers do) for a tenth of the time since Last-Modified (that of the

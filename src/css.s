@@ -3266,6 +3266,8 @@ CssMatch:
 	move.l	n_Parent(a5),a0		; what its ancestors have (TryBucket)
 	bsr	AncOf
 	movem.l	d0-d1,g_CssAncP(a4)
+	tst.l	n_Data(a5)		; no attributes: no id, no class
+	beq.s	.nocl
 	; id bucket
 	move.l	a5,a0
 	lea	AnId(pc),a1
@@ -3360,6 +3362,8 @@ CssMatch:
 	bra.s	.so
 .inline:
 	moveq	#0,d4			; style="" declarations
+	tst.l	n_Data(a5)
+	beq.s	.list
 	move.l	a5,a0
 	lea	AnStyle(pc),a1
 	jsr	DomGetAttr
@@ -3405,25 +3409,31 @@ NoMatches:	dc.w	0,0
 ; TryBucket - test the rules of a bucket against the element a5
 ; In: a0 = first rule of the bucket
 TryBucket:
-	movem.l	a2,-(sp)
+	move.l	a0,d0			; (an empty one)
+	beq.s	.r
+	movem.l	d2-d4/a2,-(sp)
 	move.l	a0,a2
+	moveq	#0,d2			; d2:d3 = what its ancestors lack
+	moveq	#0,d3			; (tests: without the filter, none)
+	tst.l	g_CssNoAnc(a4)
+	bne.s	.w
+	movem.l	g_CssAncP(a4),d2-d3
+	not.l	d2
+	not.l	d3
+.w:	move.l	g_LayW(a4),d4		; d4 = the width (media queries)
 .l:	move.l	a2,d0
 	beq.s	.x
-	move.l	g_LayW(a4),d0	; media query width range
-	cmp.w	cs_MqMin(a2),d0
+	cmp.w	cs_MqMin(a2),d4		; media query width range
 	blt.s	.n
-	cmp.w	cs_MqMax(a2),d0
+	cmp.w	cs_MqMax(a2),d4
 	bgt.s	.n
-	tst.l	g_CssNoAnc(a4)		; (tests: without the filter)
-	bne.s	.m
-	movem.l	g_CssAncP(a4),d0-d1	; what its ancestors must have:
-	not.l	d0			; there?  (needs & ~has = 0)
-	not.l	d1
-	and.l	cs_Anc(a2),d0
-	and.l	cs_Anc+4(a2),d1
-	or.l	d1,d0
+	move.l	cs_Anc(a2),d0		; what its ancestors must have:
+	and.l	d2,d0			; there?  (needs & ~has = 0)
 	bne.s	.n
-.m:	move.l	a5,a0
+	move.l	cs_Anc+4(a2),d0
+	and.l	d3,d0
+	bne.s	.n
+	move.l	a5,a0
 	move.l	cs_Sel(a2),a1
 	bsr	MatchSelector
 	beq.s	.n
@@ -3435,8 +3445,8 @@ TryBucket:
 	addq.l	#1,g_CssNMatch(a4)
 .n:	move.l	cs_Next(a2),a2
 	bra.s	.l
-.x:	movem.l	(sp)+,a2
-	rts
+.x:	movem.l	(sp)+,d2-d4/a2
+.r:	rts
 
 ;--------------------------------------------------------------------
 ; MatchSelector - does a complex selector match an element?
@@ -3521,16 +3531,18 @@ PrevElement:
 ; MatchCompound - In: a0 = node, a1 = compound; Out: Z clear if match
 ;--------------------------------------------------------------------
 MatchCompound:
-	movem.l	a2-a3,-(sp)
+	cmp.b	#DN_ELEMENT,n_Type(a0)	; (most fail here: before the saves)
+	bne.s	.no0
+	move.w	cm_Tag(a1),d0
+	beq.s	.tagok
+	cmp.w	n_Tag(a0),d0
+	beq.s	.tagok
+.no0:	moveq	#0,d0
+	rts
+.tagok:	movem.l	a2-a3,-(sp)
 	move.l	a0,a2
 	move.l	a1,a3
-	cmp.b	#DN_ELEMENT,n_Type(a2)
-	bne	.no
-	move.w	cm_Tag(a3),d0
-	beq.s	.tagok
-	cmp.w	n_Tag(a2),d0
-	bne	.no
-.tagok:	move.l	cm_Id(a3),d0
+	move.l	cm_Id(a3),d0
 	beq.s	.idok
 	move.l	a2,a0
 	lea	AnId(pc),a1

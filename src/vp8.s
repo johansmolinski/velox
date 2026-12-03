@@ -208,8 +208,8 @@ Memory:
 	add.l	d1,d5
 	move.l	d5,(a0)+		; V
 	add.l	d1,d5
-	move.l	d5,(a0)+		; YUV -> RGB: 5 x 256 words, then U
-	add.l	#2560,d5		; and V of a row of pixels
+	move.l	d5,(a0)+		; YUV -> RGB: 5 x 256 words, then V
+	add.l	#2560,d5		; and U (words) of a row of pixels
 	add.l	g_8YS(a4),d5
 	add.l	g_8YS(a4),d5
 	move.l	d5,(a0)+		; clip: 1024 bytes (CLIP_0)
@@ -2732,20 +2732,11 @@ ToARGB:
 	add.l	d5,a0
 	move.l	g_8U(a4),a1
 	add.l	d6,a1
-	move.l	g_8Rgb(a4),a2		; (the row of U after the tables)
+	move.l	g_8Rgb(a4),a2		; (the row of V, U after the tables)
 	lea	2560(a2),a2
 	move.l	a2,-(sp)
 	bsr	UpLine
-	move.l	g_8V(a4),a0
-	add.l	d5,a0
-	move.l	g_8V(a4),a1
-	add.l	d6,a1
-	move.l	(sp),a2
-	add.l	g_8YS(a4),a2
-	bsr	UpLine
-	move.l	(sp)+,a1		; a1 = U, a2 = V of each pixel
-	move.l	a1,a2
-	add.l	g_8YS(a4),a2
+	move.l	(sp)+,a1		; a1 = V << 8 | U of each pixel
 	move.l	d7,d0			; a0 = Y row
 	mulu.l	g_8YS(a4),d0
 	move.l	g_8Y(a4),a0
@@ -2758,11 +2749,11 @@ ToARGB:
 	subq.l	#1,d6
 	moveq	#0,d0			; (bytes: the rest stays 0)
 	moveq	#0,d3
-	moveq	#0,d4
 .px:	move.b	(a0)+,d0
 	move.w	(a5,d0.w*2),d2		; d2 = Y term
-	move.b	(a1)+,d3		; d3 = U
-	move.b	(a2)+,d4		; d4 = V
+	move.w	(a1)+,d4
+	move.b	d4,d3			; d3 = U
+	lsr.w	#8,d4			; d4 = V
 	moveq	#-1,d1
 	move.w	512(a5,d4.w*2),d5	; R = Y + V
 	add.w	d2,d5
@@ -2786,64 +2777,84 @@ ToARGB:
 .x:	movem.l	(sp)+,d2-d7/a2-a3/a5-a6
 	rts
 
-; UpLine - one row of upsampled chroma (g_8W samples) to a2 from the
-; nearer row a0 and the farther row a1 of chroma samples (libwebp's
-; arithmetic, so that the result is the same)
+; UpLine - one row of upsampled chroma (g_8W pixels) to a2 (words: V
+; << 8 | U) from the nearer row a0 and the farther row a1 of U samples
+; and the same rows of V.  libwebp's arithmetic, U and V together in a
+; register as it does: V in the high word, U in the low one (what the
+; shifts bring into the low word's high byte is dropped)
+UVSTORE	MACRO				; (a2)+ = V << 8 | U of d0
+	lsl.w	#8,d0
+	lsr.l	#8,d0
+	move.w	d0,(a2)+
+	ENDM
 UpLine:
-	movem.l	d2-d7/a2,-(sp)
-	moveq	#0,d2			; x = 0: (3 near + far + 2) >> 2
+	movem.l	d2-d7/a3/a5,-(sp)
+	move.l	g_8V(a4),d0		; a3/a5 = the rows of V
+	sub.l	g_8U(a4),d0
+	lea	(a0,d0.l),a3
+	lea	(a1,d0.l),a5
+	moveq	#0,d2			; d2 = near[x - 1], d3 = far[x - 1]
+	move.b	(a3)+,d2
+	swap	d2
 	move.b	(a0)+,d2
 	moveq	#0,d3
+	move.b	(a5)+,d3
+	swap	d3
 	move.b	(a1)+,d3
-	move.w	d2,d0
-	add.w	d0,d0
-	add.w	d2,d0
-	add.w	d3,d0
-	addq.w	#2,d0
-	lsr.w	#2,d0
-	move.b	d0,(a2)+
+	move.l	d2,d0			; x = 0: (3 near + far + 2) >> 2
+	add.l	d0,d0
+	add.l	d2,d0
+	add.l	d3,d0
+	add.l	#$00020002,d0
+	lsr.l	#2,d0
+	UVSTORE
 	moveq	#0,d4
 	moveq	#0,d5
+	move.l	#$00080008,d6
 	move.l	g_8W(a4),d7		; pairs: x = 1 .. (W - 1) / 2
 	subq.l	#1,d7
 	lsr.l	#1,d7
 	bra.s	.pe
-.p:	move.b	(a0)+,d4		; near[x], far[x]
+.p:	move.b	(a3)+,d4		; near[x], far[x]
+	swap	d4
+	move.b	(a0)+,d4
+	move.b	(a5)+,d5
+	swap	d5
 	move.b	(a1)+,d5
-	move.w	d2,d1			; avg = near[x-1] + near[x] +
-	add.w	d3,d1			;	far[x-1] + far[x] + 8
-	add.w	d4,d1
-	add.w	d5,d1
-	addq.w	#8,d1
-	move.w	d4,d0			; 2x-1: ((avg + 2 (near[x] +
-	add.w	d3,d0			; far[x-1])) >> 3 + near[x-1]) >> 1
-	add.w	d0,d0
-	add.w	d1,d0
-	lsr.w	#3,d0
-	add.w	d2,d0
-	lsr.w	#1,d0
-	move.b	d0,(a2)+
-	move.w	d2,d0			; 2x: ((avg + 2 (near[x-1] +
-	add.w	d5,d0			; far[x])) >> 3 + near[x]) >> 1
-	add.w	d0,d0
-	add.w	d1,d0
-	lsr.w	#3,d0
-	add.w	d4,d0
-	lsr.w	#1,d0
-	move.b	d0,(a2)+
-	move.w	d4,d2
-	move.w	d5,d3
+	move.l	d2,d1			; avg = near[x-1] + near[x] +
+	add.l	d3,d1			;	far[x-1] + far[x] + 8
+	add.l	d4,d1
+	add.l	d5,d1
+	add.l	d6,d1
+	move.l	d4,d0			; 2x-1: ((avg + 2 (near[x] +
+	add.l	d3,d0			; far[x-1])) >> 3 + near[x-1]) >> 1
+	add.l	d0,d0
+	add.l	d1,d0
+	lsr.l	#3,d0
+	add.l	d2,d0
+	lsr.l	#1,d0
+	UVSTORE
+	move.l	d2,d0			; 2x: ((avg + 2 (near[x-1] +
+	add.l	d5,d0			; far[x])) >> 3 + near[x]) >> 1
+	add.l	d0,d0
+	add.l	d1,d0
+	lsr.l	#3,d0
+	add.l	d4,d0
+	lsr.l	#1,d0
+	UVSTORE
+	move.l	d4,d2
+	move.l	d5,d3
 .pe:	dbf	d7,.p
 	btst	#0,g_8W+3(a4)		; an even width: the last pixel
 	bne.s	.x
-	move.w	d2,d0
-	add.w	d0,d0
-	add.w	d2,d0
-	add.w	d3,d0
-	addq.w	#2,d0
-	lsr.w	#2,d0
-	move.b	d0,(a2)+
-.x:	movem.l	(sp)+,d2-d7/a2
+	move.l	d2,d0
+	add.l	d0,d0
+	add.l	d2,d0
+	add.l	d3,d0
+	add.l	#$00020002,d0
+	lsr.l	#2,d0
+	UVSTORE
+.x:	movem.l	(sp)+,d2-d7/a3/a5
 	rts
 
 	include	"vp8tab.i"

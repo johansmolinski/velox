@@ -23,7 +23,7 @@
 	xref	LayPoll
 	xref	LineReset,AddRun,LayRunPtr,LayRunCount,ApplyPendingMargin
 	xref	Measure,DomGetAttr,ParseDec,FormIsControl,FormControlSize
-	xref	ClearFloats,LayoutRange,BorderRects
+	xref	ClearFloats,LayoutRange,BorderRects,ShiftRuns
 
 MAXCOLS		equ	48
 MAXSPANS	equ	32		; colspan cells applied after the others
@@ -806,21 +806,15 @@ TableHeight:
 ; StretchRow - the tallest row d0 px taller: the runs below it lower,
 ; its cells' boxes taller
 StretchRow:
-	movem.l	d2-d4,-(sp)
+	movem.l	d2/d4,-(sp)
 	move.l	d0,d2
 	tst.l	tb_BestH(a3)		; (no rows)
 	beq.s	.x
-	jsr	LayRunCount
-	move.l	d0,d3
-	move.l	tb_BestEnd(a3),d4
-.a:	cmp.l	d3,d4			; below it: lower
-	bhs.s	.b
-	move.l	d4,d0
-	jsr	LayRunPtr
-	add.l	d2,ru_Y(a0)
-	addq.l	#1,d4
-	bra.s	.a
-.b:	move.l	tb_BestRun(a3),d4	; its cells' backgrounds, outlines
+	jsr	LayRunCount		; below it: lower
+	move.l	d0,d1
+	move.l	tb_BestEnd(a3),d0
+	jsr	ShiftRuns
+	move.l	tb_BestRun(a3),d4	; its cells' backgrounds, outlines
 .c:	cmp.l	tb_BestEnd(a3),d4
 	bhs.s	.x
 	move.l	d4,d0
@@ -840,7 +834,7 @@ StretchRow:
 	add.w	d2,ru_H(a0)
 .n:	addq.l	#1,d4
 	bra.s	.c
-.x:	movem.l	(sp)+,d2-d4
+.x:	movem.l	(sp)+,d2/d4
 	rts
 
 ; BoxRun - a table-wide RECT/BOX run at the table top

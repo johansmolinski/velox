@@ -596,7 +596,7 @@ PlaceLine:
 	movem.l	(sp)+,d2-d7/a2
 	rts
 
-; ShiftRuns - runs d0 .. d1 - 1 lower by d2 (grid.s too)
+; ShiftRuns - runs d0 .. d1 - 1 lower by d2 (grid.s, table.s too)
 ShiftRuns:
 	sub.l	d0,d1			; d1 = how many
 	bls.s	.x

@@ -1057,9 +1057,9 @@ Coeffs:
 	moveq	#0,d0			; p = probabilities of band(n), ctx
 	move.b	BandOff(pc,d5.l),d0
 	lea	(a1,d0.l),a0
-	move.l	d6,d0
-	mulu.w	#11,d0
-	add.l	d0,a0
+	lea	(a0,d6.l*8),a0		; (11 a context)
+	lea	(a0,d6.l*2),a0
+	add.l	d6,a0
 .n:	cmp.l	#16,d5
 	bhs.s	.r16
 	moveq	#0,d0			; the end?
@@ -2077,10 +2077,12 @@ Edge:
 .sv4:	add.l	a3,a0			; (not filtered)
 	dbf	d6,.pv4
 	bra	.nextv
-.pv4:	move.b	-2(a0),d0		; p1
-	move.b	-1(a0),d1		; p0
-	move.b	(a0),d2		; q0
-	move.b	1(a0),d3		; q1
+.pv4:	move.w	-2(a0),d0		; p1 p0
+	move.b	d0,d1			; p0
+	lsr.w	#8,d0			; p1
+	move.w	(a0),d2			; q0 q1
+	move.b	d2,d3			; q1
+	lsr.w	#8,d2			; q0
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
 	move.w	(a6,d4.w*2),d4
@@ -2102,27 +2104,28 @@ Edge:
 	move.w	d7,d4
 .mv4:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.sv4
-	move.b	-3(a0),d5		; p2
-	move.w	d5,d7
+	move.w	-4(a0),d7		; p3 p2
+	move.b	d7,d5			; p2
+	lsr.w	#8,d7			; |p3 - p2|
+	sub.w	d5,d7
+	add.w	a1,d7
+	cmp.w	a2,d7
+	bhi	.sv4
+	move.w	d5,d7			; |p2 - p1|
 	sub.w	d0,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv4
-	moveq	#0,d7			; |p3 - p2|
-	move.b	-4(a0),d7
+	move.w	2(a0),d7		; q2 q3
+	move.w	d7,d5			; q2 (kept in d5)
+	lsr.w	#8,d5
+	and.w	#$ff,d7			; |q3 - q2|
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv4
-	move.b	2(a0),d5		; q2 (kept in d5): |q2 - q1|
-	move.w	d5,d7
+	move.w	d5,d7			; |q2 - q1|
 	sub.w	d3,d7
-	add.w	a1,d7
-	cmp.w	a2,d7
-	bhi	.sv4
-	moveq	#0,d7			; |q3 - q2|
-	move.b	3(a0),d7
-	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv4
@@ -2135,19 +2138,21 @@ Edge:
 	ext.w	d7			; a2
 	asr.w	#8,d4			; a1
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
-	move.b	d1,-1(a0)		; p0 + a2
+	move.w	R_C1(a6,d1.w*2),d1	; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
-	move.b	d2,(a0)		; q0 - a1
+	move.w	R_C1(a6,d2.w*2),d2	; q0 - a1
 	addq.w	#1,d4			; a3 = (a1 + 1) >> 1
 	asr.w	#1,d4
 	add.w	d4,d0
-	move.w	R_C1(a6,d0.w*2),d0
-	move.b	d0,-2(a0)		; p1 + a3
+	move.w	R_C1(a6,d0.w*2),d0	; p1 + a3
 	sub.w	d4,d3
-	move.w	R_C1(a6,d3.w*2),d3
-	move.b	d3,1(a0)		; q1 - a3
+	move.w	R_C1(a6,d3.w*2),d3	; q1 - a3
+	lsl.w	#8,d0
+	move.b	d1,d0
+	move.w	d0,-2(a0)
+	lsl.w	#8,d2
+	move.b	d3,d2
+	move.w	d2,(a0)
 .nv4:	add.l	a3,a0
 	dbf	d6,.pv4
 	bra	.nextv
@@ -2177,10 +2182,12 @@ Edge:
 .sv6:	add.l	a3,a0			; (not filtered)
 	dbf	d6,.pv6
 	bra	.nextv
-.pv6:	move.b	-2(a0),d0		; p1
-	move.b	-1(a0),d1		; p0
-	move.b	(a0),d2		; q0
-	move.b	1(a0),d3		; q1
+.pv6:	move.w	-2(a0),d0		; p1 p0
+	move.b	d0,d1			; p0
+	lsr.w	#8,d0			; p1
+	move.w	(a0),d2			; q0 q1
+	move.b	d2,d3			; q1
+	lsr.w	#8,d2			; q0
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
 	move.w	(a6,d4.w*2),d4
@@ -2202,27 +2209,28 @@ Edge:
 	move.w	d7,d4
 .mv6:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.sv6
-	move.b	-3(a0),d5		; p2
-	move.w	d5,d7
+	move.w	-4(a0),d7		; p3 p2
+	move.b	d7,d5			; p2
+	lsr.w	#8,d7			; |p3 - p2|
+	sub.w	d5,d7
+	add.w	a1,d7
+	cmp.w	a2,d7
+	bhi	.sv6
+	move.w	d5,d7			; |p2 - p1|
 	sub.w	d0,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv6
-	moveq	#0,d7			; |p3 - p2|
-	move.b	-4(a0),d7
+	move.w	2(a0),d7		; q2 q3
+	move.w	d7,d5			; q2 (kept in d5)
+	lsr.w	#8,d5
+	and.w	#$ff,d7			; |q3 - q2|
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv6
-	move.b	2(a0),d5		; q2 (kept in d5): |q2 - q1|
-	move.w	d5,d7
+	move.w	d5,d7			; |q2 - q1|
 	sub.w	d3,d7
-	add.w	a1,d7
-	cmp.w	a2,d7
-	bhi	.sv6
-	moveq	#0,d7			; |q3 - q2|
-	move.b	3(a0),d7
-	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv6
@@ -2240,17 +2248,19 @@ Edge:
 	move.w	R_27(a6,d4.w*2),d7	; p0 + a1, q0 - a1
 	add.w	d7,d1
 	move.w	R_C1(a6,d1.w*2),d1
-	move.b	d1,-1(a0)
 	sub.w	d7,d2
 	move.w	R_C1(a6,d2.w*2),d2
-	move.b	d2,(a0)
 	move.w	R_18(a6,d4.w*2),d7	; p1 + a2, q1 - a2
 	add.w	d7,d0
 	move.w	R_C1(a6,d0.w*2),d0
-	move.b	d0,-2(a0)
 	sub.w	d7,d3
 	move.w	R_C1(a6,d3.w*2),d3
-	move.b	d3,1(a0)
+	lsl.w	#8,d0
+	move.b	d1,d0
+	move.w	d0,-2(a0)
+	lsl.w	#8,d2
+	move.b	d3,d2
+	move.w	d2,(a0)
 	move.w	R_9(a6,d4.w*2),d7	; q2 - a3, p2 + a3
 	sub.w	d7,d5
 	move.w	R_C1(a6,d5.w*2),d5
@@ -2285,10 +2295,12 @@ Edge:
 	move.w	R_C1(a6,d2.w*2),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nv6
-.pvs:	move.b	-2(a0),d0		; p1
-	move.b	-1(a0),d1		; p0
-	move.b	(a0),d2		; q0
-	move.b	1(a0),d3		; q1
+.pvs:	move.w	-2(a0),d0		; p1 p0
+	move.b	d0,d1			; p0
+	lsr.w	#8,d0			; p1
+	move.w	(a0),d2			; q0 q1
+	move.b	d2,d3			; q1
+	lsr.w	#8,d2			; q0
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
 	move.w	(a6,d4.w*2),d4

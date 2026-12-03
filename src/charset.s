@@ -481,35 +481,36 @@ IsAlnum:
 
 ;--------------------------------------------------------------------
 ; EntityLookup - find a named character reference
-; In:  a0 = name (not terminated), d0 = length
+; In:  a0 = name (not terminated), d0 = length (1 or more)
 ; Out: d0 = code point or 0.  a1 preserved.
 ;--------------------------------------------------------------------
 EntityLookup:
 	movem.l	d2-d3/a1-a3,-(sp)
-	lea	Entities,a2
+	lea	Entities,a2		; (sorted by name: tools/gentables.py)
+	move.b	(a0),d1			; the first character (d0 >= 1)
 .e:	move.w	(a2)+,d3		; code point
 	beq.s	.nf
-	move.l	a0,a3
-	move.l	a2,a1
-	move.l	d0,d2
-.c:	tst.l	d2
-	beq.s	.endn
-	move.b	(a1)+,d1
-	cmp.b	(a3)+,d1
-	bne.s	.skip
-	subq.l	#1,d2
-	bra.s	.c
-.endn:	tst.b	(a1)
-	beq.s	.found
+	cmp.b	(a2),d1
+	beq.s	.cmp
+	blo.s	.nf			; the names after it are greater
 .skip:	move.l	a2,a1			; skip to the next entry
 .sk:	tst.b	(a1)+
 	bne.s	.sk
-	move.l	a1,d1
-	addq.l	#1,d1
-	and.b	#$fe,d1
-	move.l	d1,a2
+	move.l	a1,d2
+	addq.l	#1,d2
+	and.b	#$fe,d2
+	move.l	d2,a2
 	bra.s	.e
-.found:	moveq	#0,d0
+.cmp:	move.l	a0,a3
+	move.l	a2,a1
+	move.l	d0,d2
+.c:	cmpm.b	(a3)+,(a1)+
+	bne.s	.skip
+	subq.l	#1,d2
+	bne.s	.c
+	tst.b	(a1)			; all of the name
+	bne.s	.skip
+	moveq	#0,d0
 	move.w	d3,d0
 	bra.s	.x
 .nf:	moveq	#0,d0

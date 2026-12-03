@@ -172,23 +172,25 @@ PageFree:
 ; Out: d0 = pointer or 0 (g_Error = ERR_NOMEM)
 ;--------------------------------------------------------------------
 PageAlloc:
-	movem.l	d2/a2,-(sp)
 	addq.l	#3,d0
-	moveq	#-4,d2
-	and.l	d0,d2			; d2 = size
-.try:	move.l	g_PagePool(a4),d0
+	moveq	#-4,d1
+	and.l	d1,d0			; d0 = size
+	move.l	g_PagePool(a4),d1	; in the block being used?
 	beq.s	.fail			; (no page)
-	move.l	d0,a2
-	move.l	ab_Used(a2),d0		; in the block being used?
-	move.l	d0,d1
-	add.l	d2,d1
-	cmp.l	ab_Size(a2),d1
-	bhi.s	.new
-	move.l	d1,ab_Used(a2)
-	lea	AB_SIZEOF(a2,d0.l),a0
+	move.l	d1,a1
+	move.l	ab_Used(a1),d1
+	add.l	d0,d1
+	cmp.l	ab_Size(a1),d1
+	bhi.s	.slow
+	move.l	d1,ab_Used(a1)
+	sub.l	d0,d1
+	lea	AB_SIZEOF(a1,d1.l),a0
 	move.l	a0,d0
-	bra.s	.x
-.new:	cmp.l	#ARENA_BIG,d2
+	rts
+.slow:	movem.l	d2/a2,-(sp)		; it does not fit
+	move.l	d0,d2			; d2 = size
+	move.l	a1,a2			; a2 = the block being used
+	cmp.l	#ARENA_BIG,d2
 	bhs.s	.big
 	move.l	#ARENA_CHUNK,d0		; a new block, used from now on
 	bsr	ArenaBlock
@@ -196,7 +198,9 @@ PageAlloc:
 	move.l	d0,a0
 	move.l	a2,ab_Next(a0)
 	move.l	a0,g_PagePool(a4)
-	bra.s	.try
+.again:	move.l	d2,d0
+	movem.l	(sp)+,d2/a2
+	bra.s	PageAlloc		; (it fits now)
 .big:	move.l	d2,d0			; a block of its own, after it
 	bsr	ArenaBlock
 	beq.s	.evict
@@ -208,9 +212,11 @@ PageAlloc:
 	move.l	a0,d0
 	bra.s	.x
 .evict:	jsr	KeepEvict		; pages kept for Back give way
-	bne.s	.try
+	bne.s	.again
+	movem.l	(sp)+,d2/a2
 .fail:	SETERR	ERR_NOMEM
 	moveq	#0,d0			; (Z set again after SETERR)
+	rts
 .x:	movem.l	(sp)+,d2/a2
 	rts
 
@@ -288,19 +294,25 @@ BufAppend:
 ; Out: d0 = 0 on failure
 ;--------------------------------------------------------------------
 BufAppendByte:
-	move.l	d2,-(sp)
-	move.b	d0,d2
-	moveq	#1,d0
-	bsr.s	BufReserve
-	beq.s	.x
+	move.l	buf_Len(a0),d1		; room for it and the NUL?
+	addq.l	#2,d1
+	cmp.l	buf_Cap(a0),d1
+	bhi.s	.grow
 	move.l	buf_Data(a0),a1
 	add.l	buf_Len(a0),a1
-	move.b	d2,(a1)+
+	move.b	d0,(a1)+
 	clr.b	(a1)
 	addq.l	#1,buf_Len(a0)
 	moveq	#1,d0
-.x:	movem.l	(sp)+,d2
 	rts
+.grow:	move.l	d0,-(sp)
+	moveq	#1,d0
+	bsr.s	BufReserve
+	movem.l	(sp)+,d1
+	beq.s	.x
+	move.l	d1,d0
+	bra.s	BufAppendByte		; (there is room now)
+.x:	rts
 
 ;--------------------------------------------------------------------
 ; BufAppendStr - append a NUL terminated string

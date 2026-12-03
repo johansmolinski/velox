@@ -281,26 +281,19 @@ NextMarker:
 ; Tables - the range, clip and colour tables (in the working memory)
 ;--------------------------------------------------------------------
 Tables:
-	movem.l	d2-d3/a2,-(sp)
+	movem.l	d2/a2,-(sp)
 	move.l	g_JWork(a4),a2
-	lea	jw_Range(a2),a0		; index i: v = i - 512, gives v + 128
-	moveq	#0,d3
-.r:	move.l	d3,d0
-	sub.l	#512-128,d0
-	bsr.s	.clip
-	move.b	d0,(a0)+
-	addq.l	#1,d3
-	cmp.w	#1024,d3
-	blo.s	.r
-	lea	jw_Clip(a2),a0		; index i: v = i - 256
-	moveq	#0,d3
-.c:	move.l	d3,d0
-	sub.l	#256,d0
-	bsr.s	.clip
-	move.b	d0,(a0)+
-	addq.l	#1,d3
-	cmp.w	#1024,d3
-	blo.s	.c
+	lea	jw_Range(a2),a0		; index i: v = i - 512, gives v + 128:
+	moveq	#384/4,d1		; 384 0s, 0-255, 384 255s; then
+	bsr.s	.ramp			; jw_Clip, index i: v = i - 256: 256
+	moveq	#-1,d0			; 0s, 0-255, 512 255s
+	moveq	#384/4,d1
+	bsr.s	.fill
+	moveq	#256/4,d1
+	bsr.s	.ramp
+	moveq	#-1,d0
+	move.w	#512/4,d1
+	bsr.s	.fill
 	moveq	#0,d1			; colour: x = i - 128
 .t:	move.l	d1,d2
 	sub.l	#128,d2
@@ -326,15 +319,22 @@ Tables:
 	addq.l	#1,d1
 	cmp.w	#256,d1
 	blo.s	.t
-	movem.l	(sp)+,d2-d3/a2
+	movem.l	(sp)+,d2/a2
 	rts
-.clip:	tst.l	d0
-	bpl.s	.c1
-	moveq	#0,d0
-.c1:	cmp.l	#255,d0
-	bls.s	.c2
-	move.l	#255,d0
-.c2:	rts
+; (d1 longs of 0, then 0-255; a0 = where, moved on)
+.ramp:	moveq	#0,d0
+	bsr.s	.fill
+	move.l	#$00010203,d0
+	moveq	#256/4-1,d1
+.rl:	move.l	d0,(a0)+
+	add.l	#$04040404,d0
+	dbf	d1,.rl
+	rts
+; (d1.w longs of d0)
+.fill:	subq.w	#1,d1
+.fl:	move.l	d0,(a0)+
+	dbf	d1,.fl
+	rts
 
 ;--------------------------------------------------------------------
 ; ReadDHT - Huffman tables of the segment a2 (d2 bytes, a3 after it)
@@ -1357,9 +1357,16 @@ OutputRow:
 	move.l	jc_Coef(a5),a0
 	move.l	jc_BW(a5),d0
 	mulu.l	d5,d0
-	lsl.l	#5,d0			; longs
+	lsl.l	#2,d0			; 8 longs at a time
 	bra.s	.cle
 .cl:	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)+
 .cle:	subq.l	#1,d0
 	bpl.s	.cl
 .cn:	lea	JC_SIZEOF(a5),a5
@@ -1415,7 +1422,8 @@ OutputRow:
 	bhi.s	.ycc
 	move.l	g_JOutW(a4),d7		; d7 = pixels left
 	moveq	#0,d5
-	tst.l	d4
+	move.w	#255,a5			; (clipped by a compare: a branch
+	tst.l	d4			; out of the loop when not 0-255)
 	beq	.q1
 .q2:	moveq	#0,d0
 	move.b	(a1)+,d0		; Cb
@@ -1430,15 +1438,21 @@ OutputRow:
 	moveq	#-1,d1
 	move.w	d2,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.r1
+.R1:	move.b	d0,d1
 	lsl.l	#8,d1
 	move.w	d3,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.g1
+.G1:	move.b	d0,d1
 	lsl.l	#8,d1
 	move.w	d4,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.b1
+.B1:	move.b	d0,d1
 	move.l	d1,(a3)+
 	subq.l	#1,d7
 	beq	.ln
@@ -1446,15 +1460,21 @@ OutputRow:
 	moveq	#-1,d1
 	move.w	d2,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.r2
+.R2:	move.b	d0,d1
 	lsl.l	#8,d1
 	move.w	d3,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.g2
+.G2:	move.b	d0,d1
 	lsl.l	#8,d1
 	move.w	d4,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.b2
+.B2:	move.b	d0,d1
 	move.l	d1,(a3)+
 	subq.l	#1,d7
 	bne	.q2
@@ -1472,19 +1492,43 @@ OutputRow:
 	moveq	#-1,d1
 	move.w	d2,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.r3
+.R3:	move.b	d0,d1
 	lsl.l	#8,d1
 	move.w	d3,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.g3
+.G3:	move.b	d0,d1
 	lsl.l	#8,d1
 	move.w	d4,d0
 	add.w	d5,d0
-	move.b	(a5,d0.w),d1
+	cmp.w	a5,d0
+	bhi.s	.b3
+.B3:	move.b	d0,d1
 	move.l	d1,(a3)+
 	subq.l	#1,d7
 	bne	.q1
 	bra	.ln
+.r1:	spl	d0			; (below 0: 0, above 255: 255)
+	bra.s	.R1
+.g1:	spl	d0
+	bra.s	.G1
+.b1:	spl	d0
+	bra.s	.B1
+.r2:	spl	d0
+	bra.s	.R2
+.g2:	spl	d0
+	bra.s	.G2
+.b2:	spl	d0
+	bra.s	.B2
+.r3:	spl	d0
+	bra.s	.R3
+.g3:	spl	d0
+	bra.s	.G3
+.b3:	spl	d0
+	bra.s	.B3
 .ycc:	move.l	d7,d0
 	lsr.l	d3,d0
 	moveq	#0,d1

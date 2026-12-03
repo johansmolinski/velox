@@ -13,7 +13,7 @@
 	xdef	CookieSet,CookieHeader,CookieFreeAll,CookiesLoad,CookiesSave
 	xdef	ParseDate
 	xref	Alloc,Free,ToLower,StrIPrefix,SkipSpace,ParseDec,BufAppendStr
-	xref	BufAppendByte,BufAppend,FmtUDec,StrLen
+	xref	BufAppendByte,BufAppend,FmtUDec,StrLen,DcNow
 
 MAX_COOKIES	equ	300
 MAX_COOKIE	equ	4096
@@ -371,13 +371,16 @@ Cpy:
 ; DomainMatch - does host a1 match cookie domain a0?
 ; host == domain, or host ends with "." domain.  Out: Z clear if yes
 DomainMatch:
+	move.l	a0,-(sp)
+	move.l	a1,a0
+	bsr	Len
+	move.l	d0,d1			; host length + 1
+	move.l	(sp)+,a0
+; DomainMatchN - the same, d1 = the host's length + 1
+DomainMatchN:
 	movem.l	a2-a3,-(sp)
 	move.l	a0,a2
 	move.l	a1,a3
-	move.l	a3,a0
-	bsr	Len
-	move.l	d0,d1			; host length + 1
-	move.l	a2,a0
 	bsr	Len			; domain length + 1
 	sub.l	d0,d1			; how much longer the host is
 	bmi.s	.no
@@ -464,10 +467,13 @@ DropOldest:
 ; Out: d0 = 0 when out of memory
 ;--------------------------------------------------------------------
 CookieHeader:
-	movem.l	d2-d4/a2-a3,-(sp)
+	movem.l	d2-d5/a2-a3,-(sp)
 	move.l	a0,a3
 	bsr	Now
 	move.l	d0,d4			; d4 = now
+	lea	g_Parts+up_Host(a4),a0
+	bsr	Len
+	move.l	d0,d5			; d5 = the host's length + 1
 	moveq	#0,d3			; cookies written
 	move.l	g_Cookies(a4),a2
 .l:	move.l	a2,d0
@@ -490,7 +496,8 @@ CookieHeader:
 	bsr	StrEq			; host-only: exactly the host
 	beq	.n
 	bra.s	.p
-.dm:	bsr	DomainMatch
+.dm:	move.l	d5,d1
+	bsr	DomainMatchN
 	beq	.n
 .p:	; path: the request path starts with the cookie path, at a '/'
 	move.l	ck_Path(a2),a0
@@ -546,7 +553,7 @@ CookieHeader:
 .done:	moveq	#1,d0
 	bra.s	.x
 .fail:	moveq	#0,d0
-.x:	movem.l	(sp)+,d2-d4/a2-a3
+.x:	movem.l	(sp)+,d2-d5/a2-a3
 	rts
 
 SCookie:	dc.b	13,10,"Cookie: ",0
@@ -569,19 +576,7 @@ CookieFreeAll:
 Now:
 	move.l	g_TestNow(a4),d0
 	bne.s	.x
-	lea	-12(sp),sp
-	move.l	sp,d1
-	DOS	DateStamp
-	move.l	(sp),d0			; days
-	mulu.l	#86400,d0
-	move.l	4(sp),d1		; minutes
-	mulu.w	#60,d1
-	add.l	d1,d0
-	move.l	8(sp),d1		; ticks
-	divu.w	#50,d1
-	and.l	#$ffff,d1
-	add.l	d1,d0
-	lea	12(sp),sp
+	jmp	DcNow
 .x:	rts
 
 ;--------------------------------------------------------------------

@@ -1450,8 +1450,7 @@ OutputRow:
 	bhi.s	.ycc
 	move.l	g_JOutW(a4),d7		; d7 = pixels left
 	moveq	#0,d5
-	move.w	#255,a5			; (clipped by a compare: a branch
-	tst.l	d4			; out of the loop when not 0-255)
+	tst.l	d4
 	beq	.q1
 .q2:	moveq	#0,d0
 	move.b	(a1)+,d0		; Cb
@@ -1466,21 +1465,15 @@ OutputRow:
 	moveq	#-1,d1
 	move.w	d2,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.r1
-.R1:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	lsl.l	#8,d1
 	move.w	d3,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.g1
-.G1:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	lsl.l	#8,d1
 	move.w	d4,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.b1
-.B1:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	move.l	d1,(a3)+
 	subq.l	#1,d7
 	beq	.ln
@@ -1488,21 +1481,15 @@ OutputRow:
 	moveq	#-1,d1
 	move.w	d2,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.r2
-.R2:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	lsl.l	#8,d1
 	move.w	d3,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.g2
-.G2:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	lsl.l	#8,d1
 	move.w	d4,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.b2
-.B2:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	move.l	d1,(a3)+
 	subq.l	#1,d7
 	bne	.q2
@@ -1520,43 +1507,19 @@ OutputRow:
 	moveq	#-1,d1
 	move.w	d2,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.r3
-.R3:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	lsl.l	#8,d1
 	move.w	d3,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.g3
-.G3:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	lsl.l	#8,d1
 	move.w	d4,d0
 	add.w	d5,d0
-	cmp.w	a5,d0
-	bhi.s	.b3
-.B3:	move.b	d0,d1
+	move.b	(a5,d0.w),d1
 	move.l	d1,(a3)+
 	subq.l	#1,d7
 	bne	.q1
 	bra	.ln
-.r1:	spl	d0			; (below 0: 0, above 255: 255)
-	bra.s	.R1
-.g1:	spl	d0
-	bra.s	.G1
-.b1:	spl	d0
-	bra.s	.B1
-.r2:	spl	d0
-	bra.s	.R2
-.g2:	spl	d0
-	bra.s	.G2
-.b2:	spl	d0
-	bra.s	.B2
-.r3:	spl	d0
-	bra.s	.R3
-.g3:	spl	d0
-	bra.s	.G3
-.b3:	spl	d0
-	bra.s	.B3
 .ycc:	move.l	d7,d0
 	lsr.l	d3,d0
 	moveq	#0,d1

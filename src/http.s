@@ -8,7 +8,7 @@
 
 	include	"velox.i"
 
-	xdef	HttpGet,HttpReadResponse,HttpCloseKept,DlWrite,HttpBody
+	xdef	HttpGet,HttpReadResponse,HttpCloseKept,DlWrite,HttpBody,RespReset
 	xref	CacheStore,DcStore
 	xref	ParseDate,DcNow
 	xref	UrlParse,UrlResolve
@@ -545,22 +545,7 @@ HttpReadResponse:
 	lea	r_Body(a3),a0
 	jsr	BufClear
 .status:
-	clr.l	r_Status(a3)
-	clr.l	r_Reuse(a3)
-	clr.l	r_ConnHdr(a3)
-	moveq	#-1,d0
-	move.l	d0,r_Length(a3)
-	clr.l	r_Chunked(a3)
-	clr.b	r_CType(a3)
-	clr.b	r_Location(a3)
-	clr.b	r_Refresh(a3)
-	clr.b	r_ETag(a3)
-	clr.b	r_LastMod(a3)
-	moveq	#-1,d0
-	move.l	d0,r_MaxAge(a3)
-	move.l	d0,r_Expires(a3)
-	clr.l	r_Date(a3)
-	clr.l	r_NoStore(a3)
+	bsr	RespReset
 	clr.l	g_DlAttach(a4)
 	clr.b	g_DlDisp(a4)
 	clr.l	g_Error(a4)
@@ -594,75 +579,52 @@ HttpReadResponse:
 .hdr:	bsr	ReadHdrLine
 	bmi	.proto
 	beq.s	.endhdr
-	lea	g_Line(a4),a0
-	lea	HContentLength(pc),a1
+	lea	g_Line(a4),a0		; a header wanted (.tab)?  Its handler
+	lea	.tab(pc),a1		; gets a0 after the name
+	move.l	a1,d2
+.ht:	move.l	d2,a1
+	move.w	(a1),d0
+	beq.s	.hdr			; (not one of them)
+	addq.l	#4,d2
+	lea	.tab(pc,d0.w),a1
 	jsr	StrIPrefix
-	beq.s	.h2
-	jsr	SkipSpace
+	beq.s	.ht
+	move.l	d2,a1
+	move.w	-2(a1),d0
+	jmp	.tab(pc,d0.w)
+
+.hcl:	jsr	SkipSpace		; Content-Length
 	jsr	ParseDec
 	tst.l	d1
 	beq.s	.hdr
 	move.l	d0,r_Length(a3)
 	bra.s	.hdr
-.h2:	lea	HTransferEncoding(pc),a1
-	jsr	StrIPrefix
-	beq.s	.h3
-	lea	HChunked(pc),a1
+.hte:	lea	HChunked(pc),a1		; Transfer-Encoding
 	jsr	StrIFind
 	beq.s	.hdr
 	moveq	#1,d0
 	move.l	d0,r_Chunked(a3)
 	bra.s	.hdr
-.h3:	lea	HLocation(pc),a1
-	jsr	StrIPrefix
-	beq.s	.h4
-	jsr	SkipSpace
-	lea	r_Location(a3),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
-	bra.s	.hdr
-.h4:	lea	HContentType(pc),a1
-	jsr	StrIPrefix
-	beq.s	.h5
-	jsr	SkipSpace
-	lea	r_CType(a3),a1
-	moveq	#63,d0
-	jsr	StrCopyN
-	bra	.hdr
-.h5:	lea	HSetCookie(pc),a1
-	jsr	StrIPrefix
-	beq	.h6
-	jsr	CookieSet
-	bra	.hdr
-.h6:	lea	HETag(pc),a1		; validators for the cache
-	jsr	StrIPrefix
-	beq.s	.h7
-	jsr	SkipSpace
-	lea	r_ETag(a3),a1
-	moveq	#ETAG_MAX-1,d0
+.hloc:	move.l	#r_Location<<16|(URL_MAX-1),d2	; values kept as they are
+	bra.s	.copy
+.hct:	move.l	#r_CType<<16|63,d2
+	bra.s	.copy
+.het:	move.l	#r_ETag<<16|(ETAG_MAX-1),d2	; (validators for the cache)
+	bra.s	.copy
+.hre:	move.l	#r_Refresh<<16|(REFRESH_MAX-1),d2	; (as a meta refresh:
+	bra.s	.copy					;  the page's, NavLoad)
+.hlm:	move.l	#r_LastMod<<16|(LASTMOD_MAX-1),d2
+.copy:	jsr	SkipSpace		; (d2: the field, its size - 1)
+	moveq	#0,d0
+	move.w	d2,d0
+	swap	d2
+	lea	(a3,d2.w),a1
 	jsr	StrCopyN
 	bra	.hdr
-.h7:	lea	HRefresh(pc),a1		; Refresh: as a meta refresh (the
-	jsr	StrIPrefix		; page's: NavLoad)
-	beq.s	.h7b
-	jsr	SkipSpace
-	lea	r_Refresh(a3),a1
-	move.l	#REFRESH_MAX-1,d0
-	jsr	StrCopyN
+.hsc:	jsr	CookieSet		; Set-Cookie
 	bra	.hdr
-.h7b:	lea	HLastMod(pc),a1
-	jsr	StrIPrefix
-	beq.s	.h8
-	jsr	SkipSpace
-	lea	r_LastMod(a3),a1
-	moveq	#LASTMOD_MAX-1,d0
-	jsr	StrCopyN
-	bra	.hdr
-.h8:	lea	HCacheCtl(pc),a1	; Cache-Control: no-store, no-cache,
-	jsr	StrIPrefix		; max-age=
-	beq.s	.h9
-	move.l	a0,-(sp)
-	lea	SNoStore(pc),a1
+.hcc:	move.l	a0,-(sp)		; Cache-Control: no-store, no-cache,
+	lea	SNoStore(pc),a1		; max-age=
 	jsr	StrIFind
 	beq.s	.cc1
 	moveq	#1,d0
@@ -683,10 +645,7 @@ HttpReadResponse:
 	beq	.hdr
 	move.l	d0,r_MaxAge(a3)
 	bra	.hdr
-.h9:	lea	HConnection(pc),a1	; Connection: close / keep-alive
-	jsr	StrIPrefix
-	beq	.h10
-	move.l	a0,-(sp)
+.hcn:	move.l	a0,-(sp)		; Connection: close / keep-alive
 	lea	HClose(pc),a1
 	jsr	StrIFind
 	movem.l	(sp)+,a0
@@ -702,23 +661,14 @@ HttpReadResponse:
 	moveq	#1,d0
 	move.l	d0,r_ConnHdr(a3)
 	bra	.hdr
-.h10:	lea	HDate(pc),a1		; Date, Expires: how long it is fresh
-	jsr	StrIPrefix
-	beq.s	.h11
-	jsr	ParseDate
+.hdt:	jsr	ParseDate		; Date, Expires: how long it is fresh
 	move.l	d0,r_Date(a3)
 	bra	.hdr
-.h11:	lea	HExpires(pc),a1
-	jsr	StrIPrefix
-	beq.s	.h12
-	jsr	ParseDate		; (not a date, "0": expired)
+.hex:	jsr	ParseDate		; (not a date, "0": expired)
 	move.l	d0,r_Expires(a3)
 	bra	.hdr
-.h12:	lea	HDisposition(pc),a1	; Content-Disposition: attachment,
-	jsr	StrIPrefix		; filename=
-	beq	.hdr
-	bsr	Disposition
-	bra	.hdr
+.hdi:	bsr	Disposition		; Content-Disposition: attachment,
+	bra	.hdr			; filename=
 
 .endhdr:
 	bsr	Freshness
@@ -752,6 +702,44 @@ HttpReadResponse:
 .proto:	SETERR	ERR_PROTOCOL
 .fail:	moveq	#0,d0
 	bra.s	.x
+
+; the headers HttpReadResponse takes: name, handler
+.tab:	dc.w	HContentLength-.tab,.hcl-.tab
+	dc.w	HTransferEncoding-.tab,.hte-.tab
+	dc.w	HLocation-.tab,.hloc-.tab
+	dc.w	HContentType-.tab,.hct-.tab
+	dc.w	HSetCookie-.tab,.hsc-.tab
+	dc.w	HETag-.tab,.het-.tab
+	dc.w	HRefresh-.tab,.hre-.tab
+	dc.w	HLastMod-.tab,.hlm-.tab
+	dc.w	HCacheCtl-.tab,.hcc-.tab
+	dc.w	HConnection-.tab,.hcn-.tab
+	dc.w	HDate-.tab,.hdt-.tab
+	dc.w	HExpires-.tab,.hex-.tab
+	dc.w	HDisposition-.tab,.hdi-.tab
+	dc.w	0
+
+;--------------------------------------------------------------------
+; RespReset - (a3 = g_Resp) its fields as before a response: no
+; status, length or headers (the body and URL stay)
+;--------------------------------------------------------------------
+RespReset:
+	moveq	#-1,d0
+	clr.l	r_Status(a3)
+	move.l	d0,r_Length(a3)
+	clr.l	r_Chunked(a3)
+	clr.l	r_Reuse(a3)
+	clr.l	r_ConnHdr(a3)
+	clr.b	r_CType(a3)
+	clr.b	r_Location(a3)
+	clr.b	r_Refresh(a3)
+	clr.b	r_ETag(a3)
+	clr.b	r_LastMod(a3)
+	move.l	d0,r_MaxAge(a3)
+	move.l	d0,r_Expires(a3)
+	clr.l	r_Date(a3)
+	clr.l	r_NoStore(a3)
+	rts
 
 ;--------------------------------------------------------------------
 ; HttpBody - (a download's loader, dl.s) the body of the response in

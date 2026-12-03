@@ -22,7 +22,7 @@
 	xdef	FtpGet,FtpExit
 	xref	G,NetOpen,WaitSocket,GuiProgress,TaskWaitLock,LogEvent
 	xref	BufClear,BufAppend,BufAppendStr,BufAppendByte
-	xref	StrCopy,StrCopyN,StrIPrefix,FmtDec,DlWrite,DlDetach
+	xref	StrCopy,StrCopyN,StrIPrefix,FmtDec,DlWrite,DlDetach,RespReset
 
 VX	MACRO
 	move.l	g_VxBase(a4),a6
@@ -52,22 +52,9 @@ FtpGet:
 	bra	.x
 .lock:	moveq	#1,d0
 	move.l	d0,g_FtpLock(a4)
-	clr.l	r_Status(a3)		; an empty response
-	moveq	#-1,d0
-	move.l	d0,r_Length(a3)
-	move.l	d0,r_MaxAge(a3)
-	move.l	d0,r_Expires(a3)
-	clr.l	r_Chunked(a3)
-	clr.l	r_Reuse(a3)
-	clr.l	r_ConnHdr(a3)
+	jsr	RespReset		; an empty response
 	moveq	#1,d0
 	move.l	d0,r_NoStore(a3)	; (not cached: listings change)
-	clr.l	r_Date(a3)
-	clr.b	r_CType(a3)
-	clr.b	r_Location(a3)
-	clr.b	r_Refresh(a3)
-	clr.b	r_ETag(a3)
-	clr.b	r_LastMod(a3)
 	lea	r_Body(a3),a0
 	jsr	BufClear
 	bsr	OpenSession		; vecto.library, a session (kept)

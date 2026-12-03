@@ -29,7 +29,7 @@
 	xdef	TaskInit,TaskExit,TaskStart,TaskResume,TaskAbort,TaskBusy
 	xdef	TaskYield,TaskPoll,TaskWaitSock,TaskWaitSig,TaskLoopWait,TaskNow
 	xdef	TaskPick,TaskWaitLock
-	xref	TabBase,TabRec,TabLoader
+	xref	TabBase,TabLoader
 	xref	ViewSelect
 	IFD	PROFILE
 	xref	LogEvent
@@ -331,23 +331,25 @@ TaskPick:
 	jsr	TabBase
 	cmp.l	#LS_RUN,g_TkState-g_TabA(a0)
 	beq.s	.got
-	moveq	#0,d3			; the others, from g_TabRR on
-.o:	cmp.l	#TAB_ALL,d3
-	bhs.s	.none
-	move.l	g_TabRR(a4),d0
-	add.l	d3,d0
-	divul.l	#TAB_ALL,d1:d0
-	move.l	d1,d0			; (d1: the one, kept)
-	addq.l	#1,d3
+	move.l	g_TabRR(a4),d0		; the others, from g_TabRR on
+	divul.l	#TAB_ALL,d1:d0		; (d1: the one, kept)
+	moveq	#TAB_ALL,d2
+	moveq	#TAB_ALL-1,d3
+.o:	move.l	d1,d0
 	jsr	TabLoader
-	beq.s	.o
+	beq.s	.on
 	cmp.l	#LS_RUN,g_TkState-g_TabA(a0)
-	bne.s	.o
-	move.l	d1,d0
+	beq.s	.rr
+.on:	addq.l	#1,d1
+	cmp.l	d2,d1
+	blo.s	.ow
+	moveq	#0,d1
+.ow:	dbf	d3,.o
+	moveq	#-1,d0
+	bra.s	.got
+.rr:	move.l	d1,d0
 	addq.l	#1,d1
 	move.l	d1,g_TabRR(a4)
-	bra.s	.got
-.none:	moveq	#-1,d0
 .got:	movem.l	(sp)+,d2-d3
 	tst.l	d0
 	rts

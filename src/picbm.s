@@ -483,10 +483,16 @@ PbmKeepRow:
 	move.l	g_PbmSave(a4),a1
 	add.l	d0,a1
 	move.l	g_PbmBuf(a4),a0
+	move.l	d1,d0
+	lsr.l	#2,d0			; longs, then the last bytes
+	bra.s	.le
+.l:	move.l	(a0)+,(a1)+
+.le:	subq.l	#1,d0
+	bpl.s	.l
+	and.w	#3,d1
 	bra.s	.ce
 .c:	move.b	(a0)+,(a1)+
-.ce:	subq.l	#1,d1
-	bpl.s	.c
+.ce:	dbf	d1,.c
 	movem.l	(sp)+,d0-d1/a0-a1
 .x:	rts
 
@@ -609,9 +615,10 @@ PbmHole:
 ; C2PRow - the row of pens g_PbmBuf (g_PbmW of them) into row d0 of
 ; the planes of bitmap a0 (standard, planar): 8 pixels at a time,
 ; each pen's bits shifted in through the tables (g_C2pLo/Hi), then a
-; byte to each plane
+; byte to each plane.  8 pixels take no end checks, and 8 planes are
+; written without a loop.
 C2PRow:
-	movem.l	d2-d7/a2-a3/a5,-(sp)
+	movem.l	d2-d7/a2-a3,-(sp)
 	moveq	#0,d1
 	move.w	bm_BytesPerRow(a0),d1
 	mulu.l	d1,d0			; the row's offset in a plane
@@ -633,10 +640,51 @@ C2PRow:
 	lea	g_C2pLo(a4),a1		; a1 = tables
 	move.l	g_PbmW(a4),d6		; d6 = pixels left
 	moveq	#0,d5			; d5 = byte in the row
+	moveq	#0,d4			; (d4: a byte, the rest stays 0)
 .g:	moveq	#0,d0			; planes 0-3
 	moveq	#0,d1			; planes 4-7
 	moveq	#8-1,d3
-.px:	moveq	#0,d4			; (past the end: pen 0)
+	cmp.l	d3,d6
+	bls.s	.part
+	subq.l	#8,d6			; 8 pixels
+.p8:	move.b	(a0)+,d4
+	add.l	d0,d0
+	or.l	(a1,d4.l*4),d0
+	add.l	d1,d1
+	or.l	1024(a1,d4.l*4),d1
+	dbf	d3,.p8
+.put:	cmp.w	#8,d7
+	bne.s	.wl
+	move.l	(sp),a3
+	move.b	d0,(a3,d5.l)
+	lsr.l	#8,d0
+	move.l	4(sp),a3
+	move.b	d0,(a3,d5.l)
+	lsr.l	#8,d0
+	move.l	8(sp),a3
+	move.b	d0,(a3,d5.l)
+	lsr.l	#8,d0
+	move.l	12(sp),a3
+	move.b	d0,(a3,d5.l)
+	move.l	16(sp),a3
+	move.b	d1,(a3,d5.l)
+	lsr.l	#8,d1
+	move.l	20(sp),a3
+	move.b	d1,(a3,d5.l)
+	lsr.l	#8,d1
+	move.l	24(sp),a3
+	move.b	d1,(a3,d5.l)
+	lsr.l	#8,d1
+	move.l	28(sp),a3
+	move.b	d1,(a3,d5.l)
+.wd:	addq.l	#1,d5
+	tst.l	d6
+	bne.s	.g
+	lea	32(sp),sp
+	movem.l	(sp)+,d2-d7/a2-a3
+	rts
+.part:					; the last pixels (past the end: pen 0)
+.px:	moveq	#0,d4
 	tst.l	d6
 	beq.s	.z
 	move.b	(a0)+,d4
@@ -646,7 +694,8 @@ C2PRow:
 	add.l	d1,d1
 	or.l	1024(a1,d4.l*4),d1
 	dbf	d3,.px
-	move.l	sp,a2			; a byte to each plane
+	bra.s	.put
+.wl:	move.l	sp,a2			; fewer planes: a byte to each
 	move.l	d7,d3
 	subq.l	#1,d3
 	moveq	#4,d2
@@ -657,12 +706,7 @@ C2PRow:
 	bne.s	.wn
 	move.l	d1,d0			; then planes 4-7
 .wn:	dbf	d3,.w
-	addq.l	#1,d5
-	tst.l	d6
-	bne.s	.g
-	lea	32(sp),sp
-	movem.l	(sp)+,d2-d7/a2-a3/a5
-	rts
+	bra.s	.wd
 
 ; FreeMask - free g_PbmMask (if any)
 FreeMask:

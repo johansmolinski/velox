@@ -89,21 +89,30 @@ CharW:
 ;      line's start, d0 = 1 if there is one (CCR set)
 ;--------------------------------------------------------------------
 EdNextLine:
-	movem.l	d2-d4/a2,-(sp)
+	movem.l	d2-d5/a2,-(sp)
 	move.l	a0,a2			; a2 = the start
 	moveq	#0,d2			; d2 = its width so far
 	moveq	#0,d4			; d4 = after its last blank, or 0
 	moveq	#0,d3
 	move.w	fs_TextW(a3),d3		; d3 = the width there is
-	bne.s	.l
+	bne.s	.w
 	move.l	#$7fffffff,d3
-.l:	moveq	#0,d0
-	move.b	(a0),d0
+.w:	lea	g_EdWid(a4),a1		; (CharW, here: a1 = the widths,
+	moveq	#-1,d5			;  d5 = a star's for a password)
+	cmp.b	#FK_PASSWORD,fs_Kind(a3)
+	bne.s	.l0
+	move.w	'*'*2(a1),d5
+	ext.l	d5
+.l0:	moveq	#0,d1
+.l:	move.b	(a0),d1
 	beq.s	.end
-	cmp.b	#10,d0
+	cmp.b	#10,d1
 	beq.s	.nl
-	bsr	CharW
-	add.l	d0,d2
+	move.l	d5,d0
+	bpl.s	.pw
+	move.w	(a1,d1.w*2),d0
+	ext.l	d0
+.pw:	add.l	d0,d2
 	cmp.l	d3,d2
 	bgt.s	.wrap
 	cmp.b	#' ',(a0)+
@@ -125,7 +134,7 @@ EdNextLine:
 	bra.s	.x
 .end:	move.l	a0,a1
 	moveq	#0,d0
-.x:	movem.l	(sp)+,d2-d4/a2
+.x:	movem.l	(sp)+,d2-d5/a2
 	tst.l	d0
 	rts
 
@@ -152,7 +161,11 @@ EdLocate:
 	move.l	a1,d4
 	addq.l	#1,d3
 	bra.s	.l
-.got:	move.l	a0,d0			; soft: it ends where the next begins
+.got:
+; (EdLocate, EdLine) line d3 from pointer d4 to a0, d1 = 1 if a next
+; line starts at a1: the results
+LineOut:
+	move.l	a0,d0			; soft: it ends where the next begins
 	cmp.l	a1,d0
 	seq	d0
 	and.l	d1,d0
@@ -182,19 +195,8 @@ EdLine:
 	move.l	a1,d4
 	addq.l	#1,d3
 	bra.s	.l
-.got:	move.l	d0,d1			; soft wrap: it ends where the next
-	move.l	a0,d0			; begins
-	cmp.l	a1,d0
-	seq	d0
-	and.l	d1,d0
-	and.l	#1,d0
-	move.l	d0,a1
-	sub.l	fs_Value(a3),a0
-	move.l	d4,d1
-	sub.l	fs_Value(a3),d1
-	move.l	d3,d0
-	movem.l	(sp)+,d2-d4
-	rts
+.got:	move.l	d0,d1
+	bra.s	LineOut
 
 ;--------------------------------------------------------------------
 ; EdXOf - Out: d0 = the width of the text from index d0 to index d1
@@ -262,7 +264,6 @@ LastPos:
 ;--------------------------------------------------------------------
 EdSel:
 	move.l	fs_Cursor(a3),d0
-	move.l	d0,d1
 	move.l	fs_Anchor(a3),d1
 	bpl.s	.s
 	move.l	d0,d1

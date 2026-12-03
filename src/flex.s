@@ -21,7 +21,7 @@
 
 	include	"velox.i"
 
-	xdef	LayoutFlex
+	xdef	LayoutFlex,ShiftRuns
 	xref	LayoutBlock,LayoutNode,LayoutChildren,StyleOf,FlushLine
 	xref	LineReset,ClearFloats,ApplyPendingMargin,LayRunCount,LayRunPtr
 	xref	MeasureCell,MeasureItem
@@ -367,8 +367,7 @@ Widths:
 	btst	#FI_NOSHRINK,d0
 	bne.s	.s1
 	move.l	fx_Min(a3,d5.l*4),d1
-.s1:	lea	fx_Min(a3),a0		; (fx_Min: the least it takes)
-	move.l	d1,(a0,d5.l*4)
+.s1:	move.l	d1,fx_Min(a3,d5.l*4)	; (fx_Min: the least it takes)
 	add.l	d1,d2
 	and.l	#$ff,d0
 	add.l	d0,d4
@@ -391,8 +390,7 @@ Widths:
 	mulu.l	fx_Free(a3),d0
 	divu.l	d4,d0
 	add.l	d0,d1
-.p1:	lea	fx_W(a3),a0
-	move.l	d1,(a0,d5.l*4)
+.p1:	move.l	d1,fx_W(a3,d5.l*4)
 	addq.l	#1,d5
 	bra.s	.p
 .shrink:
@@ -417,8 +415,7 @@ Widths:
 	mulu.l	(sp)+,d1
 	divu.l	d3,d1
 	add.l	d1,d0
-.m1:	lea	fx_W(a3),a0
-	move.l	d0,(a0,d5.l*4)
+.m1:	move.l	d0,fx_W(a3,d5.l*4)
 	addq.l	#1,d5
 	bra.s	.m
 .squeeze:				; even the minimums do not fit: all
@@ -431,8 +428,7 @@ Widths:
 	tst.l	d0
 	bne.s	.q1
 	moveq	#1,d0
-.q1:	lea	fx_W(a3),a0
-	move.l	d0,(a0,d5.l*4)
+.q1:	move.l	d0,fx_W(a3,d5.l*4)
 	addq.l	#1,d5
 	bra.s	.q
 .x:	movem.l	(sp)+,d2-d7/a2
@@ -453,8 +449,7 @@ PlaceX:
 	moveq	#0,d5
 .c:	cmp.l	d7,d5
 	bhs.s	.cd
-	lea	fx_Info(a3),a0
-	move.l	(a0,d5.l*4),d0
+	move.l	fx_Info(a3,d5.l*4),d0
 	btst	#FI_MAUTOL,d0
 	beq.s	.c1
 	addq.l	#1,d1
@@ -514,8 +509,7 @@ PlaceX:
 	beq.s	.p1
 	add.l	d3,d2
 .p1:	move.l	d2,fx_X(a3,d5.l*4)
-	lea	fx_W(a3),a0
-	add.l	(a0,d5.l*4),d2
+	add.l	fx_W(a3,d5.l*4),d2
 	btst	#FI_MAUTOR,d1
 	beq.s	.p2
 	add.l	d3,d2
@@ -549,8 +543,7 @@ PlaceLine:
 	move.l	d6,d0
 	bsr	ItemAt			; laid out
 	move.l	d1,fx_Run(a3,d5.l*4)
-	lea	fx_Bot(a3),a0
-	move.l	d0,(a0,d5.l*4)
+	move.l	d0,fx_Bot(a3,d5.l*4)
 	cmp.l	d7,d0
 	ble.s	.in
 	move.l	d0,d7
@@ -564,8 +557,7 @@ PlaceLine:
 	sub.l	(a0,d5.l*4),d2		; d2 = how much lower the line goes
 	ble.s	.an
 	move.l	fx_Info(a3,d5.l*4),d4
-	lea	fx_Run(a3),a0
-	move.l	(a0,d5.l*4),d0		; d0 .. d1 = its runs
+	move.l	fx_Run(a3,d5.l*4),d0		; d0 .. d1 = its runs
 	move.l	d5,d1
 	addq.l	#1,d1
 	cmp.l	fx_N(a3),d1
@@ -575,8 +567,7 @@ PlaceLine:
 	move.l	d0,d1
 	movem.l	(sp)+,d0
 	bra.s	.al
-.nx:	lea	fx_Run(a3),a0
-	move.l	(a0,d1.l*4),d1
+.nx:	move.l	fx_Run(a3,d1.l*4),d1
 	bclr	#31,d1
 .al:	move.l	d4,d3
 	lsr.l	#8,d3
@@ -605,20 +596,16 @@ PlaceLine:
 	movem.l	(sp)+,d2-d7/a2
 	rts
 
-; ShiftRuns - runs d0 .. d1 - 1 lower by d2
+; ShiftRuns - runs d0 .. d1 - 1 lower by d2 (grid.s too)
 ShiftRuns:
-	movem.l	d3-d4,-(sp)
-	move.l	d0,d3
-	move.l	d1,d4
-.l:	cmp.l	d4,d3
-	bhs.s	.x
-	move.l	d3,d0
-	jsr	LayRunPtr
-	add.l	d2,ru_Y(a0)
-	addq.l	#1,d3
-	bra.s	.l
-.x:	movem.l	(sp)+,d3-d4
-	rts
+	sub.l	d0,d1			; d1 = how many
+	bls.s	.x
+	jsr	LayRunPtr		; a0 = the first
+.l:	add.l	d2,ru_Y(a0)
+	lea	RUN_SIZEOF(a0),a0
+	subq.l	#1,d1
+	bne.s	.l
+.x:	rts
 
 ;--------------------------------------------------------------------
 ; ItemAt - lay out item a2 (info d4) in x d2 .. d3 from y d0, with

@@ -746,8 +746,7 @@ LayoutTable:
 ; CellBorder - (LayoutTable, at a row's end) the borders of cell d4
 ; (tb_CBW ..), the row d2 high
 CellBorder:
-	lea	tb_CBW(a3),a0
-	move.l	(a0,d4.l*4),d0
+	move.l	tb_CBW(a3,d4.l*4),d0
 	beq.s	.x
 	lea	-BR_SIZEOF(sp),sp
 	move.l	d0,br_W(sp)
@@ -1019,8 +1018,7 @@ SpreadExtra:
 	mulu.l	d0,d2
 	divul.l	d7,d0:d2
 .add:	add.l	d2,d3
-.add0:	lea	tb_W(a3),a0
-	move.l	d3,(a0,d4.l*4)
+.add0:	move.l	d3,tb_W(a3,d4.l*4)
 	addq.l	#1,d4
 	cmp.l	tb_Cols(a3),d4
 	blo.s	.l
@@ -1279,11 +1277,9 @@ RsEnd:
 	moveq	#0,d1
 .l:	cmp.l	tb_Cols(a3),d1
 	bge.s	.x
-	lea	tb_RsRows(a3),a0
-	cmp.l	#1,(a0,d1.l*4)
+	cmp.l	#1,tb_RsRows(a3,d1.l*4)
 	bne.s	.n
-	lea	tb_RsBot(a3),a0
-	move.l	(a0,d1.l*4),d0
+	move.l	tb_RsBot(a3,d1.l*4),d0
 	beq.s	.n
 	cmp.l	tb_RowBottom(a3),d0
 	ble.s	.n
@@ -1298,8 +1294,7 @@ RsFix:
 	moveq	#0,d3
 .l:	cmp.l	tb_Cols(a3),d3
 	bge.s	.x
-	lea	tb_RsRows(a3),a0
-	cmp.l	#1,(a0,d3.l*4)
+	cmp.l	#1,tb_RsRows(a3,d3.l*4)
 	bne.s	.n
 	lea	tb_RsBot(a3),a0
 	tst.l	(a0,d3.l*4)
@@ -1311,8 +1306,7 @@ RsFix:
 	bmi.s	.b
 	jsr	LayRunPtr
 	move.w	d2,ru_H(a0)
-.b:	lea	tb_RsBox(a3),a0
-	move.l	(a0,d3.l*4),d0
+.b:	move.l	tb_RsBox(a3,d3.l*4),d0
 	bmi.s	.n
 	jsr	LayRunPtr
 	move.w	d2,ru_H(a0)

@@ -1582,8 +1582,7 @@ EmitMarker:
 	moveq	#0,d0
 	move.b	d5,d0
 	add.w	d0,d0
-	lea	g_FontH(a4),a1
-	move.w	(a1,d0.w),ru_H(a0)
+	move.w	g_FontH(a4,d0.w),ru_H(a0)
 	move.w	d3,ru_Base(a0)
 	move.l	st_Color(a3),ru_Color(a0)
 	move.l	a2,ru_Text(a0)
@@ -1918,8 +1917,7 @@ LayoutMarquee:
 	move.w	g_FontH(a4,d0.w),d1
 	addq.w	#2,d1
 	move.w	d1,ru_H(a0)
-	lea	g_FontBase(a4),a1
-	move.w	(a1,d0.w),d0
+	move.w	g_FontBase(a4,d0.w),d0
 	addq.w	#1,d0
 	move.w	d0,ru_Base(a0)
 	move.l	st_Color(a3),ru_Color(a0)

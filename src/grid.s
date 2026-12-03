@@ -28,7 +28,7 @@
 	xdef	LayoutGrid
 	xref	LayoutBlock,LayoutNode,LayoutChildren,StyleOf,FlushLine
 	xref	LineReset,ClearFloats,ApplyPendingMargin,LayRunCount,LayRunPtr
-	xref	MeasureCell,MeasureItem,ParseLength
+	xref	MeasureCell,MeasureItem,ParseLength,ShiftRuns
 
 CSS_EM		equ	16		; (css.s: CSS px of the normal font size)
 MAXCOLS		equ	16		; columns
@@ -184,8 +184,7 @@ AddTrack:
 	bhs.s	.x
 	move.l	a0,d2
 	move.l	d0,gr_Min(a3,d2.l*4)
-	lea	gr_Max(a3),a0
-	move.l	d1,(a0,d2.l*4)
+	move.l	d1,gr_Max(a3,d2.l*4)
 	addq.l	#1,gr_NCols(a3)
 .x:	rts
 
@@ -674,8 +673,7 @@ Gather:
 	clr.l	gr_PR(a3,d2.l*4)
 	clr.l	gr_PN(a3,d2.l*4)
 .add:	move.l	a5,gr_Node(a3,d2.l*4)
-	lea	gr_Info(a3),a1
-	move.l	d1,(a1,d2.l*4)
+	move.l	d1,gr_Info(a3,d2.l*4)
 	addq.l	#1,gr_N(a3)
 	bra	.l
 .x:	movem.l	(sp)+,d2/a2/a5
@@ -883,8 +881,7 @@ CellsFree:	movem.l	d0/d4-d5,-(sp)
 	bhs.s	.y
 	cmp.l	#MAXGROWS,d5
 	bhs.s	.y
-	lea	gr_Occ(a3),a0
-	move.w	(a0,d5.l*2),d0
+	move.w	gr_Occ(a3,d5.l*2),d0
 	and.w	d4,d0
 	bne.s	.n
 	addq.l	#1,d5
@@ -931,8 +928,7 @@ Take:	movem.l	d4-d5,-(sp)
 	move.b	d2,d4
 	lsl.l	#8,d4
 	move.b	d3,d4
-	lea	gr_Pos(a3),a0
-	move.l	d4,(a0,d7.l*4)
+	move.l	d4,gr_Pos(a3,d7.l*4)
 	movem.l	(sp)+,d4-d5
 	rts
 
@@ -989,8 +985,7 @@ Sizes:
 .b:	move.l	gr_Min(a3,d6.l*4),d0
 	bpl.s	.b1
 	move.l	gr_CMin(a3,d6.l*4),d0
-.b1:	lea	gr_W(a3),a0
-	move.l	d0,(a0,d6.l*4)
+.b1:	move.l	d0,gr_W(a3,d6.l*4)
 	add.l	d0,d4
 	addq.l	#1,d6
 	cmp.l	d6,d7
@@ -1016,8 +1011,7 @@ Sizes:
 	bhs.s	.ga
 	mulu.l	d2,d0
 	divu.l	d3,d0
-.ga:	lea	gr_W(a3),a0
-	add.l	d0,(a0,d6.l*4)
+.ga:	add.l	d0,gr_W(a3,d6.l*4)
 	add.l	d0,d4
 .gn:	addq.l	#1,d6
 	cmp.l	d6,d7
@@ -1079,8 +1073,7 @@ Sizes:
 .xs:	move.l	gr_Left(a3),d0		; their x
 	moveq	#0,d6
 .xl:	move.l	d0,gr_X(a3,d6.l*4)
-	lea	gr_W(a3),a0
-	add.l	(a0,d6.l*4),d0
+	add.l	gr_W(a3,d6.l*4),d0
 	add.l	gr_Gap(a3),d0
 	addq.l	#1,d6
 	cmp.l	d6,d7
@@ -1090,13 +1083,11 @@ Sizes:
 
 ; Limit - (Sizes) Out: d0 = how much wider column d6 (not fr) may grow:
 ; to its most (its content's preferred: 0), 0 if none
-Limit:	lea	gr_Max(a3),a0
-	move.l	(a0,d6.l*4),d0
+Limit:	move.l	gr_Max(a3,d6.l*4),d0
 	bmi.s	.no
 	bne.s	.px
 	move.l	gr_CPref(a3,d6.l*4),d0
-.px:	lea	gr_W(a3),a0
-	sub.l	(a0,d6.l*4),d0
+.px:	sub.l	gr_W(a3,d6.l*4),d0
 	bgt.s	.x
 .no:	moveq	#0,d0
 .x:	rts
@@ -1167,8 +1158,7 @@ Rows:
 	move.l	(a0,d5.l*4),d2
 .e1:	addq.l	#1,d5
 	bra.s	.e
-.en:	lea	gr_RB(a3),a0
-	move.l	d2,(a0,d7.l*4)
+.en:	move.l	d2,gr_RB(a3,d7.l*4)
 	move.l	d2,d6			; the next row: below, a gap between
 	add.l	gr_RGap(a3),d6
 	addq.l	#1,d7
@@ -1184,15 +1174,13 @@ Rows:
 	add.l	d1,d0
 	subq.l	#1,d0			; its last row's bottom
 	move.l	gr_RB(a3,d0.l*4),d2
-	lea	gr_Bot(a3),a0
-	sub.l	(a0,d5.l*4),d2		; d2 = how much lower that is
+	sub.l	gr_Bot(a3,d5.l*4),d2		; d2 = how much lower that is
 	ble.s	.an
 	move.l	gr_Info(a3,d5.l*4),d3
 	lsr.l	#8,d3
 	and.l	#$ff,d3			; d3 = AI_xxx
 	move.l	gr_Run(a3,d5.l*4),d0		; d0 .. d1: its runs
-	lea	gr_RunE(a3),a0
-	move.l	(a0,d5.l*4),d1
+	move.l	gr_RunE(a3,d5.l*4),d1
 	cmp.b	#AI_STRETCH,d3
 	bne.s	.mv
 	bclr	#31,d0			; its background as tall as the rows
@@ -1209,31 +1197,15 @@ Rows:
 	bra.s	.sh
 .mv1:	cmp.b	#AI_END,d3
 	bne.s	.an
-.sh:	bsr	ShiftRuns
+.sh:	jsr	ShiftRuns
 .an:	addq.l	#1,d5
 	bra	.a
 .x:	move.l	gr_NRows(a3),d0		; y: the last row's bottom
 	beq.s	.y
 	subq.l	#1,d0
-	lea	gr_RB(a3),a0
-	move.l	(a0,d0.l*4),g_LayY(a4)
+	move.l	gr_RB(a3,d0.l*4),g_LayY(a4)
 .y:	clr.l	g_PendMargin(a4)
 	movem.l	(sp)+,d2-d7/a2
-	rts
-
-; ShiftRuns - runs d0 .. d1 - 1 lower by d2
-ShiftRuns:
-	movem.l	d3-d4,-(sp)
-	move.l	d0,d3
-	move.l	d1,d4
-.l:	cmp.l	d4,d3
-	bhs.s	.x
-	move.l	d3,d0
-	jsr	LayRunPtr
-	add.l	d2,ru_Y(a0)
-	addq.l	#1,d3
-	bra.s	.l
-.x:	movem.l	(sp)+,d3-d4
 	rts
 
 ;--------------------------------------------------------------------

@@ -1053,14 +1053,14 @@ UnPredict:
 	lsr.l	d1,d4
 	move.l	d4,g_VBw(a4)
 	; the first row: opaque black, then the left one
-	move.l	#$ff000000,d0
-	ADDPIX
+	move.l	#$ff000000,d1
 	move.l	(sp),d4
 	subq.l	#1,d4
-	bra.s	.r0e
-.r0:	move.l	-4(a2),d0
-	ADDPIX
-.r0e:	dbf	d4,.r0
+.r0:	move.l	(a2),d0
+	bsr	AddPix
+	move.l	d0,(a2)+
+	move.l	d0,d1
+	dbf	d4,.r0
 	moveq	#1,d0
 	move.l	d0,8(sp)
 .row:	move.l	8(sp),d0		; the next row
@@ -1075,8 +1075,10 @@ UnPredict:
 	lsl.l	#2,d0
 	move.l	a2,a0
 	sub.l	d0,a0
-	move.l	(a0)+,d0		; the first pixel: the one above
-	ADDPIX
+	move.l	(a0)+,d1		; the first pixel: the one above
+	move.l	(a2),d0
+	bsr	AddPix
+	move.l	d0,(a2)+
 	moveq	#1,d4			; d4 = x
 .blk:	cmp.l	(sp),d4			; a block
 	bhs.s	.rn

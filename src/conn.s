@@ -21,7 +21,7 @@
 	include	"dos/dostags.i"
 
 	xdef	NetExit,ConnOpen,ConnOpenFile,ConnClose,TlsExit,NetOpen,WaitSocket
-	xdef	ConnWrite,ConnRead,ConnGetByte,ConnReadLine
+	xdef	ConnWrite,ConnRead,ConnReadLine
 	IFD	PROFILE
 	xref	ProfRead
 	ENDC
@@ -542,44 +542,38 @@ TlsCtx:
 	lea	TlsSigalgs(pc),a1	; (SSL_CTRL_SET_SIGALGS_LIST)
 	SSL	SSL_CTX_ctrl
 	lea	VarTls13(pc),a0	; Velox/Tls13: no TLS 1.2 (tests)
-	move.l	a0,d1
-	lea	g_TlsVar(a4),a0
-	move.l	a0,d2
-	moveq	#127,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
+	bsr.s	TlsGetVar
 	sgt	d0
 	and.l	#1,d0
 	move.l	d0,g_Tls13(a4)
 	lea	VarDelay(pc),a0		; Velox/TlsDelay: ticks each handshake
-	move.l	a0,d1			; job waits in the TLS process (tests:
-	lea	g_TlsVar(a4),a0		; a slow handshake)
-	move.l	a0,d2
-	moveq	#127,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
-	ble.s	.nd
-	lea	g_TlsVar(a4),a0
-	move.l	a0,d1
+	bsr.s	TlsGetVar		; job waits in the TLS process (tests:
+	ble.s	.nd			; a slow handshake)
+	move.l	d2,d1
 	lea	g_TwDelay(a4),a0
 	move.l	a0,d2
 	DOS	StrToLong
 .nd:	lea	VarCiphers(pc),a0	; Velox/TlsCiphers: TLS 1.3 suites
-	move.l	a0,d1			; (tests, or a server that wants
-	lea	g_TlsVar(a4),a0		;  others)
-	move.l	a0,d2
-	moveq	#127,d3
-	moveq	#0,d4
-	DOS	GetVar
-	tst.l	d0
-	ble.s	.ok
+	bsr.s	TlsGetVar		; (tests, or a server that wants
+	ble.s	.ok			;  others)
 	move.l	g_SslCtx(a4),a0
 	lea	g_TlsVar(a4),a1
 	SSL	SSL_CTX_set_ciphersuites
 .ok:	moveq	#1,d0
 .x:	movem.l	(sp)+,d2-d4
+	rts
+
+; TlsGetVar - (TlsCtx) environment variable a0 into g_TlsVar
+; Out: d0 = its length, -1 if there is none (CCR set); d2 = g_TlsVar
+;      (d3-d4 changed)
+TlsGetVar:
+	move.l	a0,d1
+	lea	g_TlsVar(a4),a0
+	move.l	a0,d2
+	moveq	#127,d3
+	moveq	#0,d4
+	DOS	GetVar
+	tst.l	d0
 	rts
 
 AMISSL_API	equ	47		; AMISSL_V41x: AmiSSL 6
@@ -1075,8 +1069,8 @@ TlsBios:
 
 ;--------------------------------------------------------------------
 ; TlsDo - job d0 on TLS connection a0, done by the TLS process:
-; TW_CONNECT (a1 = host name), TW_READ (into c_Buf), TW_WRITE (d1 <=
-; CONN_BUFSIZE bytes from a1).  What the SSL writes goes to the socket,
+; TW_CONNECT (a1 = host name), TW_READ (up to CONN_BUFSIZE bytes into
+; a1), TW_WRITE (d1 <= CONN_BUFSIZE bytes from a1).  What the SSL writes goes to the socket,
 ; what the socket brings to the SSL, until the job is done; the window
 ; is served meanwhile.
 ; Out: d0 > 0 done (SSL_xxx's result), 0 at end of stream (TW_READ),
@@ -1102,7 +1096,7 @@ TlsDo:
 	cmp.l	#TW_READ,d4
 	bne.s	.nr
 	lea	g_TwBuf(a4),a0
-	lea	c_Buf(a2),a1
+	move.l	a3,a1
 	move.l	d2,d0
 	EXEC	CopyMem
 .nr:	move.l	g_TwErr(a4),d3
@@ -1561,19 +1555,16 @@ ConnWrite:
 	bra.s	.x
 
 ;--------------------------------------------------------------------
-; ConnFill - refill the read buffer
-; In:  a0 = Conn
-; Out: d0 = bytes now available, 0 at end of stream, -1 on error
+; ConnRecv - receive up to CONN_BUFSIZE bytes
+; In:  a2 = Conn, a1 = destination
+; Out: d0 = bytes received, 0 at end of stream, -1 on error (CCR set)
 ;--------------------------------------------------------------------
-ConnFill:
-	movem.l	d2-d3/a2,-(sp)
-	move.l	a0,a2
-	clr.l	c_Pos(a2)
-	clr.l	c_End(a2)
+ConnRecv:
+	movem.l	d2-d3/a3,-(sp)
+	move.l	a1,a3			; a3 = destination
 	move.l	c_File(a2),d1
 	beq.s	.sock
-	lea	c_Buf(a2),a0
-	move.l	a0,d2
+	move.l	a3,d2
 	move.l	#CONN_BUFSIZE,d3
 	DOS	Read
 	bra.s	.got
@@ -1586,12 +1577,13 @@ ConnFill:
 	tst.l	d0			; process decrypts the next record
 	ble.s	.tjob
 	move.l	c_SSL(a2),a0
-	lea	c_Buf(a2),a1
+	move.l	a3,a1
 	move.l	#CONN_BUFSIZE,d0
 	SSL	SSL_read
 	tst.l	d0
 	bgt.s	.tgot
 .tjob:	move.l	a2,a0
+	move.l	a3,a1
 	moveq	#TW_READ,d0
 	bsr	TlsDo
 	bmi.s	.fail
@@ -1608,43 +1600,31 @@ ConnFill:
 	bsr	WaitSocket
 	beq.s	.fail
 	move.l	c_Sock(a2),d0
-	lea	c_Buf(a2),a0
+	move.l	a3,a0
 	move.l	#CONN_BUFSIZE,d1
 	moveq	#0,d2
 	SOCK	recv
 .got:	tst.l	d0
-	bmi.s	.err
-	move.l	d0,c_End(a2)
-.x:	movem.l	(sp)+,d2-d3/a2
-	rts
+	bpl.s	.x
 .err:	SETERR	ERR_RECV
 .fail:	moveq	#-1,d0
-	bra.s	.x
+.x:	movem.l	(sp)+,d2-d3/a3
+	rts
 
 ;--------------------------------------------------------------------
-; ConnGetByte - read one byte
-; In:  a0 = Conn
-; Out: d0 = byte (0-255), -1 at end of stream or on error
-;      a0 preserved
+; ConnFill - refill the read buffer
+; In:  a2 = Conn
+; Out: d0 = bytes now available, 0 at end of stream, -1 on error
+;      (CCR set)
 ;--------------------------------------------------------------------
-ConnGetByte:
-	move.l	c_Pos(a0),d0
-	cmp.l	c_End(a0),d0
-	blo.s	.have
-	move.l	a0,-(sp)
-	bsr.s	ConnFill
-	move.l	(sp)+,a0
-	tst.l	d0
-	ble.s	.eof
-	moveq	#0,d0
-.have:	moveq	#0,d1
-	move.b	c_Buf(a0,d0.l),d1
-	addq.l	#1,d0
-	move.l	d0,c_Pos(a0)
-	move.l	d1,d0
-	rts
-.eof:	moveq	#-1,d0
-	rts
+ConnFill:
+	clr.l	c_Pos(a2)
+	clr.l	c_End(a2)
+	lea	c_Buf(a2),a1
+	bsr.s	ConnRecv
+	ble.s	.x
+	move.l	d0,c_End(a2)
+.x:	rts
 
 ;--------------------------------------------------------------------
 ; ConnRead - read up to d0 bytes
@@ -1659,9 +1639,9 @@ ConnRead:
 	move.l	c_End(a2),d0
 	sub.l	c_Pos(a2),d0
 	bne.s	.have
-	move.l	a2,a0
-	bsr	ConnFill
-	tst.l	d0
+	cmp.l	#CONN_BUFSIZE,d2	; the buffer empty and a buffer's
+	bhs.s	.direct			; worth wanted: straight there
+	bsr.s	ConnFill
 	ble.s	.x
 .have:	cmp.l	d2,d0
 	bls.s	.n
@@ -1675,6 +1655,10 @@ ConnRead:
 	move.l	d2,d0
 .x:	movem.l	(sp)+,d2/a2-a3
 	rts
+.direct:
+	move.l	a3,a1
+	bsr	ConnRecv
+	bra.s	.x
 
 ;--------------------------------------------------------------------
 ; ConnReadLine - read a line, strip CR/LF.  Excess characters of
@@ -1683,32 +1667,47 @@ ConnRead:
 ; Out: d0 = line length, -1 at end of stream with nothing read
 ;--------------------------------------------------------------------
 ConnReadLine:
-	movem.l	d2-d3/a2-a3,-(sp)
-	move.l	a1,a3
-	move.l	a1,a2			; write position
+	movem.l	d2-d4/a2-a3,-(sp)
+	move.l	a0,a2			; a2 = Conn
+	move.l	a1,a3			; a3 = write position
+	move.l	a1,d4			; d4 = the line
 	move.l	d0,d3
 	subq.l	#1,d3			; room for the NUL
-	moveq	#0,d2			; bytes read in total
-.l:	bsr	ConnGetByte
-	tst.l	d0
-	bmi.s	.eof
-	addq.l	#1,d2
+	moveq	#0,d2			; 1: a byte was read
+.fill:	move.l	c_Pos(a2),d0
+	move.l	c_End(a2),d1
+	sub.l	d0,d1			; d1 = bytes in the buffer
+	bhi.s	.scan
+	bsr.s	ConnFill
+	ble.s	.eof
+	move.l	d0,d1
+	moveq	#0,d0
+.scan:	lea	c_Buf(a2,d0.l),a0
+	moveq	#1,d2
+	subq.w	#1,d1
+.l:	move.b	(a0)+,d0
 	cmp.b	#10,d0
-	beq.s	.end
+	beq.s	.lf
 	cmp.b	#13,d0
-	beq.s	.l
+	beq.s	.n
 	tst.l	d3
-	beq.s	.l			; buffer full: drop
-	move.b	d0,(a2)+
+	beq.s	.n			; buffer full: drop
+	move.b	d0,(a3)+
 	subq.l	#1,d3
-	bra.s	.l
+.n:	dbf	d1,.l
+	move.l	c_End(a2),c_Pos(a2)	; all taken
+	bra.s	.fill
+.lf:	lea	c_Buf(a2),a1
+	sub.l	a1,a0
+	move.l	a0,c_Pos(a2)
+	bra.s	.end
 .eof:	tst.l	d2
 	bne.s	.end
-	clr.b	(a2)
+	clr.b	(a3)
 	moveq	#-1,d0
 	bra.s	.x
-.end:	clr.b	(a2)
-	move.l	a2,d0
-	sub.l	a3,d0
-.x:	movem.l	(sp)+,d2-d3/a2-a3
+.end:	clr.b	(a3)
+	move.l	a3,d0
+	sub.l	d4,d0
+.x:	movem.l	(sp)+,d2-d4/a2-a3
 	rts

@@ -34,16 +34,24 @@ DecodeCharset:
 	bne.s	.go
 	moveq	#CS_LATIN1,d3
 .go:	move.l	d3,g_PageCharset(a4)	; (forms encode their data in it)
-	move.l	a3,a1			; write position
+.s:	subq.l	#1,d2			; nothing to move up to the first
+	bmi.s	.s0			; NUL or 8-bit byte
+	move.b	(a2)+,d0
+	bgt.s	.s
+	lea	-1(a2),a1
+	bra.s	.sp
+.s0:	move.l	a2,a1			; (all of it: .loop ends at once)
 .loop:	subq.l	#1,d2
 	bmi	.end
-	moveq	#0,d0
 	move.b	(a2)+,d0
-	bmi.s	.high
-	bne.s	.put
-	moveq	#' ',d0
+	ble.s	.sp
 .put:	move.b	d0,(a1)+
 	bra.s	.loop
+.sp:	beq.s	.nul
+	and.l	#$ff,d0
+	bra.s	.high
+.nul:	moveq	#' ',d0
+	bra.s	.put
 .high:	cmp.l	#CS_UTF8,d3
 	beq.s	.utf8
 .latin:	cmp.b	#$a0,d0
@@ -305,6 +313,16 @@ DecodeEntities:
 	move.l	a1,a3			; output start
 	move.l	d0,d2			; left
 	move.l	d1,d6			; attribute mode
+	cmp.l	a0,a1
+	bne.s	.l
+.s:	subq.l	#1,d2			; in place: nothing to move before
+	bmi.s	.s0			; the first '&'
+	cmp.b	#'&',(a2)+
+	bne.s	.s
+	lea	-1(a2),a1
+	bra.s	.amp
+.s0:	move.l	a2,a1
+	bra	.end
 .l:	subq.l	#1,d2
 	bmi	.end
 	move.b	(a2)+,d0

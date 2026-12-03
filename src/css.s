@@ -1229,14 +1229,7 @@ ParseDecls:
 	move.b	d2,(a3)+
 	addq.b	#2,d4
 	move.b	d4,(a3)+
-	rol.l	#8,d1
-	move.b	d1,(a3)+
-	rol.l	#8,d1
-	move.b	d1,(a3)+
-	rol.l	#8,d1
-	move.b	d1,(a3)+
-	rol.l	#8,d1
-	move.b	d1,(a3)+
+	move.l	d1,(a3)+		; (any alignment)
 	bra.s	.skip
 .text:	; append prop, important, value, NUL (if it fits)
 	move.l	a1,d0
@@ -3565,11 +3558,8 @@ MatchCompound:
 .ncl:	tst.b	(a1)
 	beq.s	.clok
 	move.l	a0,-(sp)
-	move.l	a1,-(sp)
-	bsr	HasWord
-	movem.l	(sp)+,a1
+	bsr	HasWord			; (a1 kept)
 	movem.l	(sp)+,a0
-	tst.l	d0
 	beq.s	.no
 .skc:	tst.b	(a1)+
 	bne.s	.skc
@@ -3651,7 +3641,7 @@ StrEqual:
 	rts
 
 ; HasWord - is word a1 in the blank separated list a0?
-; Out: d0 = 1 if yes
+; Out: d0 = 1 if yes (CCR set; a1 kept)
 HasWord:
 .l:	move.b	(a0),d0
 	beq.s	.no
@@ -3833,15 +3823,7 @@ ApplyProp:
 	bne.s	.vm
 	move.l	d0,st_Bg(a3)
 	bra.s	.x
-.vm:	move.l	d2,d1			; margin / padding side
-	sub.w	#CP_MARGINT,d1
-	moveq	#0,d2
-	cmp.w	#4,d1
-	blo.s	.vs
-	sub.w	#CP_PADDINGT-CP_MARGINT,d1
-	moveq	#16,d2
-.vs:	ext.l	d1
-	bsr	BoxSide
+.vm:	bsr	BoxSideCp		; margin / padding side
 	bra.s	.x
 
 PropJump:
@@ -3849,10 +3831,10 @@ PropJump:
 	dc.w	PBgColor-PropJump,PBackground-PropJump,PWeight-PropJump
 	dc.w	PStyle-PropJump,PDeco-PropJump,PSize-PropJump
 	dc.w	PFamily-PropJump,PFont-PropJump,PAlign-PropJump
-	dc.w	PWhite-PropJump,PMargin-PropJump,PMarginT-PropJump
-	dc.w	PMarginR-PropJump,PMarginB-PropJump,PMarginL-PropJump
-	dc.w	PPadding-PropJump,PPaddingT-PropJump,PPaddingR-PropJump
-	dc.w	PPaddingB-PropJump,PPaddingL-PropJump,PWidth-PropJump
+	dc.w	PWhite-PropJump,PMargin-PropJump,Box1-PropJump
+	dc.w	Box1-PropJump,Box1-PropJump,Box1-PropJump
+	dc.w	PPadding-PropJump,Box1-PropJump,Box1-PropJump
+	dc.w	Box1-PropJump,Box1-PropJump,PWidth-PropJump
 	dc.w	PMaxWidth-PropJump,PListType-PropJump,PListType-PropJump
 	dc.w	PVisibility-PropJump,PHeight-PropJump,PClip-PropJump
 	dc.w	PPosition-PropJump,PLeftTop-PropJump,PLeftTop-PropJump
@@ -4711,11 +4693,9 @@ BWidthTok:
 	lea	KwThin(pc),a1
 	bsr	Kw
 	bne.s	.thin
-	move.l	a2,a0
-	lea	KwMedium(pc),a1
+	lea	KwMedium(pc),a1		; (Kw keeps a0)
 	bsr	Kw
 	bne.s	.med
-	move.l	a2,a0
 	lea	KwThick(pc),a1
 	bsr	Kw
 	bne.s	.thick
@@ -4759,8 +4739,7 @@ BStyleTok:
 .s:	tst.b	(a1)+
 	bne.s	.s
 	bra.s	.l
-.got:	ext.w	d0
-	ext.l	d0
+.got:	extb.l	d0
 	tst.l	d0
 	rts
 .no:	moveq	#-1,d0
@@ -4902,20 +4881,7 @@ PBackground:				; colour, image, repeat in a shorthand
 	move.l	d0,st_Bg(a3)
 	bra.s	.next
 .rep:	move.b	d0,st_BgRep(a3)
-.next:	moveq	#0,d1			; skip a word (with parentheses)
-.w:	move.b	(a2),d0
-	beq.s	.x
-	addq.l	#1,a2
-	cmp.b	#'(',d0
-	bne.s	.w1
-	addq.w	#1,d1
-.w1:	cmp.b	#')',d0
-	bne.s	.w2
-	subq.w	#1,d1
-.w2:	tst.w	d1
-	bne.s	.w
-	cmp.b	#' ',d0
-	bhi.s	.w
+.next:	bsr	NextWord		; skip a word (with parentheses)
 	bra.s	.l
 .x:	rts
 .none:	moveq	#-1,d0
@@ -5203,34 +5169,20 @@ Box4:	; 1 to 4 values: t [r [b [l]]]
 .x:	lea	16(sp),sp
 	rts
 
-PMarginT:	moveq	#0,d1
-		moveq	#0,d2
-		bra.s	Box1
-PMarginR:	moveq	#1,d1
-		moveq	#0,d2
-		bra.s	Box1
-PMarginB:	moveq	#2,d1
-		moveq	#0,d2
-		bra.s	Box1
-PMarginL:	moveq	#3,d1
-		moveq	#0,d2
-		bra.s	Box1
-PPaddingT:	moveq	#0,d1
-		moveq	#16,d2
-		bra.s	Box1
-PPaddingR:	moveq	#1,d1
-		moveq	#16,d2
-		bra.s	Box1
-PPaddingB:	moveq	#2,d1
-		moveq	#16,d2
-		bra.s	Box1
-PPaddingL:	moveq	#3,d1
-		moveq	#16,d2
-Box1:	move.l	d1,-(sp)
-	move.l	a2,a0
+; Box1 - margin-top .. padding-left (d2 = CP_MARGINT .. CP_PADDINGL)
+Box1:	move.l	a2,a0
 	bsr	BoxValue
-	move.l	(sp)+,d1
-	bra	BoxSide
+
+; BoxSideCp - BoxSide for property d2 (CP_MARGINT .. CP_PADDINGL)
+BoxSideCp:
+	move.l	d2,d1
+	sub.w	#CP_MARGINT,d1
+	moveq	#0,d2
+	cmp.w	#4,d1
+	blo.s	.vs
+	subq.w	#CP_PADDINGT-CP_MARGINT,d1
+	moveq	#16,d2
+.vs:	ext.l	d1
 
 ; BoxSide - store a side: d0 = px or -2 (auto), d1 = side, d2 = 0
 ; margin / 16 padding; "auto" left/right margins centre the block

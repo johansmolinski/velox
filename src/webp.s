@@ -166,7 +166,6 @@ Alpha:
 	moveq	#0,d3
 	move.l	d6,d0
 	move.l	d7,d1
-	move.l	d0,a0
 	move.l	g_WArgb(a4),a0
 	jsr	Vp8lImage
 	move.l	d0,-(sp)

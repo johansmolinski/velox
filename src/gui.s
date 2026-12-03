@@ -31,7 +31,7 @@
 	xref	NavIsHome
 	xref	DomGetAttr,LogEvent,FormStateOf,FormIsControl,FormActivate
 	xref	FormEditKey,FormLeave,FormFocus,SaveDownload,BookmarkAdd,BookmarksShow
-	xref	PalFree,ImagesStop,ImagesPending,ImagesStep,ImagesFree,ImagePaint
+	xref	PalFree,ImagesFree,ImagePaint
 	xref	KeepFreeAll
 	xref	TaskResume,TaskLoopWait,TaskBusy,TaskAbort,NavStop,ImagesReap,ImagesReapNow,ImagesQuit,FragCheck,TaskNow
 	xref	AnimOpen,AnimClose,AnimCheck,AnimKick,RexxOpen,RexxClose,RexxCheck
@@ -42,7 +42,7 @@
 	xref	DropInit,DropExit,DropUpdate,DropCheck,DropClick,DropChosen,UrlHook
 	xdef	GetPen
 	xref	TabBase,TabRec
-	xref	EdWidths,EdNextLine,EdLocate,EdLine,EdXOf,EdSel,EdHit,EdIndexAt
+	xref	EdWidths,EdNextLine,EdLocate,EdLine,EdXOf,EdSel,EdHit
 	xdef	GuiTabShown,GuiStripSync,PaintStrip,UrlPut
 
 PROP_FONT	equ	0
@@ -988,11 +988,9 @@ ViewBands:
 	jsr	RunCount
 	move.l	d0,d7
 	moveq	#0,d6
+	move.l	g_Runs+buf_Data(a4),a2	; a2 = run d6 (RunPtr)
 .l:	cmp.l	d7,d6
 	bhs.s	.x
-	move.l	d6,d0
-	jsr	RunPtr
-	move.l	a0,a2
 	move.l	ru_Y(a2),d4
 	sub.l	g_ScrollY(a4),d4	; view y of the top
 	moveq	#0,d5
@@ -1019,7 +1017,8 @@ ViewBands:
 	addq.l	#1,d4
 	cmp.l	d5,d4
 	bls.s	.m
-.n:	addq.l	#1,d6
+.n:	lea	RUN_SIZEOF(a2),a2
+	addq.l	#1,d6
 	bra.s	.l
 .x:	movem.l	(sp)+,d2-d7/a2-a3
 	rts
@@ -1063,8 +1062,8 @@ RunSig:
 .text:	move.l	ru_Text(a2),a0		; the characters
 	move.l	ru_Len(a2),d2
 	beq.s	.x
-.t:	rol.l	#5,d0
 	moveq	#0,d1
+.t:	rol.l	#5,d0
 	move.b	(a0)+,d1
 	add.l	d1,d0
 	subq.l	#1,d2
@@ -1853,46 +1852,51 @@ BandsSync:
 	bsr	ViewBands
 .x:	rts
 
+	IFNE	RUN_SIZEOF-32
+	FAIL	"PaintRuns: RUN_SIZEOF must be 32"
+	ENDIF
+
 ; CollectRuns - note the runs over document lines [d6, d7) in g_Vis
 ; (g_VisN = -1 if there are more than VIS_MAX)
 CollectRuns:
-	movem.l	d2-d4/a2,-(sp)
+	movem.l	d2-d5/a2,-(sp)
 	jsr	RunCount
 	move.l	d0,d3
+	move.l	g_Runs+buf_Data(a4),a0	; a0 = run d2 (RunPtr)
 	moveq	#0,d2			; run
 	moveq	#0,d4			; noted
+	move.l	g_PaintX0(a4),d5	; the columns
+	move.l	g_PaintX1(a4),a1
 	lea	g_Vis(a4),a2
-.l:	cmp.l	d3,d2
-	bhs.s	.x
-	move.l	d2,d0
-	jsr	RunPtr
-	move.l	ru_Y(a0),d0
+	moveq	#0,d1
+	bra.s	.e
+.l:	move.l	ru_Y(a0),d0
 	cmp.l	d7,d0
 	bge.s	.n
-	moveq	#0,d1
 	move.w	ru_H(a0),d1
 	add.l	d1,d0
 	cmp.l	d6,d0
 	ble.s	.n
-	moveq	#0,d0			; and the columns
-	move.w	ru_X(a0),d0
+	move.w	ru_X(a0),d0		; and the columns
 	ext.l	d0
-	cmp.l	g_PaintX1(a4),d0
+	cmp.l	a1,d0
 	bge.s	.n
-	moveq	#0,d1
 	move.w	ru_W(a0),d1
 	add.l	d1,d0
-	cmp.l	g_PaintX0(a4),d0
+	cmp.l	d5,d0
 	ble.s	.n
 	cmp.l	#VIS_MAX,d4
 	bhs.s	.many
 	move.l	d2,(a2)+
 	addq.l	#1,d4
-.n:	addq.l	#1,d2
-	bra.s	.l
+.n:	lea	RUN_SIZEOF(a0),a0
+	addq.l	#1,d2
+.e:	cmp.l	d3,d2
+	blo.s	.l
+	bra.s	.x
 .many:	moveq	#-1,d4
 .x:	move.l	d4,g_VisN(a4)
-	movem.l	(sp)+,d2-d4/a2
+	movem.l	(sp)+,d2-d5/a2
 	rts
 
 ; PaintRuns - draw the runs over document lines [d0, d1) into a3, from
@@ -1913,8 +1917,9 @@ PaintRuns:
 	bmi.s	.i
 	move.l	g_Vis(a4,d4.l*4),d0
 .i:	move.l	d0,g_PaintIdx(a4)
-	jsr	RunPtr
-	move.l	a0,a2
+	move.l	g_Runs+buf_Data(a4),a2	; (RunPtr)
+	lsl.l	#5,d0
+	add.l	d0,a2
 	move.l	ru_Y(a2),d0
 	cmp.l	d7,d0
 	bge.s	.n

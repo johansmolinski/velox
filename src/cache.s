@@ -97,10 +97,7 @@ HttpGetCached:
 	move.l	g_Resp+r_Body+buf_Data(a4),a1
 	move.l	ce_Len(a3),d0
 	move.l	d0,g_Resp+r_Body+buf_Len(a4)
-	bra.s	.ce
-.c:	move.b	(a0)+,(a1)+
-.ce:	subq.l	#1,d0
-	bpl.s	.c
+	EXEC	CopyMem
 	lea	ce_CType(a3),a0
 	lea	g_Resp+r_CType(a4),a1
 	moveq	#63,d0
@@ -216,7 +213,8 @@ CacheStore:
 	move.l	a2,a0
 	jsr	StrLen
 	move.l	d0,d3
-	addq.l	#1,d3			; URL with its NUL
+	addq.l	#4,d3			; URL with its NUL, to a long's end
+	and.w	#-4,d3			; (the body aligned: CopyMem by longs)
 	move.l	#CE_SIZEOF,d0
 	add.l	d3,d0
 	add.l	d2,d0
@@ -233,10 +231,7 @@ CacheStore:
 	move.l	a1,ce_Body(a3)
 	move.l	g_Resp+r_Body+buf_Data(a4),a0
 	move.l	d2,d0
-	bra.s	.ce
-.c:	move.b	(a0)+,(a1)+
-.ce:	subq.l	#1,d0
-	bpl.s	.c
+	EXEC	CopyMem
 	lea	g_Resp+r_CType(a4),a0
 	lea	ce_CType(a3),a1
 	moveq	#63,d0

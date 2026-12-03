@@ -188,7 +188,7 @@ LayoutTable:
 
 	; clear column data
 	move.l	a3,a0
-	move.w	#MAXCOLS*2-1,d0
+	moveq	#MAXCOLS*2-1,d0
 .clr:	clr.l	(a0)+
 	dbf	d0,.clr
 	lea	tb_Fixed(a3),a0
@@ -617,8 +617,6 @@ LayoutTable:
 	clr.l	g_PendMargin(a4)
 	clr.l	g_Marker(a4)
 	jsr	LineReset
-	move.l	d6,a0
-	lea	tb_CellStyle(a3),a1
 	move.l	g_Squeeze(a4),-(sp)	; squeezed: nowrap wraps
 	move.l	tb_Squeezed(a3),d0
 	or.l	d0,g_Squeeze(a4)
@@ -864,10 +862,9 @@ BoxRun:
 	jsr	LineReset		; (uses d0)
 	jsr	LayRunCount
 	subq.l	#1,d0
-	movem.l	(sp)+,d2-d3
-	rts
+	bra.s	.x
 .fail:	moveq	#-1,d0
-	movem.l	(sp)+,d2-d3
+.x:	movem.l	(sp)+,d2-d3
 	rts
 
 ; RunImage - a RECT run a0 gets the background image g_RunImg (repeat
@@ -899,10 +896,9 @@ CellRun:
 	move.w	d0,ru_W(a0)
 	jsr	LayRunCount
 	subq.l	#1,d0
-	movem.l	(sp)+,d4-d5
-	rts
+	bra.s	.x
 .fail:	moveq	#-1,d0
-	movem.l	(sp)+,d4-d5
+.x:	movem.l	(sp)+,d4-d5
 	rts
 
 ; Widen - a colspan cell needs d0 over columns d5 .. d5+d6-1 of the
@@ -1678,15 +1674,7 @@ MeasureNode:
 	add.l	d0,d4
 	move.l	g_MeasPref(a4),d5
 	add.l	d0,d5
-	cmp.l	d2,d4
-	bge.s	.b1
-	move.l	d2,d4
-.b1:	cmp.l	d3,d5
-	bge.s	.b2
-	move.l	d3,d5
-.b2:	move.l	d4,g_MeasMin(a4)
-	move.l	d5,g_MeasPref(a4)
-	bra.s	.pop
+	bra.s	.rcd			; (g_MeasLine: 0 after MeasBreak)
 .inl:	btst	#7,st_Flags(a3)		; SF_IBLK: an inline-block is one
 	bne.s	.ibl			; word, as wide as its content
 	btst	#3,st_FlexF(a3)		; (FF_INLINE)
@@ -1746,7 +1734,7 @@ MeasureNode:
 	move.l	d6,a0
 	move.l	n_Next(a0),d6
 	bra.s	.rc
-.rcd:	cmp.l	d2,d4
+.rcd:	cmp.l	d2,d4			; (d4/d5: no less than d2/d3)
 	bge.s	.r1
 	move.l	d2,d4
 .r1:	cmp.l	d3,d5
@@ -1806,16 +1794,7 @@ MeasureNode:
 	ext.l	d0
 	add.l	d0,d4
 	add.l	d0,d5
-	cmp.l	d2,d4
-	bge.s	.f1
-	move.l	d2,d4
-.f1:	cmp.l	d3,d5
-	bge.s	.f2
-	move.l	d3,d5
-.f2:	move.l	d4,g_MeasMin(a4)
-	move.l	d5,g_MeasPref(a4)
-	clr.l	g_MeasLine(a4)
-	bra	.pop
+	bra	.rcd
 
 .text:	move.l	n_Data(a5),a0
 	move.l	n_Data2(a5),d0
@@ -1826,7 +1805,7 @@ MeasureNode:
 
 ; MeasChars - measure text: In: a0 = text, d0 = length, a1 = style
 MeasChars:
-	movem.l	d2-d7/a2-a3/a5,-(sp)
+	movem.l	d5-d7/a2-a3/a5,-(sp)
 	move.l	a0,a2
 	move.l	d0,d7
 	move.l	a1,a3
@@ -1890,7 +1869,7 @@ MeasChars:
 	subq.l	#1,d7
 	bsr	MeasBreak
 	bra.s	.whole
-.x:	movem.l	(sp)+,d2-d7/a2-a3/a5
+.x:	movem.l	(sp)+,d5-d7/a2-a3/a5
 	rts
 
 Blank:	dc.b	" "

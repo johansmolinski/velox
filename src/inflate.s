@@ -20,7 +20,7 @@ OVER		equ	8		; bytes read past the end that are ok
 
 ; a Huffman table (in the working memory)
 	RSRESET
-hu_Fast		rs.w	FAST_SIZE	; len<<12 | symbol, 0: longer code
+hu_Fast		rs.w	FAST_SIZE	; symbol<<4 | len, 0: longer code
 hu_Count	rs.w	16		; codes of each length
 hu_Sym		rs.w	320		; symbols by code
 hu_SIZEOF	rs.b	0
@@ -115,6 +115,21 @@ Inflate:
 
 ; Fill - at least 25 bits in the buffer
 Fill:
+	move.l	a3,d0			; 4 bytes or more left: no end checks
+	sub.l	a2,d0
+	moveq	#4,d1
+	cmp.l	d1,d0
+	blo.s	.l
+	moveq	#24,d1
+	bra.s	.fe
+.f:	moveq	#0,d0
+	move.b	(a2)+,d0
+	lsl.l	d3,d0
+	or.l	d0,d2
+	addq.l	#8,d3
+.fe:	cmp.l	d1,d3
+	ble.s	.f
+	rts
 .l:	cmp.l	#24,d3
 	bgt.s	.x
 	cmp.l	a3,a2
@@ -152,17 +167,16 @@ Decode:
 	cmp.l	#15,d3
 	bge.s	.h
 	bsr.s	Fill
-.h:	move.w	d2,d0
+.h:	moveq	#0,d0
+	move.w	d2,d0
 	and.w	#FAST_SIZE-1,d0
 	move.w	hu_Fast(a0,d0.w*2),d0
+	moveq	#15,d1
+	and.w	d0,d1			; length
 	beq.s	.slow
-	moveq	#0,d1
-	move.w	d0,d1
-	lsr.w	#8,d1
-	lsr.w	#4,d1			; length
 	lsr.l	d1,d2
 	sub.l	d1,d3
-	and.l	#$fff,d0
+	lsr.w	#4,d0
 	rts
 .slow:	; bit by bit: code, first code and index of each length
 	movem.l	d4-d6,-(sp)
@@ -265,10 +279,8 @@ Build:
 	subq.l	#1,d2
 	bne.s	.r
 	move.w	hu_Sym(a2,d5.l*2),d0	; the entry
-	move.w	d6,d2
-	lsl.w	#8,d2
-	lsl.w	#4,d2
-	or.w	d2,d0
+	lsl.w	#4,d0
+	or.w	d6,d0
 	moveq	#1,d2			; every FAST_BITS index ending in it
 	lsl.l	d6,d2
 .fill:	move.w	d0,hu_Fast(a2,d1.l*2)
@@ -444,16 +456,33 @@ ClOrder:	dc.b	16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
 Codes:
 	movem.l	d4-d7,-(sp)
 	move.l	g_InfWork(a4),d7
-.sym:	cmp.l	#OVER,g_InfOver(a4)
+	move.l	d7,a0			; a0 = the literals (iw_Lit is at 0)
+.sym:	cmp.l	a3,a2			; (only past the end of the input is
+	blo.s	.in			; there anything over)
+	cmp.l	#OVER,g_InfOver(a4)
 	bhi.s	.bad
-	move.l	d7,a0
-	bsr	Decode			; (iw_Lit is at 0)
-	cmp.l	#256,d0
+.in:	cmp.l	#15,d3			; Decode's quick way, here
+	bge.s	.h
+	bsr	Fill
+.h:	moveq	#0,d0
+	move.w	d2,d0
+	and.w	#FAST_SIZE-1,d0
+	move.w	hu_Fast(a0,d0.w*2),d0
+	moveq	#15,d1
+	and.w	d0,d1			; length
+	beq.s	.slow
+	lsr.l	d1,d2
+	sub.l	d1,d3
+	lsr.w	#4,d0
+	cmp.w	#256,d0
 	bhs.s	.len
-	cmp.l	a6,a5
+.lit:	cmp.l	a6,a5
 	bhs.s	.end			; full: enough
 	move.b	d0,(a5)+
 	bra.s	.sym
+.slow:	bsr	Decode			; (a longer code)
+	cmp.l	#256,d0
+	blo.s	.lit
 .len:	beq.s	.end			; 256: end of block
 	sub.l	#257,d0
 	cmp.l	#29,d0
@@ -485,12 +514,19 @@ Codes:
 	bhi.s	.bad
 	move.l	a5,a0
 	sub.l	d6,a0
-.cp:	cmp.l	a6,a5
-	bhs.s	.end
-	move.b	(a0)+,(a5)+
-	subq.l	#1,d5
-	bne.s	.cp
+	move.l	a6,d0			; room for all of it?
+	sub.l	a5,d0
+	cmp.l	d0,d5
+	bhi.s	.cut
+	subq.l	#1,d5			; (3-258)
+.cp:	move.b	(a0)+,(a5)+
+	dbf	d5,.cp
+	move.l	d7,a0
 	bra.s	.sym
+.cut:	bra.s	.ce			; as much as fits; then full
+.cl:	move.b	(a0)+,(a5)+
+.ce:	subq.l	#1,d0
+	bpl.s	.cl
 .end:	moveq	#0,d0
 	bra.s	.x
 .bad:	moveq	#1,d0

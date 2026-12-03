@@ -717,17 +717,42 @@ DcCond:
 ;--------------------------------------------------------------------
 DcHash:
 	move.l	d2,-(sp)
-	move.l	d0,d1
-	moveq	#0,d0
+	move.l	d0,d1			; d1 = bytes left (each byte goes in
+	moveq	#0,d0			; with the count left after it)
 	moveq	#0,d2
-	bra.s	.e
-.l:	rol.l	#5,d0
+.one:	tst.l	d1			; a byte at a time until a multiple
+	ble.s	.x			; of 4 is left
+	bftst	d1{30:2}
+	beq.s	.four
+	rol.l	#5,d0
 	move.b	(a0)+,d2
 	add.l	d2,d0
+	subq.l	#1,d1
 	eor.l	d1,d0
-.e:	subq.l	#1,d1
-	bpl.s	.l
-	move.l	(sp)+,d2
+	bra.s	.one
+.four:	rol.l	#5,d0			; then 4 at a time
+	move.b	(a0)+,d2
+	add.l	d2,d0
+	subq.l	#1,d1
+	eor.l	d1,d0
+	rol.l	#5,d0
+	move.b	(a0)+,d2
+	add.l	d2,d0
+	subq.l	#1,d1
+	eor.l	d1,d0
+	rol.l	#5,d0
+	move.b	(a0)+,d2
+	add.l	d2,d0
+	subq.l	#1,d1
+	eor.l	d1,d0
+	rol.l	#5,d0
+	move.b	(a0)+,d2
+	add.l	d2,d0
+	subq.l	#1,d1
+	eor.l	d1,d0
+	tst.l	d1
+	bne.s	.four
+.x:	move.l	(sp)+,d2
 	rts
 
 ; DcImgFree - free the pixels DcLoadImg read

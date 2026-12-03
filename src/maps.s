@@ -141,6 +141,26 @@ MapArea:
 	move.l	d1,d3
 	move.l	a0,a3			; a3 = the map
 	move.l	a0,a2
+.walk:	bsr.s	AreaAfter
+	beq.s	.x
+	move.l	a2,a0
+	move.l	d2,d0
+	move.l	d3,d1
+	bsr	AreaHolds
+	beq.s	.walk
+	move.l	a2,a0			; (no href: it holds the point, but is
+	lea	SHref(pc),a1		;  no link)
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.x
+	move.l	a2,d0
+.x:	movem.l	(sp)+,d2-d3/a2-a3
+	tst.l	d0
+	rts
+
+; AreaAfter - the <area> after node a2 in map a3 (document order)
+; Out: d0 = a2 = it, 0 if none more (CCR set)
+AreaAfter:
 .walk:	move.l	n_First(a2),d0
 	bne.s	.go
 .up:	cmp.l	a3,a2
@@ -154,21 +174,9 @@ MapArea:
 	bne.s	.walk
 	cmp.w	#TAG_AREA,n_Tag(a2)
 	bne.s	.walk
-	move.l	a2,a0
-	move.l	d2,d0
-	move.l	d3,d1
-	bsr	AreaHolds
-	beq.s	.walk
-	move.l	a2,a0			; (no href: it holds the point, but is
-	lea	SHref(pc),a1		;  no link)
-	jsr	DomGetAttr
 	tst.l	d0
-	beq.s	.x
-	move.l	a2,d0
-	bra.s	.x
+	rts
 .none:	moveq	#0,d0
-.x:	movem.l	(sp)+,d2-d3/a2-a3
-	tst.l	d0
 	rts
 
 ;--------------------------------------------------------------------
@@ -345,18 +353,17 @@ MapIsArea:
 ; Out: d0 = it or 0 (none more) (CCR set)
 ;--------------------------------------------------------------------
 MapStep:
-	movem.l	d2/a2-a3,-(sp)
+	movem.l	d2/a3,-(sp)
 	move.l	d0,d2			; d2 = which way
 	move.l	a1,a3			; a3 = from
 	move.l	ru_Text(a0),a0
 	bsr	MapOf
 	beq.s	.x
-	move.l	d0,a2			; a2 = the map
-	move.l	a2,a0			; the areas with an href, in order:
-	move.l	a3,a1			; the next after a3 (or before)
+	move.l	d0,a0			; the map's areas with an href, in
+	move.l	a3,a1			; order: the next after a3 (or before)
 	move.l	d2,d0
 	bsr	AreaNext
-.x:	movem.l	(sp)+,d2/a2-a3
+.x:	movem.l	(sp)+,d2/a3
 	tst.l	d0
 	rts
 
@@ -372,22 +379,10 @@ AreaNext:
 	move.l	a0,a2
 	tst.l	d3			; (forwards from none: the first)
 	seq	d1
-	ext.w	d1
-	ext.l	d1
+	extb.l	d1
 	move.l	d1,-(sp)		; (sp) = past "from" (forwards)
-.walk:	move.l	n_First(a2),d0
-	bne.s	.go
-.up:	cmp.l	a3,a2
+.walk:	bsr	AreaAfter
 	beq.s	.end
-	move.l	n_Next(a2),d0
-	bne.s	.go
-	move.l	n_Parent(a2),a2
-	bra.s	.up
-.go:	move.l	d0,a2
-	cmp.b	#DN_ELEMENT,n_Type(a2)
-	bne.s	.walk
-	cmp.w	#TAG_AREA,n_Tag(a2)
-	bne.s	.walk
 	cmp.l	d3,a2			; "from" itself
 	bne.s	.oth
 	tst.l	d2

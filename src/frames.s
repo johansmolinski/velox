@@ -110,15 +110,9 @@ FramesCompose:
 	beq	.x
 	move.l	d0,a2			; a2 = the frameset
 	lea	-FR_SAVE(sp),sp		; what fetching the frames changes
-	lea	g_DcHdr(a4),a0
 	move.l	sp,a1
-	moveq	#52/4-1,d0
-.s1:	move.l	(a0)+,(a1)+
-	dbf	d0,.s1
-	lea	g_DcETag(a4),a0
-	move.l	#(ETAG_MAX+LASTMOD_MAX)/4-1,d0
-.s2:	move.l	(a0)+,(a1)+
-	dbf	d0,.s2
+	moveq	#0,d0
+	bsr	FrDc
 	move.l	g_ProgressHook(a4),-(sp)
 	clr.l	g_ProgressHook(a4)
 	move.l	g_PageCharset(a4),-(sp)
@@ -146,17 +140,28 @@ FramesCompose:
 .rest:	move.l	(sp)+,g_RespFrom(a4)
 	move.l	(sp)+,g_PageCharset(a4)
 	move.l	(sp)+,g_ProgressHook(a4)
-	move.l	sp,a0
-	lea	g_DcHdr(a4),a1
-	moveq	#52/4-1,d0
-.r1:	move.l	(a0)+,(a1)+
-	dbf	d0,.r1
-	lea	g_DcETag(a4),a1
-	move.l	#(ETAG_MAX+LASTMOD_MAX)/4-1,d0
-.r2:	move.l	(a0)+,(a1)+
-	dbf	d0,.r2
+	move.l	sp,a1
+	moveq	#1,d0
+	bsr	FrDc
 	lea	FR_SAVE(sp),sp
 .x:	movem.l	(sp)+,d2-d3/a2-a3
+	rts
+
+; FrDc - (FramesCompose, FramesUpdate) what fetching frames changes in
+; G (g_DcHdr .., g_DcETag ..): d0 = 0 saved to a1, 1 back from a1
+FrDc:
+	lea	g_DcHdr(a4),a0
+	moveq	#52/4-1,d1
+	bsr.s	.cp
+	lea	g_DcETag(a4),a0
+	moveq	#(ETAG_MAX+LASTMOD_MAX)/4-1,d1
+.cp:	tst.l	d0
+	bne.s	.back
+.s:	move.l	(a0)+,(a1)+
+	dbf	d1,.s
+	rts
+.back:	move.l	(a1)+,(a0)+
+	dbf	d1,.back
 	rts
 
 ;--------------------------------------------------------------------
@@ -1802,15 +1807,9 @@ FramesSame:
 FramesUpdate:
 	movem.l	d2-d3/a2-a3/a5,-(sp)
 	lea	-FR_SAVE(sp),sp		; what fetching changes (FramesCompose)
-	lea	g_DcHdr(a4),a0
 	move.l	sp,a1
-	moveq	#52/4-1,d0
-.s1:	move.l	(a0)+,(a1)+
-	dbf	d0,.s1
-	lea	g_DcETag(a4),a0
-	move.l	#(ETAG_MAX+LASTMOD_MAX)/4-1,d0
-.s2:	move.l	(a0)+,(a1)+
-	dbf	d0,.s2
+	moveq	#0,d0
+	bsr	FrDc
 	move.l	g_ProgressHook(a4),-(sp)
 	clr.l	g_ProgressHook(a4)
 	move.l	g_PageCharset(a4),-(sp)
@@ -1904,15 +1903,9 @@ FramesUpdate:
 	move.l	(sp)+,g_RespFrom(a4)
 	move.l	(sp)+,g_PageCharset(a4)
 	move.l	(sp)+,g_ProgressHook(a4)
-	move.l	sp,a0
-	lea	g_DcHdr(a4),a1
-	moveq	#52/4-1,d0
-.r1:	move.l	(a0)+,(a1)+
-	dbf	d0,.r1
-	lea	g_DcETag(a4),a1
-	move.l	#(ETAG_MAX+LASTMOD_MAX)/4-1,d0
-.r2:	move.l	(a0)+,(a1)+
-	dbf	d0,.r2
+	move.l	sp,a1
+	moveq	#1,d0
+	bsr	FrDc
 	lea	FR_SAVE(sp),sp
 	move.l	d3,d0
 	movem.l	(sp)+,d2-d3/a2-a3/a5

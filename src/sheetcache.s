@@ -185,8 +185,7 @@ DiskFind:
 	move.l	a3,a0
 	move.l	d4,d0
 	move.l	d2,d1
-	move.l	d3,-(sp)
-	move.l	(sp)+,d2		; (Keep: d1 text, d2 env)
+	move.l	d3,d2			; (Keep: d1 text, d2 env)
 	bsr	Keep
 	move.l	d0,d4
 	jsr	DcImgFree
@@ -637,6 +636,10 @@ SvPad:	move.l	sv_Buf+buf_Len(a5),d0
 	bra.s	SvAppend
 .x:	rts
 
+; SvPut - field d1 of the item at offset d2 of the block = d0
+; Out: d1 = that value
+SvPut:	exg	d0,d1
+	add.l	d2,d0
 ; SvPatch - the long at offset d0 of the block = d1 (d1 kept)
 SvPatch:
 	tst.l	sv_Fail(a5)
@@ -746,26 +749,22 @@ SvRule:	movem.l	d2/a2,-(sp)
 	move.l	d0,d2			; d2 = its offset
 	bmi.s	.f
 	moveq	#0,d1			; not kept: next, order, sheet
-	move.l	d2,d0
+	move.l	d2,d0			; (cs_Next)
 	bsr	SvPatch
-	move.l	d2,d0
-	add.l	#cs_Order,d0
+	moveq	#cs_Order,d0
+	add.l	d2,d0
 	bsr	SvPatch
-	move.l	d2,d0
-	add.l	#cs_Base,d0
+	moveq	#cs_Base,d0
+	add.l	d2,d0
 	bsr	SvPatch
 	move.l	cs_Sel(a2),a0
 	bsr	SvComp
-	move.l	d0,d1
-	move.l	d2,d0
-	addq.l	#cs_Sel,d0
-	bsr	SvPatch
+	moveq	#cs_Sel,d1
+	bsr	SvPut
 	move.l	cs_Decls(a2),a0
 	bsr	SvDecls
-	move.l	d0,d1
-	move.l	d2,d0
-	addq.l	#cs_Decls,d0
-	bsr	SvPatch
+	moveq	#cs_Decls,d1
+	bsr	SvPut
 	move.l	d2,d0
 	addq.l	#1,d0
 .x:	movem.l	(sp)+,d2/a2
@@ -789,40 +788,37 @@ SvComp:	movem.l	d2/a2,-(sp)
 	move.l	cm_Prev(a2),a0
 	bsr	SvComp
 	moveq	#cm_Prev,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	cm_Id(a2),a0
 	bsr	SvStr
 	moveq	#cm_Id,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	cm_Classes(a2),a0
 	bsr	SvList
 	moveq	#cm_Classes,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	cm_Attrs(a2),a0
 	bsr	SvAttrs
 	moveq	#cm_Attrs,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	cm_Not(a2),a0
 	bsr	SvComp
 	moveq	#cm_Not,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	cm_Is(a2),a0
 	bsr	SvComp
 	moveq	#cm_Is,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	cm_Alt(a2),a0
 	bsr	SvComp
 	moveq	#cm_Alt,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	d2,d0
 	addq.l	#1,d0
 .x:	movem.l	(sp)+,d2/a2
 	rts
 .f:	moveq	#0,d0
 	bra.s	.x
-.put:	exg	d0,d1			; field d1 of it = d0
-	add.l	d2,d0
-	bra	SvPatch
 
 ; SvAttrs - attribute selectors a0 (as_Next chain) into the block
 ; Out: d0 (block pointer)
@@ -840,24 +836,21 @@ SvAttrs:
 	move.l	as_Next(a2),a0
 	bsr	SvAttrs
 	moveq	#as_Next,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	as_Name(a2),a0
 	bsr	SvStr
 	moveq	#as_Name,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	as_Value(a2),a0
 	bsr	SvStr
 	moveq	#as_Value,d1
-	bsr.s	.put
+	bsr	SvPut
 	move.l	d2,d0
 	addq.l	#1,d0
 .x:	movem.l	(sp)+,d2/a2
 	rts
 .f:	moveq	#0,d0
 	bra.s	.x
-.put:	exg	d0,d1
-	add.l	d2,d0
-	bra	SvPatch
 
 ; SvVar - custom property a0 into the block (its name and value copied)
 ; Out: d0 = its offset + 1
@@ -875,22 +868,18 @@ SvVar:	movem.l	d2/a2,-(sp)
 	move.l	ve_Name(a2),a0
 	move.l	ve_NameLen(a2),d0
 	bsr	SvBytes
-	move.l	d0,d1
-	move.l	d2,d0
-	addq.l	#ve_Name,d0
-	bsr	SvPatch
+	moveq	#ve_Name,d1
+	bsr	SvPut
 	move.l	ve_Val(a2),a0
 	move.l	ve_ValEnd(a2),d0
 	sub.l	a0,d0
 	move.l	d0,-(sp)
 	bsr	SvBytes
-	move.l	d0,d1
-	move.l	d2,d0
-	add.l	#ve_Val,d0
-	bsr	SvPatch
+	moveq	#ve_Val,d1
+	bsr	SvPut
 	add.l	(sp)+,d1		; its end: within the block
-	move.l	d2,d0
-	add.l	#ve_ValEnd,d0
+	moveq	#ve_ValEnd,d0
+	add.l	d2,d0
 	bsr	SvPatch
 	move.l	d2,d0
 	addq.l	#1,d0

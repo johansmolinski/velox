@@ -375,6 +375,8 @@ StyleCompute:
 .mono:	or.b	#FONT_MONO,st_Font(a3)
 
 .attrs:	; presentational attributes common to many elements
+	tst.l	n_Data(a5)		; (none at all: nothing to look up)
+	beq	.x
 	move.l	a5,a0
 	lea	AnHidden(pc),a1
 	jsr	DomGetAttr

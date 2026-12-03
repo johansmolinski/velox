@@ -623,6 +623,13 @@ DL_SIZEOF	rs.b	0
 ;--------------------------------------------------------------------
 ; Global data block, addressed as xxx(a4)
 ;--------------------------------------------------------------------
+; RSALIGN - the next field at a long boundary: a long at an address
+; that is 2 mod 4 takes two bus cycles.  Used after byte and word
+; fields whose size is not a multiple of 4.
+RSALIGN	MACRO
+	rs.b	(-__RS)&3
+	ENDM
+
 	RSRESET
 g_SysBase	rs.l	1
 g_DOSBase	rs.l	1
@@ -890,6 +897,7 @@ g_GadUrl	rs.l	1
 g_GadScroll	rs.l	1
 g_Menu		rs.l	1
 g_NewGad	rs.b	gng_SIZEOF
+	RSALIGN
 g_ScreenFont	rs.l	1
 g_FontPtr	rs.l	FONT_COUNT
 g_FontOwned	rs.b	FONT_COUNT
@@ -982,6 +990,7 @@ g_CookieExp	rs.l	1		; cookies.s scratch
 g_CookieAge	rs.l	1
 g_TestNow	rs.l	1		; fixed clock for tests (0 = real)
 g_CookiesDirty	rs.w	1		; persistent cookies changed
+	RSALIGN
 g_PaintIdx	rs.l	1		; index of the run being painted
 g_PageGen	rs.l	1		; counts the pages shown
 g_Prof		rs.l	PROF_SLOTS		; profiling: ticks of each slot,
@@ -1051,7 +1060,6 @@ g_PngFirst	rs.l	1		; the first chunk
 g_PngIdat	rs.l	1		; the IDATs joined
 g_PngRaw	rs.l	1		; the rows (after a row of zeros)
 g_PngGrey	rs.l	1		; g_GifPal holds the greys
-g_PngAbsOk	rs.l	1		; (first byte) g_PngAbs is ready
 g_PngZero	rs.l	1		; size of that row
 g_PngPW		rs.l	1		; pass: width,
 g_PngRB		rs.l	1		; bytes in a row
@@ -1130,11 +1138,13 @@ g_8PMask	rs.l	1		; token partitions - 1
 g_8Base		rs.l	1		; quantizer index
 g_8Dq		rs.b	6		; its deltas
 g_8Q		rs.w	4*6		; steps of each segment
+	RSALIGN
 g_8UseSkip	rs.l	1
 g_8SkipP	rs.l	1
 g_8BD		rs.b	9*20		; bool decoders: first, tokens
 g_8ILeft	rs.b	4		; 4x4 modes to the left
 g_8NzLeft	rs.b	10		; nonzero to the left
+	RSALIGN
 g_8MSeg		rs.l	1		; the macroblock: segment,
 g_8MSkip	rs.l	1		; no tokens,
 g_8MI4		rs.l	1		; 4x4 prediction,
@@ -1152,6 +1162,7 @@ g_8FI		rs.l	1		; interior limit,
 g_8FHev		rs.l	1		; high edge variance threshold,
 g_8FKind	rs.l	1		; 2: macroblock edge, 1: inner
 g_8FT2		rs.w	1		; 2 * limit + 1
+	RSALIGN
 g_8FTabOk	rs.l	1		; g_8FTab is made
 g_WAlph		rs.l	1		; webp.s: the ALPH chunk,
 g_WAlphLen	rs.l	1		; its length
@@ -1241,7 +1252,6 @@ g_GifGPal	rs.l	256		; ... the global one
 g_DitTab	rs.b	3*5*4*256	; dither tables (picbm.s)
 g_C2pLo		rs.l	256		; c2p: a pen's bits, planes 0-3,
 g_C2pHi		rs.l	256		; ... 4-7 (just after)
-g_PngAbs	rs.b	1022		; |v| of -510..510, 255 at most
 g_DcStr		rs.b	DCSTR_MAX	; diskcache.s: an entry's strings
 CERT_OK		equ	8		; certificates checked before (conn.s)
 g_CertOk	rs.b	CERT_OK*(32+HOST_MAX)	; SHA-256, host name
@@ -1348,6 +1358,7 @@ g_DropDirty	rs.l	1		; ... to be looked at (DropUpdate),
 g_DropMove	rs.l	1		; ... Up/Down typed (UrlHook),
 g_DropEsc	rs.b	1		; ... Esc typed,
 g_DropShut	rs.b	1		; ... closed by Esc,
+	RSALIGN
 g_DropTask	rs.l	1		; ... the task UrlHook signals,
 g_DropSigBit	rs.l	1		; ... with this signal
 g_DropSigMask	rs.l	1

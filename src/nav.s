@@ -7,10 +7,10 @@
 
 	xdef	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,NavExit,NavPost,NavStop
 	xdef	SaveDownload,BookmarkAdd,BookmarksShow
-	xref	HttpGet,UrlResolve,PageNew,BufReserve,BufAppend,BufAppendStr
+	xref	HttpGet,UrlResolve,PageNew,BufReserve,BufAppendStr
 	xref	BufAppendByte,BufClear,CharsetDetect,DecodeCharset,HtmlParse
 	xref	DomNewNode,DomAppend,DomGetAttr,StrCopyN,StrCopy,StrIPrefix,StrLen
-	xref	Alloc,Free,ErrorText,FmtDec,LayoutDocument
+	xref	Alloc,Free,ErrorText,FmtDec
 	xref	HttpGetCached,CacheFlush,DomAddAttr,PageAlloc,ParseDec
 	xref	DcLoad,DcFresh,DcCond
 	IFD	PROFILE
@@ -47,8 +47,7 @@ NavGo:
 	movem.l	d2-d3/a2,-(sp)
 	move.l	d0,d3
 	lea	g_NavNext(a4),a1	; (a0 may be a buffer the load uses)
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
+	bsr	CopyUrl
 	tst.l	g_TkIn(a4)		; from the loader itself: after it
 	beq.s	.main
 	move.l	d3,g_NavPending(a4)
@@ -68,9 +67,7 @@ NavGo:
 	beq.s	.other
 	bsr	SaveScroll
 	lea	g_NavNext(a4),a0
-	lea	g_PageUrl(a4),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
+	bsr	ToPageUrl
 	clr.l	g_RefreshTicks(a4)
 	bsr	NavFragment
 	bsr	NavHistory
@@ -83,16 +80,13 @@ NavGo:
 	move.l	d1,g_NoCache(a4)
 	lea	g_NavNext(a4),a0
 	lea	g_NavUrl(a4),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
+	bsr	CopyUrl
 	bsr	SaveScroll
 	lea	g_NavUrl(a4),a0
 	bsr	SamePage		; (stopped a new page: the fragment)
 	beq.s	.load
 	lea	g_NavUrl(a4),a0
-	lea	g_PageUrl(a4),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
+	bsr	ToPageUrl
 	bsr	NavFragment
 	bsr	NavHistory
 	bra.s	.x0
@@ -247,9 +241,7 @@ IncBegin:
 	jsr	PageNew			; (the old page goes)
 	beq.s	.x
 	lea	g_Resp+r_Url(a4),a0
-	lea	g_PageUrl(a4),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
+	bsr	ToPageUrl
 	clr.l	g_IncRaw(a4)
 	moveq	#-1,d0
 	move.l	d0,g_IncCs(a4)
@@ -313,16 +305,12 @@ IncFeed:
 	add.l	d4,d0
 	jsr	BufReserve
 	beq	.x
-	move.l	g_PageSrc+buf_Data(a4),a0	; to the end of the text,
-	add.l	g_PageSrc+buf_Len(a4),a0	; decoded there
-	move.l	a0,a1
+	move.l	g_PageSrc+buf_Data(a4),a1	; to the end of the text,
+	add.l	g_PageSrc+buf_Len(a4),a1	; decoded there
 	move.l	a2,a0
 	add.l	g_IncRaw(a4),a0
 	move.l	d4,d0
-	bra.s	.ce
-.c:	move.b	(a0)+,(a1)+
-.ce:	subq.l	#1,d0
-	bpl.s	.c
+	EXEC	CopyMem
 	move.l	g_PageSrc+buf_Data(a4),a0
 	add.l	g_PageSrc+buf_Len(a4),a0
 	move.l	d4,d0
@@ -402,8 +390,7 @@ IncShow:
 	bsr	IncTime
 	lea	LogShown(pc),a0		; (for tests)
 	lea	g_PageUrl(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogStr
 .x:	rts
 
 LogShown:	dc.b	"shown",0
@@ -538,9 +525,7 @@ SheetCount:
 ShowCached:
 	PROFB	12
 	lea	LogDisk(pc),a0		; (for tests)
-	lea	g_NavUrl(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogNav
 	bsr	IncBegin
 	beq.s	.x
 	move.l	g_RespHash(a4),g_PageHash(a4)
@@ -605,16 +590,8 @@ FrameLoad:
 	moveq	#2,d0			; Back/Forward: images as they are
 	and.l	d3,d0
 	move.l	d0,g_ImgNoCheck(a4)
-	move.l	g_WinSigMask(a4),d0
-	or.l	#SIGBREAKF_CTRL_C,d0
-	move.l	d0,g_AbortMask(a4)
-	lea	GuiNetHook,a0
-	move.l	a0,g_NetSigHook(a4)
 	clr.l	g_ProgressHook(a4)
-	lea	LogGo(pc),a0
-	lea	g_NavUrl(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LoadBegin
 	lea	MsgLoading(pc),a0
 	bsr	StatusWithUrl
 	moveq	#0,d0			; (how much: not known)
@@ -640,9 +617,8 @@ FrameLoad:
 	jsr	ImagesLoad
 	bra.s	.x
 .stop:	lea	LogStop(pc),a0		; stopped: the frames filled so far
-	lea	g_NavUrl(a4),a1		; stay (laid out by the next layout),
-	move.l	#$80000000,d0		; the history as it was
-	jsr	LogEvent
+	bsr	LogNav			; stay (laid out by the next layout),
+					; the history as it was
 	lea	MsgStopped(pc),a0
 	jsr	GuiStatus
 	move.l	g_NavUndo(a4),d0
@@ -668,11 +644,6 @@ NavLoad:
 	and.l	d3,d0			; they are in the cache, not checked
 	move.l	d0,g_ImgNoCheck(a4)
 	clr.l	g_CssLater(a4)
-	move.l	g_WinSigMask(a4),d0	; window events and Ctrl-C can stop
-	or.l	#SIGBREAKF_CTRL_C,d0	; the page and its style sheets
-	move.l	d0,g_AbortMask(a4)
-	lea	GuiNetHook,a0
-	move.l	a0,g_NetSigHook(a4)
 	lea	PageHook(pc),a0		; "Received 12 of 40 KB", and a page
 	move.l	a0,g_ProgressHook(a4)	; shown while it comes
 	moveq	#-1,d0
@@ -680,10 +651,7 @@ NavLoad:
 	clr.l	g_IncState(a4)
 	clr.l	g_IncShown(a4)
 	clr.l	g_NavStopped(a4)
-	lea	LogGo(pc),a0
-	lea	g_NavUrl(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LoadBegin		; (the page and its style sheets)
 	jsr	FrameSplit		; (a page with frames: its frames' URLs
 					;  apart, g_NavKey the whole)
 	lea	MsgLoading(pc),a0
@@ -737,9 +705,8 @@ NavLoad:
 	lea	g_NavUrl(a4),a0
 	jsr	DcLoad
 	beq	.fetch0
-	move.l	g_Resp+r_Body+buf_Data(a4),a0	; (its hash: the page laid
-	move.l	g_Resp+r_Body+buf_Len(a4),d0	;  out on disk is for it)
-	jsr	DcHash
+	bsr	RespHash		; (its hash: the page laid out on
+					;  disk is for it)
 	move.l	d0,g_RespHash(a4)
 	lea	g_NavKey(a4),a0		; laid out on disk: that, at once
 	jsr	PfLoad
@@ -785,9 +752,8 @@ NavLoad:
 	bra	.img
 .reok:	cmp.l	#200,d0			; (anything else: the copy stays)
 	bne	.img
-	move.l	g_Resp+r_Body+buf_Data(a4),a0	; the same again (no
-	move.l	g_Resp+r_Body+buf_Len(a4),d0	;  validators): it stays
-	jsr	DcHash
+	bsr	RespHash		; the same again (no validators): it
+					; stays
 	cmp.l	g_PageHash(a4),d0
 	beq.s	.same0
 	tst.l	g_FormTouched(a4)	; the user typed into it: just say so
@@ -799,9 +765,7 @@ NavLoad:
 	jsr	GuiStatus
 	bra.s	.same
 .same0:	lea	LogSame(pc),a0		; (for tests)
-	lea	g_NavUrl(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogNav
 .same:	lea	g_Resp+r_Body(a4),a0
 	jsr	BufFree
 	bra	.img
@@ -836,9 +800,7 @@ NavLoad:
 .st2:	clr.l	g_NetSigHook(a4)
 	clr.l	g_ProgressHook(a4)
 	lea	LogStop(pc),a0
-	lea	g_NavUrl(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogNav
 	lea	MsgStopped(pc),a0
 	jsr	GuiStatus
 	moveq	#2,d0
@@ -865,17 +827,13 @@ NavLoad:
 	move.l	d0,g_PageStatus(a4)	; (401: see below)
 	bra	.inc
 .whole:	move.l	d0,-(sp)
-	move.l	g_Resp+r_Body+buf_Data(a4),a0	; (its hash: page files)
-	move.l	g_Resp+r_Body+buf_Len(a4),d0
-	jsr	DcHash
+	bsr	RespHash		; (its hash: page files)
 	move.l	d0,g_RespHash(a4)
 	bsr	TakeResponse
 	move.l	(sp)+,g_PageStatus(a4)
 	move.l	g_RespHash(a4),g_PageHash(a4)
 	lea	g_Resp+r_Url(a4),a0
-.built:	lea	g_PageUrl(a4),a1
-	move.l	#URL_MAX-1,d0
-	jsr	StrCopyN
+.built:	bsr	ToPageUrl
 	bsr	PageFixups
 	clr.l	g_ProgressHook(a4)	; (style sheets: their own message)
 	moveq	#1,d0			; (if they are at hand; else after it
@@ -921,9 +879,7 @@ NavLoad:
 .inc:	moveq	#1,d0			; the end of a page shown as it came
 	bsr	IncFeed
 	clr.l	g_IncState(a4)		; (complete now: ShowPage logs it)
-	move.l	g_Resp+r_Body+buf_Data(a4),a0	; (its hash: page files)
-	move.l	g_Resp+r_Body+buf_Len(a4),d0
-	jsr	DcHash
+	bsr	RespHash		; (its hash: page files)
 	move.l	d0,g_PageHash(a4)
 	lea	g_Resp+r_Body(a4),a0	; (the raw text: not needed now)
 	jsr	BufFree
@@ -970,15 +926,55 @@ LogRefresh:	dc.b	"refresh",0
 LogSame:	dc.b	"unchanged",0
 	even
 
+; LoadBegin - (FrameLoad, NavLoad) window events and Ctrl-C can stop
+; the load, the window is served meanwhile; logged (tests)
+LoadBegin:
+	move.l	g_WinSigMask(a4),d0
+	or.l	#SIGBREAKF_CTRL_C,d0
+	move.l	d0,g_AbortMask(a4)
+	lea	GuiNetHook,a0
+	move.l	a0,g_NetSigHook(a4)
+	lea	LogGo(pc),a0
+	bra.s	LogNav
+
 ; StatusWithUrl - status line "<a0>g_NavUrl"
 StatusWithUrl:
+	lea	g_NavUrl(a4),a1
+	bsr	StatusText
+	jmp	GuiStatus
+
+; StatusText - text a0 and then text a1 (cut to fit) in g_StatusBuf
+; Out: a0 = g_StatusBuf
+StatusText:
+	move.l	a1,-(sp)
 	lea	g_StatusBuf(a4),a1
 	jsr	StrCopy
-	lea	g_NavUrl(a4),a0
+	move.l	(sp)+,a0
 	move.l	#STATUS_MAX-20,d0
 	jsr	StrCopyN
 	lea	g_StatusBuf(a4),a0
-	jmp	GuiStatus
+	rts
+
+; LogNav - log text a0 and g_NavUrl (tests)
+; LogStr - log text a0 and text a1 (or 0), no number
+LogNav:
+	lea	g_NavUrl(a4),a1
+LogStr:
+	move.l	#$80000000,d0
+	jmp	LogEvent
+
+; ToPageUrl - URL a0 to g_PageUrl; CopyUrl - URL a0 to a1
+ToPageUrl:
+	lea	g_PageUrl(a4),a1
+CopyUrl:
+	move.l	#URL_MAX-1,d0
+	jmp	StrCopyN
+
+; RespHash - Out: d0 = the hash of g_Resp's body (DcHash)
+RespHash:
+	move.l	g_Resp+r_Body+buf_Data(a4),a0
+	move.l	g_Resp+r_Body+buf_Len(a4),d0
+	jmp	DcHash
 
 ; SamePage - is URL a0 a #fragment of the current page?
 ; Out: d0 = 1 if yes
@@ -1013,12 +1009,7 @@ TakeResponse:
 	jsr	PageNew
 	lea	g_Resp+r_Body(a4),a0	; the body becomes the page source
 	lea	g_PageSrc(a4),a1
-	move.l	(a0),(a1)+
-	move.l	4(a0),(a1)+
-	move.l	8(a0),(a1)+
-	clr.l	(a0)+
-	clr.l	(a0)+
-	clr.l	(a0)+
+	bsr	BufMove
 	lea	g_PageSrc(a4),a0	; make sure there is a terminated buffer
 	moveq	#1,d0
 	jsr	BufReserve
@@ -1064,15 +1055,19 @@ TakeResponse:
 	rts
 
 CtHtml:		dc.b	"text/html",0
-CtXhtml:	dc.b	"application/xhtml",0
-CtText:		dc.b	"text/",0
-CtImage:	dc.b	"image/",0
 CtPlain:	dc.b	"text/plain",0
 	even
 
 ; HtmlPage - decode and parse g_PageSrc
 ; In: a0 = Content-Type or 0
 HtmlPage:
+	bsr.s	SrcDecode
+	move.l	g_PageSrc+buf_Data(a4),a0
+	jmp	HtmlParse
+
+; SrcDecode - g_PageSrc to Latin-1, in its character set
+; In: a0 = Content-Type or 0
+SrcDecode:
 	move.l	g_PageSrc+buf_Data(a4),a1
 	jsr	CharsetDetect
 	move.l	d0,d1
@@ -1080,20 +1075,13 @@ HtmlPage:
 	move.l	g_PageSrc+buf_Len(a4),d0
 	jsr	DecodeCharset
 	move.l	d0,g_PageSrc+buf_Len(a4)
-	move.l	g_PageSrc+buf_Data(a4),a0
-	jmp	HtmlParse
+	rts
 
 ; PlainPage - show g_PageSrc as preformatted text
 PlainPage:
 	movem.l	a2-a3,-(sp)
 	lea	g_Resp+r_CType(a4),a0
-	move.l	g_PageSrc+buf_Data(a4),a1
-	jsr	CharsetDetect
-	move.l	d0,d1
-	move.l	g_PageSrc+buf_Data(a4),a0
-	move.l	g_PageSrc+buf_Len(a4),d0
-	jsr	DecodeCharset
-	move.l	d0,g_PageSrc+buf_Len(a4)
+	bsr.s	SrcDecode
 	moveq	#DN_DOCUMENT,d0
 	moveq	#0,d1
 	jsr	DomNewNode
@@ -1231,13 +1219,16 @@ TakeDownload:
 	jsr	BufFree
 	lea	g_PageSrc(a4),a0
 	lea	g_Download(a4),a1
-	move.l	(a0),(a1)+
-	move.l	4(a0),(a1)+
-	move.l	8(a0),(a1)+
-	clr.l	(a0)+
-	clr.l	(a0)+
-	clr.l	(a0)+
+	bsr.s	BufMove
 	bra	DownloadName
+
+; BufMove - Buf a0 becomes Buf a1 (which is not in use); a0 is cleared
+BufMove:
+	moveq	#2,d0			; (buf_Data, buf_Len, buf_Cap)
+.l:	move.l	(a0),(a1)+
+	clr.l	(a0)+
+	dbf	d0,.l
+	rts
 
 ; ImagePage - an image on its own, shown as browsers do: a page of it.
 ; Its file becomes the download (Amiga+S saves it), and the <img> takes
@@ -1672,26 +1663,18 @@ BookmarkAdd:
 	DOS	Seek
 	tst.l	d0
 	bne.s	.old
-	move.l	d4,d1
 	lea	BmHead(pc),a0
-	move.l	a0,d2
-	DOS	FPuts
-.old:	move.l	d4,d1
-	lea	BmLi(pc),a0
-	move.l	a0,d2
-	DOS	FPuts
+	bsr.s	PutD4
+.old:	lea	BmLi(pc),a0
+	bsr.s	PutD4
 	lea	g_PageUrl(a4),a0
-	bsr	PutEsc
-	move.l	d4,d1
+	bsr.s	PutEsc
 	lea	BmMid(pc),a0
-	move.l	a0,d2
-	DOS	FPuts
+	bsr.s	PutD4
 	lea	g_TitleText(a4),a0
-	bsr	PutEsc
-	move.l	d4,d1
+	bsr.s	PutEsc
 	lea	BmEnd(pc),a0
-	move.l	a0,d2
-	DOS	FPuts
+	bsr.s	PutD4
 	move.l	d4,d1
 	DOS	Close
 	lea	MsgBm(pc),a0
@@ -1721,11 +1704,16 @@ PutEsc:
 	move.l	d4,d1
 	DOS	FPutC
 	bra.s	.l
-.s:	move.l	d4,d1
-	move.l	a0,d2
-	DOS	FPuts
+.s:	bsr.s	PutD4
 	bra.s	.l
 .x:	movem.l	(sp)+,d2/a2
+	rts
+
+; PutD4 - write string a0 to the file d4
+PutD4:
+	move.l	d4,d1
+	move.l	a0,d2
+	DOS	FPuts
 	rts
 
 BookmarksShow:
@@ -1829,12 +1817,8 @@ SavedMsg:
 	lea	LogSaved(pc),a0
 	jsr	LogEvent
 	lea	MsgSaved(pc),a0
-	lea	g_StatusBuf(a4),a1
-	jsr	StrCopy
-	lea	g_DlPath(a4),a0
-	move.l	#STATUS_MAX-20,d0
-	jsr	StrCopyN
-	lea	g_StatusBuf(a4),a0
+	lea	g_DlPath(a4),a1
+	bsr	StatusText
 	; fall through
 
 ; DlSay - status message a0: the tab's, or (a download in the
@@ -1936,8 +1920,7 @@ NavHead:
 .ask:	jsr	GuiUnblank		; (the page left, meanwhile)
 	lea	LogAsk(pc),a0		; (for tests: the requester is open)
 	lea	g_DownloadName(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogStr
 	bsr	AskPath
 	bmi.s	.no
 	beq.s	.cancel
@@ -1952,15 +1935,10 @@ NavHead:
 	move.l	d0,g_IncState(a4)
 	lea	LogDl(pc),a0		; "Saving <path>"
 	lea	g_DlPath(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogStr
 	lea	MsgSaving(pc),a0
-	lea	g_StatusBuf(a4),a1
-	jsr	StrCopy
-	lea	g_DlPath(a4),a0
-	move.l	#STATUS_MAX-20,d0
-	jsr	StrCopyN
-	lea	g_StatusBuf(a4),a0
+	lea	g_DlPath(a4),a1
+	bsr	StatusText
 	jsr	GuiStatus
 	move.l	d2,d0
 	bra.s	.x
@@ -1970,8 +1948,7 @@ NavHead:
 .cancel:
 	lea	LogNotSaved(pc),a0
 	suba.l	a1,a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogStr
 	lea	MsgNotSaved(pc),a0
 	jsr	GuiStatus
 .no:	moveq	#-1,d0
@@ -2039,56 +2016,52 @@ DlEnd:
 ; Out: d0 = 1 if so (CCR set)
 ;--------------------------------------------------------------------
 TypeShown:
-	movem.l	a2-a3,-(sp)
-	move.l	a0,a2
-	tst.b	(a2)
+	tst.b	(a0)
 	beq.s	.yes
-	lea	ShownTypes(pc),a3
-.l:	tst.b	(a3)
-	beq.s	.tl
-	move.l	a2,a0
-	move.l	a3,a1
-	jsr	StrIPrefix
-	bne.s	.yes
-.n:	tst.b	(a3)+
-	bne.s	.n
-	bra.s	.l
-.tl:	move.l	a2,a0
-	bsr	TextLike
-	bra.s	.x
+	move.l	a0,-(sp)
+	lea	ShownTypes(pc),a1
+	bsr.s	PrefixIn
+	movem.l	(sp)+,a0
+	beq.s	TextLike
 .yes:	moveq	#1,d0
-.x:	movem.l	(sp)+,a2-a3
-	tst.l	d0
 	rts
 
 ; TextLike - is Content-Type a0 text by another name (JSON, XML,
 ; scripts: shown as plain text)?  Out: d0 = 1 if so (CCR set)
 TextLike:
-	movem.l	a2-a3,-(sp)
+	movem.l	a2,-(sp)
 	move.l	a0,a2
-	lea	TextTypes(pc),a3
-.l:	tst.b	(a3)
-	beq.s	.suf
-	move.l	a2,a0
-	move.l	a3,a1
-	jsr	StrIPrefix
-	bne.s	.yes
-.n:	tst.b	(a3)+
-	bne.s	.n
-	bra.s	.l
-.suf:	move.l	a2,a0			; application/rss+xml ...
+	lea	TextTypes(pc),a1
+	bsr.s	PrefixIn
+	bne.s	.x
+	move.l	a2,a0			; application/rss+xml ...
 	lea	SPlusXml(pc),a1
 	jsr	StrIFind
-	bne.s	.yes
+	bne.s	.x
 	move.l	a2,a0
 	lea	SPlusJson(pc),a1
 	jsr	StrIFind
-	bne.s	.yes
-	moveq	#0,d0
-	bra.s	.x
-.yes:	moveq	#1,d0
+.x:	movem.l	(sp)+,a2
+	rts
+
+; PrefixIn - does string a0 start with one of the (lower case) prefixes
+; in list a1 ("...",0,"...",0,0)?
+; Out: d0 = 1 if so (CCR set)
+PrefixIn:
+	movem.l	a2-a3,-(sp)
+	move.l	a0,a2
+	move.l	a1,a3
+.l:	tst.b	(a3)
+	beq.s	.no
+	move.l	a2,a0
+	move.l	a3,a1
+	jsr	StrIPrefix
+	bne.s	.x
+.n:	tst.b	(a3)+
+	bne.s	.n
+	bra.s	.l
+.no:	moveq	#0,d0
 .x:	movem.l	(sp)+,a2-a3
-	tst.l	d0
 	rts
 
 ; ImgExt - does the URL of g_Resp end in the name of an image (.jpg,
@@ -2137,7 +2110,10 @@ ImgExt:
 	tst.l	d0
 	rts
 
-ShownTypes:	dc.b	"text/",0,"application/xhtml",0,"image/",0,0
+ShownTypes:					; (CtText, CtXhtml, CtImage too)
+CtText:		dc.b	"text/",0
+CtXhtml:	dc.b	"application/xhtml",0
+CtImage:	dc.b	"image/",0,0
 TextTypes:	dc.b	"application/json",0,"application/xml",0
 		dc.b	"application/javascript",0,"application/x-javascript",0
 		dc.b	"application/ecmascript",0,0
@@ -2230,16 +2206,8 @@ ShowPage:
 .tcl:	move.b	(a0)+,(a1)+
 	dbf	d0,.tcl
 .te:	clr.b	(a1)
-.tset:	lea	g_TitleText(a4),a0
-	jsr	GuiSetTitle
-	lea	g_PageUrl(a4),a0
-	jsr	GuiSetUrl
-	lea	g_TitleText(a4),a0
-	lea	g_StatusText(a4),a1
-	move.l	#STATUS_MAX-1,d0
-	jsr	StrCopyN
-	addq.l	#1,g_PageGen(a4)	; paint what differs from the old page
-	jsr	GuiRefresh
+.tset:	bsr	ShowTitle		; (painted: what differs from the
+	jsr	GuiRefresh		;  old page)
 	tst.l	g_IncState(a4)		; shown before it has all come
 	bgt.s	.inc
 	tst.l	g_CssLater(a4)		; ... or its style sheets (CssAfter)
@@ -2258,19 +2226,22 @@ ShowDone:
 	IFD	PROFILE
 	jsr	ProfLog			; (stage times, for the speed test)
 	ENDC
-	lea	LogPage(pc),a0
-	lea	g_PageUrl(a4),a1
-	move.l	g_DocHeight(a4),d0
-	jsr	LogEvent
-	lea	LogTitle(pc),a0
-	lea	g_TitleText(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
-	lea	LogTop(pc),a0
-	suba.l	a1,a1
-	move.l	g_ScrollY(a4),d0
-	jsr	LogEvent
+	bsr	LogLaidOut
 	jmp	ImagesStart		; then the images
+
+; ShowTitle - the page's title and address in the window, its title in
+; the status line; the view is painted anew (g_PageGen)
+ShowTitle:
+	lea	g_TitleText(a4),a0
+	jsr	GuiSetTitle
+	lea	g_PageUrl(a4),a0
+	jsr	GuiSetUrl
+	lea	g_TitleText(a4),a0
+	lea	g_StatusText(a4),a1
+	move.l	#STATUS_MAX-1,d0
+	jsr	StrCopyN
+	addq.l	#1,g_PageGen(a4)
+	rts
 
 ;--------------------------------------------------------------------
 ; NavPost - submit data with POST and show the result
@@ -2453,8 +2424,7 @@ CopyAddress:
 	tst.l	d0
 	beq.s	.err
 	lea	LogCopy(pc),a0		; (for tests)
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogStr
 	lea	MsgCopied(pc),a0
 	jmp	GuiStatus
 .err:	lea	MsgNoCopy(pc),a0
@@ -2689,15 +2659,7 @@ ShowKept:
 	clr.l	g_FragPend(a4)
 	clr.l	g_EditField(a4)		; (the focus stays, not the editing)
 	bsr	FragSet
-	lea	g_TitleText(a4),a0
-	jsr	GuiSetTitle
-	lea	g_PageUrl(a4),a0
-	jsr	GuiSetUrl
-	lea	g_TitleText(a4),a0
-	lea	g_StatusText(a4),a1
-	move.l	#STATUS_MAX-1,d0
-	jsr	StrCopyN
-	addq.l	#1,g_PageGen(a4)	; (all of the view is painted)
+	bsr	ShowTitle		; (all of the view is painted)
 	jsr	GuiPageWidth
 	cmp.l	g_LayWidth(a4),d0
 	bne.s	.lay
@@ -2719,14 +2681,16 @@ ShowKept:
 	lea	g_PageUrl(a4),a1
 	move.l	g_PageHist(a4),d0
 	jsr	LogEvent
+; LogLaidOut - log the page laid out: its URL and height, its title,
+; the scroll position (tests)
+LogLaidOut:
 	lea	LogPage(pc),a0
 	lea	g_PageUrl(a4),a1
 	move.l	g_DocHeight(a4),d0
 	jsr	LogEvent
 	lea	LogTitle(pc),a0
 	lea	g_TitleText(a4),a1
-	move.l	#$80000000,d0
-	jsr	LogEvent
+	bsr	LogStr
 	lea	LogTop(pc),a0
 	suba.l	a1,a1
 	move.l	g_ScrollY(a4),d0

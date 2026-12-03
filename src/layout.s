@@ -160,9 +160,9 @@ IsMapImg:
 	jsr	DomGetAttr
 	move.l	(sp)+,a0
 	tst.l	d0
-	sne	d0
-	and.l	#1,d0
-	rts
+	beq.s	.x
+	moveq	#1,d0
+.x:	rts
 AnUsemap:	dc.b	"usemap",0
 	even
 
@@ -906,35 +906,27 @@ BorderRects:
 ; In: a0 = element, a1 = its style
 ;--------------------------------------------------------------------
 LayoutBlockContent:
-	movem.l	d2-d5,-(sp)
+	movem.l	d4-d5,-(sp)
 	move.l	g_LayAlign(a4),d4
 	move.l	g_LayWhite(a4),d5
-	moveq	#0,d0
-	move.b	st_Align(a1),d0
-	move.l	d0,g_LayAlign(a4)
-	move.b	st_White(a1),d0
-	move.l	d0,g_LayWhite(a4)
+	bsr	SetAlignWhite
 	bsr	LayoutChildren
 	bsr	FlushLine
 	move.l	d4,g_LayAlign(a4)
 	move.l	d5,g_LayWhite(a4)
-	movem.l	(sp)+,d2-d5
+	movem.l	(sp)+,d4-d5
 	rts
 
 ; LayoutRange - nodes a0 .. d0 (the last) as a block's content, with
 ; parent style a1 (an anonymous CSS table cell)
 LayoutRange:
-	movem.l	d2-d5/a2-a3,-(sp)
+	movem.l	d2/d4-d5/a2-a3,-(sp)
 	move.l	a0,a2
 	move.l	a1,a3
 	move.l	d0,d2
 	move.l	g_LayAlign(a4),d4
 	move.l	g_LayWhite(a4),d5
-	moveq	#0,d0
-	move.b	st_Align(a3),d0
-	move.l	d0,g_LayAlign(a4)
-	move.b	st_White(a3),d0
-	move.l	d0,g_LayWhite(a4)
+	bsr	SetAlignWhite
 .l:	move.l	a2,a0
 	move.l	a3,a1
 	bsr	LayoutNode
@@ -946,7 +938,7 @@ LayoutRange:
 .d:	bsr	FlushLine
 	move.l	d4,g_LayAlign(a4)
 	move.l	d5,g_LayWhite(a4)
-	movem.l	(sp)+,d2-d5/a2-a3
+	movem.l	(sp)+,d2/d4-d5/a2-a3
 	rts
 
 ; BlockBounds - apply margins, width and alignment of a block
@@ -994,11 +986,13 @@ BlockBounds:
 .nw:	move.l	g_LayRight(a4),d0
 	sub.l	g_LayLeft(a4),d0
 	cmp.l	#MIN_WIDTH,d0
-	bge.s	.ok
+	bge.s	SetAlignWhite
 	move.l	g_LayLeft(a4),d0
 	add.l	#MIN_WIDTH,d0
 	move.l	d0,g_LayRight(a4)
-.ok:	moveq	#0,d0
+; SetAlignWhite - g_LayAlign, g_LayWhite from style a1 (a0/a1 kept)
+SetAlignWhite:
+	moveq	#0,d0
 	move.b	st_Align(a1),d0
 	move.l	d0,g_LayAlign(a4)
 	move.b	st_White(a1),d0
@@ -1109,7 +1103,7 @@ LineReset:
 ; FlushLine - finish the current line: align it, give its runs their
 ; y position and advance g_LayY
 FlushLine:
-	movem.l	d2-d6,-(sp)
+	movem.l	d2-d5,-(sp)
 	tst.l	g_LineUsed(a4)
 	beq.s	.reset
 	bsr	ApplyPendingMargin
@@ -1125,31 +1119,31 @@ FlushLine:
 .pos:	cmp.l	#ALIGN_CENTER,d0
 	bne.s	.place
 	asr.l	#1,d4
-.place:	bsr	LayRunCount
-	move.l	d0,d6
-	move.l	g_LineStart(a4),d5
-.l:	cmp.l	d6,d5
+.place:	move.l	g_LineStart(a4),d0
+	bsr	LayRunPtr		; a0 = the line's first run, a1 = the
+	move.l	g_LRuns+buf_Data(a4),a1	; end of the runs
+	add.l	g_LRuns+buf_Len(a4),a1
+	move.l	d2,d5			; d5 = the baseline
+	add.l	d3,d5
+	moveq	#0,d1
+.l:	cmp.l	a1,a0
 	bhs.s	.adv
-	move.l	d5,d0
-	bsr	LayRunPtr
-	move.l	d2,d0
-	add.l	d3,d0
 	bclr	#RFB_IBLK,ru_Flags(a0)	; in an inline-block: from its
 	beq.s	.base			; bottom, on the baseline
-	add.l	d0,ru_Y(a0)
+	add.l	d5,ru_Y(a0)
 	bra.s	.hx
-.base:	moveq	#0,d1
-	move.w	ru_Base(a0),d1
+.base:	move.w	ru_Base(a0),d1
+	move.l	d5,d0
 	sub.l	d1,d0
 	move.l	d0,ru_Y(a0)
 .hx:	add.w	d4,ru_X(a0)
-	addq.l	#1,d5
+	lea	RUN_SIZEOF(a0),a0
 	bra.s	.l
 .adv:	add.l	g_LineDesc(a4),d3
 	add.l	d3,d2
 	move.l	d2,g_LayY(a4)
 .reset:	bsr	LineReset
-	movem.l	(sp)+,d2-d6
+	movem.l	(sp)+,d2-d5
 	rts
 
 ; LineBreak - <br>
@@ -1412,12 +1406,11 @@ FitChars:
 ; In: a0 = text, d0 = length, d1 = width, a1 = style, d2 = font code
 ;--------------------------------------------------------------------
 PlaceText:
-	movem.l	d2-d7/a2-a3/a5,-(sp)
+	movem.l	d3-d5/a2-a3/a5,-(sp)
 	move.l	a0,a2
 	move.l	d0,d4			; length
 	move.l	d1,d5			; width
 	move.l	a1,a3
-	move.l	d2,d6
 	move.l	g_LineX(a4),d3		; x
 	tst.l	g_PendSpace(a4)
 	beq.s	.nosp
@@ -1425,8 +1418,7 @@ PlaceText:
 .nosp:	; extend the previous run if it is the same style and the text
 	; continues it in memory (words of one text node)
 	bsr	LayRunCount
-	move.l	d0,d7
-	cmp.l	g_LineStart(a4),d7
+	cmp.l	g_LineStart(a4),d0
 	bls.s	.new
 	subq.l	#1,d0
 	bsr	LayRunPtr
@@ -1434,9 +1426,9 @@ PlaceText:
 	cmp.b	#RT_TEXT,ru_Type(a5)
 	bne.s	.new
 	move.b	ru_Font(a5),d0
-	cmp.b	d6,d0
+	cmp.b	d2,d0
 	bne.s	.new
-	move.w	d6,d0
+	move.w	d2,d0
 	lsr.w	#8,d0
 	cmp.b	ru_Soft(a5),d0
 	bne.s	.new
@@ -1470,14 +1462,14 @@ PlaceText:
 	move.w	d3,ru_X(a5)
 	move.w	d5,ru_W(a5)
 	moveq	#0,d0
-	move.b	d6,d0
+	move.b	d2,d0
 	move.b	d0,ru_Font(a5)
 	add.w	d0,d0
 	lea	g_FontH(a4),a0
 	move.w	(a0,d0.w),ru_H(a5)
 	lea	g_FontBase(a4),a0
 	move.w	(a0,d0.w),ru_Base(a5)
-	move.w	d6,d0
+	move.w	d2,d0
 	lsr.w	#8,d0
 	move.b	d0,ru_Soft(a5)
 	move.l	st_Color(a3),ru_Color(a5)
@@ -1489,14 +1481,14 @@ PlaceText:
 	tst.l	g_Marker(a4)
 	beq.s	.adv
 	move.l	a3,a1
-	move.l	d6,d0
+	move.l	d2,d0
 	bsr	EmitMarker
 .adv:	add.l	d5,d3
 	move.l	d3,g_LineX(a4)
 	moveq	#1,d0
 	move.l	d0,g_LineUsed(a4)
 	clr.l	g_PendSpace(a4)
-.x:	movem.l	(sp)+,d2-d7/a2-a3/a5
+.x:	movem.l	(sp)+,d3-d5/a2-a3/a5
 	rts
 
 ; LineMetrics - grow the line's ascent/descent for a run
@@ -1609,6 +1601,10 @@ LayoutReplaced:
 	movem.l	d2-d6/a2-a3/a5,-(sp)
 	move.l	a0,a5
 	move.l	a1,a3
+	moveq	#0,d6			; d6 = font code (PlaceBox stores it)
+	move.b	st_Soft(a3),d6
+	lsl.w	#8,d6
+	move.b	st_Font(a3),d6
 	cmp.w	#TAG_IMG,n_Tag(a5)
 	beq.s	.img
 	cmp.w	#TAG_SVG,n_Tag(a5)	; (an <svg> in the page: an image too)
@@ -1637,10 +1633,6 @@ LayoutReplaced:
 	move.w	st_Height(a3),d3
 	ble.s	.alt
 .box:	move.l	d3,d4			; sits on the baseline
-	moveq	#0,d6			; font code (PlaceBox stores it)
-	move.b	st_Soft(a3),d6
-	lsl.w	#8,d6
-	move.b	st_Font(a3),d6
 	moveq	#RT_IMAGE,d5
 	move.b	st_Flags(a3),d0
 	and.b	#SF_FLOATL|SF_FLOATR,d0
@@ -1658,10 +1650,6 @@ LayoutReplaced:
 	moveq	#0,d2
 	moveq	#0,d3
 	moveq	#0,d4
-	moveq	#0,d6
-	move.b	st_Soft(a3),d6
-	lsl.w	#8,d6
-	move.b	st_Font(a3),d6
 	moveq	#RT_IMAGE,d5
 	bsr	PlaceBox
 .alt2:	move.l	a5,a0
@@ -1683,10 +1671,6 @@ LayoutReplaced:
 	move.l	a5,a0
 	jsr	FormIsControl
 	beq.s	.other
-	moveq	#0,d6			; font code
-	move.b	st_Soft(a3),d6
-	lsl.w	#8,d6
-	move.b	st_Font(a3),d6
 	move.l	a5,a0
 	move.l	d6,d0
 	jsr	FormControlSize

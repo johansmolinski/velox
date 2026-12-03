@@ -27,7 +27,7 @@
 	xref	ProfRead
 	ENDC
 	xref	PageAlloc,DomNewNode,DomAppend,DomAddAttr,DomGetAttr
-	xref	TagLookup,TagFlagsOf,DecodeEntities,ToLower,StrIPrefix
+	xref	TagLookup,TagFlagsOf,TagFlags,DecodeEntities,ToLower,StrIPrefix
 
 	section	code,code
 
@@ -113,21 +113,22 @@ HtmlMore:
 	bne	.starttag
 
 .text:	move.l	a2,a3			; text runs up to a tag-like '<'
-.tl:	addq.l	#1,a2
-	move.b	(a2),d0
-	beq.s	.tend
+	addq.l	#1,a2
+.tl:	move.b	(a2)+,d0
+	beq.s	.tz
 	cmp.b	#'<',d0
 	bne.s	.tl
-	move.b	1(a2),d0
+	move.b	(a2),d0
 	cmp.b	#'/',d0
-	beq.s	.tend
+	beq.s	.tz
 	cmp.b	#'!',d0
-	beq.s	.tend
+	beq.s	.tz
 	cmp.b	#'?',d0
-	beq.s	.tend
+	beq.s	.tz
 	bsr	IsLetter
 	beq.s	.tl
-.tend:	move.l	a3,a0
+.tz:	subq.l	#1,a2			; (at the NUL or '<')
+	move.l	a3,a0
 	move.l	a2,d0
 	sub.l	a3,d0
 	bsr	AddText
@@ -350,16 +351,15 @@ TokenComplete:
 	bne.s	.gt
 	bra.s	.yes
 .start:	addq.l	#1,a0			; the name
-.sn:	move.b	(a0),d0
+.sn:	move.b	(a0)+,d0
 	beq.s	.no
 	cmp.b	#' ',d0
-	bls.s	.at
+	bls.s	.sz
 	cmp.b	#'/',d0
-	beq.s	.at
+	beq.s	.sz
 	cmp.b	#'>',d0
-	beq.s	.at
-	addq.l	#1,a0
-	bra.s	.sn
+	bne.s	.sn
+.sz:	subq.l	#1,a0			; (at the name's end)
 .at:	bsr	BlankA0			; attributes (as ParseAttrs)
 	beq.s	.no
 	cmp.b	#'>',d0
@@ -367,18 +367,17 @@ TokenComplete:
 	addq.l	#1,a0			; '/' or the name's first character
 	cmp.b	#'/',d0
 	beq.s	.at
-.an:	move.b	(a0),d0
+.an:	move.b	(a0)+,d0
 	beq.s	.no
 	cmp.b	#' ',d0
-	bls.s	.ae
+	bls.s	.az
 	cmp.b	#'/',d0
-	beq.s	.ae
+	beq.s	.az
 	cmp.b	#'>',d0
-	beq.s	.ae
+	beq.s	.az
 	cmp.b	#'=',d0
-	beq.s	.ae
-	addq.l	#1,a0
-	bra.s	.an
+	bne.s	.an
+.az:	subq.l	#1,a0
 .ae:	bsr	BlankA0
 	beq.s	.no
 	cmp.b	#'=',d0
@@ -390,14 +389,14 @@ TokenComplete:
 	beq.s	.q
 	cmp.b	#39,d0
 	beq.s	.q
-.uv:	move.b	(a0),d0			; unquoted value
+.uv:	move.b	(a0)+,d0		; unquoted value
 	beq.s	.no
-	cmp.b	#'>',d0
-	beq.s	.at
 	cmp.b	#' ',d0
-	bls.s	.at
-	addq.l	#1,a0
-	bra.s	.uv
+	bls.s	.uz
+	cmp.b	#'>',d0
+	bne.s	.uv
+.uz:	subq.l	#1,a0
+	bra.s	.at
 .q:	move.b	d0,d1			; quoted value
 	addq.l	#1,a0
 .ql:	move.b	(a0)+,d0
@@ -517,28 +516,26 @@ PopTo:
 ; In:  d0, d1 = tag ids, d2 = stop flags
 ; Out: d0 = stack index or 0 when not found
 FindOpen:
-	movem.l	d3-d5,-(sp)
-	move.l	d0,d4
-	move.l	d1,d5
+	movem.l	d3-d4/a2,-(sp)
 	move.l	g_Depth(a4),d3
-.l:	tst.l	d3
 	beq.s	.nf
-	lea	g_OpenStack(a4),a0
-	move.l	(a0,d3.l*4),a0
-	move.w	n_Tag(a0),d0
-	cmp.w	d4,d0
+	lea	g_OpenStack+4(a4),a1
+	lea	(a1,d3.l*4),a1		; after the innermost element
+	lea	TagFlags,a2
+.l:	move.l	-(a1),a0
+	move.w	n_Tag(a0),d4
+	cmp.w	d0,d4
 	beq.s	.found
-	cmp.w	d5,d0
+	cmp.w	d1,d4
 	beq.s	.found
-	jsr	TagFlagsOf
-	and.w	d2,d0
+	move.w	(a2,d4.w*2),d4		; its flags
+	and.w	d2,d4
 	bne.s	.nf
 	subq.l	#1,d3
-	bra.s	.l
+	bne.s	.l
+.nf:	moveq	#0,d3
 .found:	move.l	d3,d0
-	bra.s	.x
-.nf:	moveq	#0,d0
-.x:	movem.l	(sp)+,d3-d5
+	movem.l	(sp)+,d3-d4/a2
 	rts
 
 ; CloseOpen - FindOpen, then pop to it if found.  Same input.
@@ -778,30 +775,33 @@ TextNode:
 ; Out: d0 = new length
 ;--------------------------------------------------------------------
 Collapse:
-	movem.l	d2/a2,-(sp)
 	move.l	a0,a1			; write position
-	move.l	a0,a2			; start
-	moveq	#0,d2			; previous character was a blank
+	move.l	a0,a6			; start
 .l:	subq.l	#1,d0
 	bmi.s	.end
 	move.b	(a0)+,d1
 	cmp.b	#' ',d1
+	bhi.s	.ch
 	beq.s	.bl
 	cmp.b	#9,d1
 	blo.s	.ch
 	cmp.b	#13,d1
-	bls.s	.bl			; tab, LF, VT, FF, CR
+	bhi.s	.ch			; tab, LF, VT, FF, CR: blanks
+.bl:	move.b	#' ',(a1)+		; one space, the blanks after it
+.b:	subq.l	#1,d0			; dropped
+	bmi.s	.end
+	move.b	(a0)+,d1
+	cmp.b	#' ',d1
+	bhi.s	.ch
+	beq.s	.b
+	cmp.b	#9,d1
+	blo.s	.ch
+	cmp.b	#13,d1
+	bls.s	.b
 .ch:	move.b	d1,(a1)+
-	moveq	#0,d2
-	bra.s	.l
-.bl:	tst.b	d2
-	bne.s	.l
-	move.b	#' ',(a1)+
-	moveq	#1,d2
 	bra.s	.l
 .end:	move.l	a1,d0
-	sub.l	a2,d0
-	movem.l	(sp)+,d2/a2
+	sub.l	a6,d0
 	rts
 
 ;--------------------------------------------------------------------
@@ -919,31 +919,25 @@ ParseAttrs:
 	cmp.b	#39,d2
 	beq.s	.quoted
 	move.l	a2,a3			; unquoted
-.ul:	move.b	(a2),d0
-	beq.s	.ue
-	cmp.b	#'>',d0
-	beq.s	.ue
-	cmp.b	#' ',d0
+.ul:	move.b	(a2)+,d0
+	cmp.b	#' ',d0			; (NUL too)
 	bls.s	.ue
-	addq.l	#1,a2
-	bra.s	.ul
-.ue:	move.l	a2,d3
+	cmp.b	#'>',d0
+	bne.s	.ul
+.ue:	subq.l	#1,a2			; (at the NUL, blank or '>')
+	move.l	a2,d3
 	sub.l	a3,d3
 	bra.s	.add
 .quoted:
 	addq.l	#1,a2
 	move.l	a2,a3
-.ql:	move.b	(a2),d0
-	beq.s	.qe
+.ql:	move.b	(a2)+,d0
+	beq.s	.ue
 	cmp.b	d2,d0
-	beq.s	.qe
-	addq.l	#1,a2
-	bra.s	.ql
-.qe:	move.l	a2,d3
+	bne.s	.ql
+	move.l	a2,d3			; (past the closing quote)
 	sub.l	a3,d3
-	tst.b	(a2)
-	beq.s	.add
-	addq.l	#1,a2			; closing quote
+	subq.l	#1,d3
 .add:	bsr.s	AddAttr
 	tst.l	d0
 	bne	.l
@@ -1028,26 +1022,25 @@ AttrName:
 RawText:
 	movem.l	d2-d3/a3,-(sp)
 	move.l	a2,a3			; content start
-.l:	move.b	(a2),d0
+.l:	move.b	(a2)+,d0
 	beq.s	.end
 	cmp.b	#'<',d0
-	bne.s	.n
-	cmp.b	#'/',1(a2)
-	bne.s	.n
-	lea	2(a2),a0
+	bne.s	.l
+	cmp.b	#'/',(a2)
+	bne.s	.l
+	lea	1(a2),a0
 	lea	g_TagName(a4),a1
 	jsr	StrIPrefix
-	beq.s	.n
+	beq.s	.l
 	move.b	(a0),d0			; "</title" must end the name
 	cmp.b	#'>',d0
 	beq.s	.end
 	cmp.b	#'/',d0
 	beq.s	.end
 	cmp.b	#' ',d0
-	bls.s	.end
-.n:	addq.l	#1,a2
-	bra.s	.l
-.end:	move.l	a2,d2
+	bhi.s	.l
+.end:	subq.l	#1,a2			; (at the NUL or the end tag)
+	move.l	a2,d2
 	sub.l	a3,d2			; content length
 	beq.s	.close
 	move.l	a3,a0

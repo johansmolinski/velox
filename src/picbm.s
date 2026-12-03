@@ -649,12 +649,12 @@ C2PRow:
 	move.l	sp,a2			; a byte to each plane
 	move.l	d7,d3
 	subq.l	#1,d3
-	moveq	#4-1,d2
+	moveq	#4,d2
 .w:	move.l	(a2)+,a3
 	move.b	d0,(a3,d5.l)
 	lsr.l	#8,d0
 	subq.l	#1,d2
-	bpl.s	.wn
+	bne.s	.wn
 	move.l	d1,d0			; then planes 4-7
 .wn:	dbf	d3,.w
 	addq.l	#1,d5

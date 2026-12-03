@@ -108,7 +108,9 @@ and a single event dispatch point.
   happened twice in the image decoders).
 - Call routines in other modules with `jsr`/`jmp`, never `bsr`/`bra`. The
   code is larger than 32 KB, so 16-bit branches between modules don't
-  reach. vasm turns `jsr` into a 32-bit `bsr.l` on the 68020. Conditional
+  reach. `-opt-jbra` (ASFLAGS) makes vasm turn them into 32-bit
+  `bsr.l`/`bra.l`, which vlink resolves in the one code hunk: no
+  relocation each (4 bytes in the file, and LoadSeg's time). Conditional
   branches to other modules need a local `jmp` trampoline.
 - OS calls take LONG arguments. Clear upper words (`moveq #0,dN`) before
   loading a `.w` or `.b` value into an argument register. The same goes for

@@ -13,7 +13,9 @@ VLINK   := $(TOOLS)/vlink
 # -x: undefined symbols are errors (catches typos instead of silently
 #     creating external references)
 # -opt-allbra: also resize branches written with an explicit .s/.w size
-ASFLAGS := -Fhunk -m68020 -quiet -x -opt-allbra -I src -I build -I $(NDK)
+# -opt-jbra: jsr/jmp to other modules as bsr.l/bra.l (PC-relative: no
+#     relocation for each)
+ASFLAGS := -Fhunk -m68020 -quiet -x -opt-allbra -opt-jbra -I src -I build -I $(NDK)
 # PROFILE=1: time the stages of the image decoders (prof log events)
 ifeq ($(PROFILE),1)
 ASFLAGS += -DPROFILE=1

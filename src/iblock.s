@@ -148,13 +148,11 @@ InlineBlock:
 .nsp:	lea	g_LayY(a4),a0		; the line's state kept
 	lea	ib_State(a2),a1
 	moveq	#IB_STATE/4-1,d0
-.sv:	move.l	(a0)+,(a1)+
-	dbf	d0,.sv
+	bsr.s	CopyL
 	lea	g_FlLBot(a4),a0
 	lea	ib_Floats(a2),a1
 	moveq	#IB_FLOATS/4-1,d0
-.sf:	move.l	(a0)+,(a1)+
-	dbf	d0,.sf
+	bsr.s	CopyL
 	; laid out as a block there, from the line's top
 	move.l	g_LayY(a4),d4
 	add.l	g_PendMargin(a4),d4	; d4 = its top
@@ -173,8 +171,7 @@ InlineBlock:
 	move.l	a3,a0			; its style: a block (inline-flex: a
 	move.l	a2,a1			; flex container) in that width
 	moveq	#STYLE_SIZEOF/4-1,d0
-.cs:	move.l	(a0)+,(a1)+
-	dbf	d0,.cs
+	bsr.s	CopyL
 	cmp.b	#DISP_FLEX,st_Display(a3)	; (a floated flex container)
 	beq.s	.blk
 	move.b	#DISP_BLOCK,ib_Style+st_Display(a2)
@@ -196,13 +193,11 @@ InlineBlock:
 	lea	ib_State(a2),a0		; the line's state again
 	lea	g_LayY(a4),a1
 	moveq	#IB_STATE/4-1,d0
-.rs:	move.l	(a0)+,(a1)+
-	dbf	d0,.rs
+	bsr.s	CopyL
 	lea	ib_Floats(a2),a0
 	lea	g_FlLBot(a4),a1
 	moveq	#IB_FLOATS/4-1,d0
-.rf:	move.l	(a0)+,(a1)+
-	dbf	d0,.rf
+	bsr.s	CopyL
 	add.l	d6,d4			; its runs: y from its bottom
 .r:	cmp.l	d7,d5
 	bhs.s	.rd
@@ -222,4 +217,10 @@ InlineBlock:
 	clr.l	g_PendSpace(a4)
 	lea	ib_SIZEOF(sp),sp
 	movem.l	(sp)+,d2-d7/a2
+	rts
+
+; CopyL - d0 + 1 longs from a0 to a1
+CopyL:
+.l:	move.l	(a0)+,(a1)+
+	dbf	d0,.l
 	rts

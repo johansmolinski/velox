@@ -153,17 +153,20 @@ ClearPrev:
 	movem.l	(sp)+,d2-d3
 	rts
 
-; CopyCanvas - (GifNext) the canvas from a0, or (a0 = 0) a copy of it
-; kept in g_GifSave (made the first time)
+; CopyCanvas - (GifNext) the canvas from a0
 CopyCanvas:
+	move.l	g_PicData(a4),a1
+; CopyLongs - as many longs as the canvas has pixels from a0 to a1
+CopyLongs:
 	move.l	g_PicW(a4),d1
 	mulu.l	g_PicH(a4),d1
-	move.l	g_PicData(a4),a1
 	bra.s	.e
 .l:	move.l	(a0)+,(a1)+
 .e:	subq.l	#1,d1
 	bpl.s	.l
 	rts
+; SaveCanvas - (GifImage) a copy of the canvas kept in g_GifSave (made
+; the first time)
 SaveCanvas:
 	move.l	g_GifSave(a4),d0
 	bne.s	.s
@@ -175,12 +178,7 @@ SaveCanvas:
 	beq.s	.x
 .s:	move.l	d0,a1
 	move.l	g_PicData(a4),a0
-	move.l	g_PicW(a4),d1
-	mulu.l	g_PicH(a4),d1
-	bra.s	.e
-.l:	move.l	(a0)+,(a1)+
-.e:	subq.l	#1,d1
-	bpl.s	.l
+	bra.s	CopyLongs
 .x:	rts
 
 ;--------------------------------------------------------------------
@@ -386,11 +384,12 @@ GifImage:
 	move.b	d7,(a1)+		; KwKwK: previous string + its first
 	move.l	d6,d1
 .known:	move.l	g_LzwClear(a4),d0
-.walk:	cmp.l	d0,d1
+	cmp.l	d0,d1
 	blo.s	.root
-	move.b	LZW_SUFFIX(a3,d1.l),(a1)+
+.walk:	move.b	LZW_SUFFIX(a3,d1.l),(a1)+
 	move.w	LZW_PREFIX(a3,d1.l*2),d1
-	bra.s	.walk
+	cmp.l	d0,d1
+	bhs.s	.walk
 .root:	move.l	d1,d7			; its first byte
 	move.b	d1,(a1)+
 	cmp.l	#4096,d5		; a new code: previous + first byte
@@ -406,11 +405,29 @@ GifImage:
 	bhs.s	.out
 	addq.l	#1,d4
 .out:	lea	LZW_STACK(a3),a0
-.o:	moveq	#0,d0
-	move.b	-(a1),d0
-	bsr	Put
+.o:	move.l	a1,d0			; the string's bytes up to the end of
+	sub.l	a0,d0			; the row
+	move.l	g_GifX(a4),d1
+	cmp.l	d1,d0
+	bls.s	.on
+	move.l	d1,d0
+.on:	sub.l	d0,g_GifX(a4)
+	move.l	d0,d6			; (d6 is on the stack meanwhile)
+	subq.l	#1,d6			; (1 at least)
+	moveq	#0,d0
+.p:	move.b	-(a1),d0		; as Put does
+	move.l	g_GifPal(a4,d0.l*4),d1
+	beq.s	.pt
+	move.l	d1,(a6)+
+	dbf	d6,.p
+	bra.s	.pe
+.pt:	addq.l	#4,a6
+	dbf	d6,.p
+.pe:	tst.l	g_GifX(a4)
+	bne.s	.pn
+	bsr	RowEnd
 	beq.s	.full
-	cmp.l	a0,a1
+.pn:	cmp.l	a0,a1
 	bne.s	.o
 	move.l	(sp)+,d6
 	bra	.code
@@ -494,6 +511,7 @@ RowStart:
 
 ; Put - pixel d0 (colour index) to a6
 ; Out: d0 = 0 when the image is complete (CCR set); a0/a1 kept
+; RowEnd - (g_GifX is 0) to the next row; Out: the same as Put
 Put:
 	move.l	g_GifPal(a4,d0.l*4),d1	; (transparent: not written)
 	beq.s	.tr
@@ -501,7 +519,10 @@ Put:
 	bra.s	.cnt
 .tr:	addq.l	#4,a6
 .cnt:	subq.l	#1,g_GifX(a4)
-	bne.s	.more
+	beq.s	RowEnd
+	moveq	#1,d0
+	rts
+RowEnd:
 	move.l	g_GifStep(a4),d0	; the next row
 	add.l	d0,g_GifY(a4)
 .pass:	move.l	g_GifY(a4),d0

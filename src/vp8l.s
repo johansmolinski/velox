@@ -21,6 +21,8 @@ LFAST		equ	8
 lh_Fast		rs.w	1<<LFAST	; length << 12 | symbol, 0: longer
 lh_Count	rs.w	16
 lh_Single	rs.w	1		; one symbol (+1): no bits at all
+lh_First	rs.w	1		; the first code longer than LFAST,
+lh_Index	rs.w	1		; ... the index of its symbol
 lh_Sym		rs.w	0		; symbols by code (as many as codes)
 LH_SIZEOF	rs.b	0
 
@@ -31,7 +33,8 @@ lv_H		rs.l	1
 lv_Out		rs.l	1		; the pixels
 lv_CBits	rs.l	1		; colour cache: bits (0: none),
 lv_Cache	rs.l	1		; ... the colours
-lv_CShift	rs.l	1		; ... 32 - bits (0: none)
+lv_CShift	rs.l	1		; ... 32 - bits (0: none),
+lv_CSize	rs.l	1		; ... 2^bits (0: none)
 lv_MBits	rs.l	1		; meta codes: block size (0: none),
 lv_MMask	rs.l	1		; ... 2^size - 1,
 lv_MW		rs.l	1		; ... the entropy image's width,
@@ -274,6 +277,7 @@ Entropy:
 	move.l	d0,lv_Total(a5)
 	clr.l	lv_CBits(a5)
 	clr.l	lv_CShift(a5)
+	clr.l	lv_CSize(a5)
 	clr.l	lv_MBits(a5)
 	moveq	#1,d0			; colour cache
 	bsr	VBits
@@ -289,6 +293,9 @@ Entropy:
 	moveq	#32,d1
 	sub.l	d0,d1
 	move.l	d1,lv_CShift(a5)
+	moveq	#1,d1
+	lsl.l	d0,d1
+	move.l	d1,lv_CSize(a5)
 	moveq	#4,d1
 	lsl.l	d0,d1
 	move.l	d1,d0
@@ -372,21 +379,26 @@ Entropy:
 	rts
 Alpha:	dc.w	256+24,256,256,256,40
 
-; VFill - at least 25 bits in d2 (a5, a6 kept)
-VFill:
-.l:	cmp.l	#24,d3
+; VDecode of a code of one symbol: no bits
+VOne:	moveq	#0,d0
+	move.w	lh_Single(a0),d0
+	subq.l	#1,d0
+	rts
+
+; VFill - at least 25 bits in d2 (a5, a6 kept); VFillZ: a byte past
+; the end (zeros)
+VFillZ:	addq.l	#1,g_VOver(a4)
+	addq.l	#8,d3
+VFill:	cmp.l	#24,d3
 	bgt.s	.x
 	cmp.l	a3,a2
-	bhs.s	.over
+	bhs.s	VFillZ
 	moveq	#0,d0
 	move.b	(a2)+,d0
 	lsl.l	d3,d0
 	or.l	d0,d2
 	addq.l	#8,d3
-	bra.s	.l
-.over:	addq.l	#1,g_VOver(a4)
-	addq.l	#8,d3
-	bra.s	.l
+	bra.s	VFill
 .x:	rts
 
 ;--------------------------------------------------------------------
@@ -395,7 +407,7 @@ VFill:
 ;--------------------------------------------------------------------
 VDecode:
 	tst.w	lh_Single(a0)
-	bne.s	.one
+	bne.s	VOne
 	cmp.l	#15,d3
 	bge.s	.h
 	bsr	VFill
@@ -410,10 +422,6 @@ VDecode:
 	lsr.l	d1,d2
 	sub.l	d1,d3
 	and.w	#$fff,d0
-	rts
-.one:	moveq	#0,d0			; one symbol: no bits
-	move.w	lh_Single(a0),d0
-	subq.l	#1,d0
 	rts
 
 ;--------------------------------------------------------------------
@@ -469,20 +477,15 @@ Pixels:
 	moveq	#0,d4
 	addq.l	#1,d5
 	bra.s	.next
-.rc:	sub.l	#256,d0
-	cmp.l	#24,d0
-	blo.s	.ref
-	sub.l	#24,d0			; a colour of the cache
-	move.l	lv_CBits(a5),d1
-	beq	.no
-	moveq	#1,d7
-	lsl.l	d1,d7
-	cmp.l	d7,d0
+.rc:	sub.l	#256+24,d0		; a colour of the cache
+	bcs.s	.ref
+	cmp.l	lv_CSize(a5),d0
 	bhs	.no
 	move.l	lv_Cache(a5),a0
 	move.l	(a0,d0.l*4),d0
 	bra.s	.put
-.ref:	bsr	Prefix			; copy: length,
+.ref:	add.l	#24,d0			; copy: length,
+	bsr	Prefix
 	move.l	d0,d7
 	move.l	16(a6),a0
 	bsr	VDecode
@@ -552,11 +555,20 @@ Pixels:
 	rts
 
 ; VSlow - VDecode bit by bit (canonical), for codes longer than LFAST
+; (the first LFAST bits at once: no shorter code matched them)
 VSlow:	movem.l	d4-d6,-(sp)
 	moveq	#0,d0
-	moveq	#0,d4
-	moveq	#0,d5
-	moveq	#1,d6
+	moveq	#LFAST-1,d1
+.r:	lsr.l	#1,d2			; (MSB first)
+	addx.l	d0,d0
+	dbf	d1,.r
+	subq.l	#LFAST,d3
+	add.l	d0,d0
+	moveq	#0,d4			; the first code of the next length
+	move.w	lh_First(a0),d4
+	moveq	#0,d5			; its symbol's index
+	move.w	lh_Index(a0),d5
+	moveq	#LFAST+1,d6
 .l:	moveq	#1,d1
 	and.l	d2,d1
 	or.l	d1,d0
@@ -865,7 +877,11 @@ VBuild:
 .ne:	dbf	d7,.c
 	add.l	d4,d4
 	addq.l	#1,d6
-	cmp.l	#15,d6
+	cmp.l	#LFAST+1,d6
+	bne.s	.nf
+	move.w	d4,lh_First(a2)
+	move.w	d5,lh_Index(a2)
+.nf:	cmp.l	#15,d6
 	bls.s	.len
 .ok:	move.l	a2,d0
 	bra.s	.x

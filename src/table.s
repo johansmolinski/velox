@@ -256,8 +256,7 @@ LayoutTable:
 .fixw:	move.l	d2,d1
 	cmp.l	#1,d7			; (its column keeps it: no less)
 	bne.s	.nofix
-	lea	tb_Fixed(a3),a0
-	st	(a0,d5.l)
+	st	tb_Fixed(a3,d5.l)
 	move.l	d2,d0
 .nofix:	cmp.l	d0,d1
 	bge.s	.pok
@@ -528,8 +527,7 @@ LayoutTable:
 	bsr	CellStyle
 	movem.l	(sp)+,a2
 	; cell x range: d2 = left, d3 = right
-	lea	tb_X(a3),a0
-	move.l	(a0,d5.l*4),d2
+	move.l	tb_X(a3,d5.l*4),d2
 	move.l	d2,d3
 	move.l	d7,d1
 	move.l	d5,d0
@@ -542,13 +540,10 @@ LayoutTable:
 	bra.s	.spw
 .spd:	; background and outline (heights fixed at the end of the row)
 	move.l	tb_NCells(a3),d4
-	lea	tb_Rect(a3),a0
-	move.l	#-1,(a0,d4.l*4)
-	lea	tb_Box(a3),a0
-	move.l	#-1,(a0,d4.l*4)
-	lea	tb_CBW(a3),a0		; its borders: drawn at the row's end
-	move.l	tb_CellStyle+st_BW(a3),(a0,d4.l*4)
-	move.l	tb_CellStyle+st_Edge(a3),d0
+	move.l	#-1,tb_Rect(a3,d4.l*4)
+	move.l	#-1,tb_Box(a3,d4.l*4)
+	move.l	tb_CellStyle+st_BW(a3),tb_CBW(a3,d4.l*4) ; its borders:
+	move.l	tb_CellStyle+st_Edge(a3),d0	; drawn at the row's end
 	bpl.s	.cbc
 	lea	tb_CellStyle+st_EdgeS(a3),a0	; (one colour: a side's set,
 	moveq	#3,d1				;  else the text's)
@@ -556,13 +551,11 @@ LayoutTable:
 	bpl.s	.cbc
 	dbf	d1,.cs
 	move.l	tb_CellStyle+st_Color(a3),d0
-.cbc:	lea	tb_CBC(a3),a0
-	move.l	d0,(a0,d4.l*4)
+.cbc:	move.l	d0,tb_CBC(a3,d4.l*4)
 	move.w	d2,d0
 	swap	d0
 	move.w	d3,d0
-	lea	tb_CBX(a3),a0
-	move.l	d0,(a0,d4.l*4)
+	move.l	d0,tb_CBX(a3,d4.l*4)
 	lea	tb_CellStyle(a3),a0	; the cell's colour/image, or the row's
 	move.l	st_Bg(a0),d1
 	bpl.s	.cim
@@ -672,13 +665,10 @@ LayoutTable:
 	bsr	RsMark
 	movem.l	(sp)+,d0
 	beq.s	.single
-	lea	tb_RsTop(a3),a0
-	move.l	tb_RowTop(a3),(a0,d5.l*4)
-	lea	tb_RsBot(a3),a0
-	move.l	d0,(a0,d5.l*4)
+	move.l	tb_RowTop(a3),tb_RsTop(a3,d5.l*4)
+	move.l	d0,tb_RsBot(a3,d5.l*4)
 	lea	tb_Rect(a3),a0		; its boxes: sized when it ends
-	lea	tb_RsRect(a3),a1
-	move.l	(a0,d4.l*4),(a1,d5.l*4)
+	move.l	(a0,d4.l*4),tb_RsRect(a3,d5.l*4)
 	move.l	#-1,(a0,d4.l*4)
 	lea	tb_Box(a3),a0
 	lea	tb_RsBox(a3),a1
@@ -705,8 +695,7 @@ LayoutTable:
 .fix:	subq.l	#1,d4
 	bmi.s	.fixd
 	bsr	CellBorder
-	lea	tb_Rect(a3),a0
-	move.l	(a0,d4.l*4),d0
+	move.l	tb_Rect(a3,d4.l*4),d0
 	bmi.s	.f2
 	jsr	LayRunPtr
 	move.w	d2,ru_H(a0)
@@ -764,11 +753,9 @@ CellBorder:
 	beq.s	.x
 	lea	-BR_SIZEOF(sp),sp
 	move.l	d0,br_W(sp)
-	lea	tb_CBC(a3),a0
-	move.l	(a0,d4.l*4),br_Colour(sp)
+	move.l	tb_CBC(a3,d4.l*4),br_Colour(sp)
 	clr.l	br_Sides(sp)		; (one colour)
-	lea	tb_CBX(a3),a0
-	move.l	(a0,d4.l*4),d0
+	move.l	tb_CBX(a3,d4.l*4),d0
 	moveq	#0,d1
 	move.w	d0,d1
 	move.l	d1,br_Right(sp)
@@ -1007,12 +994,10 @@ SpreadExtra:
 	moveq	#0,d6			; d6 = columns that grow, d7 = their
 	moveq	#0,d7			; preferred widths
 	moveq	#0,d4
-.c:	lea	tb_Fixed(a3),a0
-	tst.b	(a0,d4.l)
+.c:	tst.b	tb_Fixed(a3,d4.l)
 	bne.s	.c1
 	addq.l	#1,d6
-	lea	tb_Pref(a3),a0
-	add.l	(a0,d4.l*4),d7
+	add.l	tb_Pref(a3,d4.l*4),d7
 .c1:	addq.l	#1,d4
 	cmp.l	tb_Cols(a3),d4
 	blo.s	.c
@@ -1023,13 +1008,11 @@ SpreadExtra:
 	move.l	d3,d7
 	moveq	#1,d5
 .some:	moveq	#0,d4
-.l:	lea	tb_Pref(a3),a0
-	move.l	(a0,d4.l*4),d0
+.l:	move.l	tb_Pref(a3,d4.l*4),d0
 	move.l	d0,d3			; d3 = its width
 	tst.l	d5
 	bne.s	.grow
-	lea	tb_Fixed(a3),a0
-	tst.b	(a0,d4.l)
+	tst.b	tb_Fixed(a3,d4.l)
 	bne.s	.add0
 .grow:	tst.l	d7
 	bne.s	.prop
@@ -1327,10 +1310,8 @@ RsFix:
 	beq.s	.n
 	clr.l	(a0,d3.l*4)
 	move.l	tb_RowBottom(a3),d2
-	lea	tb_RsTop(a3),a0
-	sub.l	(a0,d3.l*4),d2		; d2 = the height
-	lea	tb_RsRect(a3),a0
-	move.l	(a0,d3.l*4),d0
+	sub.l	tb_RsTop(a3,d3.l*4),d2		; d2 = the height
+	move.l	tb_RsRect(a3,d3.l*4),d0
 	bmi.s	.b
 	jsr	LayRunPtr
 	move.w	d2,ru_H(a0)

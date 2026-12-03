@@ -1465,10 +1465,8 @@ PlaceText:
 	move.b	d2,d0
 	move.b	d0,ru_Font(a5)
 	add.w	d0,d0
-	lea	g_FontH(a4),a0
-	move.w	(a0,d0.w),ru_H(a5)
-	lea	g_FontBase(a4),a0
-	move.w	(a0,d0.w),ru_Base(a5)
+	move.w	g_FontH(a4,d0.w),ru_H(a5)
+	move.w	g_FontBase(a4,d0.w),ru_Base(a5)
 	move.w	d2,d0
 	lsr.w	#8,d0
 	move.b	d0,ru_Soft(a5)
@@ -1917,8 +1915,7 @@ LayoutMarquee:
 	move.b	d0,ru_Font(a0)
 	move.b	st_Soft(a3),ru_Soft(a0)
 	add.w	d0,d0
-	lea	g_FontH(a4),a1
-	move.w	(a1,d0.w),d1
+	move.w	g_FontH(a4,d0.w),d1
 	addq.w	#2,d1
 	move.w	d1,ru_H(a0)
 	lea	g_FontBase(a4),a1

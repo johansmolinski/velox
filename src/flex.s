@@ -330,12 +330,9 @@ Gather:
 .put:	move.l	fx_N(a3),d0
 	movem.l	(sp)+,d1/a0		; d1 = min, a0 = pref
 	add.l	a0,d5
-	lea	fx_Min(a3),a1
-	move.l	d1,(a1,d0.l*4)
-	lea	fx_Pref(a3),a1
-	move.l	a0,(a1,d0.l*4)
-	lea	fx_Node(a3),a1
-	move.l	d2,(a1,d0.l*4)
+	move.l	d1,fx_Min(a3,d0.l*4)
+	move.l	a0,fx_Pref(a3,d0.l*4)
+	move.l	d2,fx_Node(a3,d0.l*4)
 	lea	fx_Info(a3),a1
 	move.l	d3,(a1,d0.l*4)
 	addq.l	#1,fx_N(a3)
@@ -364,15 +361,12 @@ Widths:
 	moveq	#0,d5
 .s:	cmp.l	d7,d5
 	bhs.s	.sd
-	lea	fx_Pref(a3),a0
-	move.l	(a0,d5.l*4),d1
+	move.l	fx_Pref(a3,d5.l*4),d1
 	add.l	d1,d3
-	lea	fx_Info(a3),a0
-	move.l	(a0,d5.l*4),d0
+	move.l	fx_Info(a3,d5.l*4),d0
 	btst	#FI_NOSHRINK,d0
 	bne.s	.s1
-	lea	fx_Min(a3),a0
-	move.l	(a0,d5.l*4),d1
+	move.l	fx_Min(a3,d5.l*4),d1
 .s1:	lea	fx_Min(a3),a0		; (fx_Min: the least it takes)
 	move.l	d1,(a0,d5.l*4)
 	add.l	d1,d2
@@ -389,12 +383,10 @@ Widths:
 	moveq	#0,d5
 .p:	cmp.l	d7,d5
 	bhs	.x
-	lea	fx_Pref(a3),a0
-	move.l	(a0,d5.l*4),d1
+	move.l	fx_Pref(a3,d5.l*4),d1
 	tst.l	d4
 	beq.s	.p1
-	lea	fx_Info(a3),a0
-	move.l	(a0,d5.l*4),d0
+	move.l	fx_Info(a3,d5.l*4),d0
 	and.l	#$ff,d0
 	mulu.l	fx_Free(a3),d0
 	divu.l	d4,d0
@@ -415,10 +407,8 @@ Widths:
 	moveq	#0,d5
 .m:	cmp.l	d7,d5
 	bhs.s	.x
-	lea	fx_Min(a3),a0
-	move.l	(a0,d5.l*4),d0
-	lea	fx_Pref(a3),a0
-	move.l	(a0,d5.l*4),d1
+	move.l	fx_Min(a3,d5.l*4),d0
+	move.l	fx_Pref(a3,d5.l*4),d1
 	sub.l	d0,d1
 	ble.s	.m1
 	tst.l	d3
@@ -435,8 +425,7 @@ Widths:
 	moveq	#0,d5			; of them in proportion
 .q:	cmp.l	d7,d5
 	bhs.s	.x
-	lea	fx_Min(a3),a0
-	move.l	(a0,d5.l*4),d0
+	move.l	fx_Min(a3,d5.l*4),d0
 	mulu.l	d6,d0
 	divu.l	d2,d0
 	tst.l	d0
@@ -520,13 +509,11 @@ PlaceX:
 .go:	moveq	#0,d5
 .p:	cmp.l	d7,d5
 	bhs.s	.x
-	lea	fx_Info(a3),a0
-	move.l	(a0,d5.l*4),d1
+	move.l	fx_Info(a3,d5.l*4),d1
 	btst	#FI_MAUTOL,d1
 	beq.s	.p1
 	add.l	d3,d2
-.p1:	lea	fx_X(a3),a0
-	move.l	d2,(a0,d5.l*4)
+.p1:	move.l	d2,fx_X(a3,d5.l*4)
 	lea	fx_W(a3),a0
 	add.l	(a0,d5.l*4),d2
 	btst	#FI_MAUTOR,d1
@@ -551,21 +538,17 @@ PlaceLine:
 	moveq	#0,d5
 .i:	cmp.l	fx_N(a3),d5
 	bhs	.ld
-	lea	fx_X(a3),a0
-	move.l	(a0,d5.l*4),d2
-	lea	fx_W(a3),a0
-	move.l	(a0,d5.l*4),d3
+	move.l	fx_X(a3,d5.l*4),d2
+	move.l	fx_W(a3,d5.l*4),d3
 	bne.s	.w
 	moveq	#1,d3
 .w:	add.l	d2,d3
-	lea	fx_Node(a3),a0
-	move.l	(a0,d5.l*4),a2
+	move.l	fx_Node(a3,d5.l*4),a2
 	lea	fx_Info(a3),a0
 	move.l	(a0,d5.l*4),d4
 	move.l	d6,d0
 	bsr	ItemAt			; laid out
-	lea	fx_Run(a3),a0
-	move.l	d1,(a0,d5.l*4)
+	move.l	d1,fx_Run(a3,d5.l*4)
 	lea	fx_Bot(a3),a0
 	move.l	d0,(a0,d5.l*4)
 	cmp.l	d7,d0
@@ -580,8 +563,7 @@ PlaceLine:
 	move.l	d7,d2
 	sub.l	(a0,d5.l*4),d2		; d2 = how much lower the line goes
 	ble.s	.an
-	lea	fx_Info(a3),a0
-	move.l	(a0,d5.l*4),d4
+	move.l	fx_Info(a3,d5.l*4),d4
 	lea	fx_Run(a3),a0
 	move.l	(a0,d5.l*4),d0		; d0 .. d1 = its runs
 	move.l	d5,d1

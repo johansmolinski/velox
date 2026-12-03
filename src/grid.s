@@ -183,8 +183,7 @@ AddTrack:
 	cmp.l	#MAXCOLS,a0
 	bhs.s	.x
 	move.l	a0,d2
-	lea	gr_Min(a3),a0
-	move.l	d0,(a0,d2.l*4)
+	move.l	d0,gr_Min(a3,d2.l*4)
 	lea	gr_Max(a3),a0
 	move.l	d1,(a0,d2.l*4)
 	addq.l	#1,gr_NCols(a3)
@@ -657,12 +656,9 @@ Gather:
 	cmp.b	#DISP_IBLOCK,st_Display(a0)	; images, controls: as they
 	beq.s	.nb				; are
 	bset	#FI_BLOCK,d1
-.nb:	lea	gr_PC(a3),a1
-	move.l	st_GridC(a0),(a1,d2.l*4)
-	lea	gr_PR(a3),a1
-	move.l	st_GridR(a0),(a1,d2.l*4)
-	lea	gr_PN(a3),a1
-	move.l	st_GridN(a0),(a1,d2.l*4)
+.nb:	move.l	st_GridC(a0),gr_PC(a3,d2.l*4)
+	move.l	st_GridR(a0),gr_PR(a3,d2.l*4)
+	move.l	st_GridN(a0),gr_PN(a3,d2.l*4)
 	bra.s	.add
 .text:	move.l	n_Data(a5),a0		; only blanks: no item
 	move.l	n_Data2(a5),d0
@@ -674,14 +670,10 @@ Gather:
 	moveq	#0,d1
 	move.b	st_AlignI(a1),d1
 	lsl.w	#8,d1
-	lea	gr_PC(a3),a1
-	clr.l	(a1,d2.l*4)
-	lea	gr_PR(a3),a1
-	clr.l	(a1,d2.l*4)
-	lea	gr_PN(a3),a1
-	clr.l	(a1,d2.l*4)
-.add:	lea	gr_Node(a3),a1
-	move.l	a5,(a1,d2.l*4)
+	clr.l	gr_PC(a3,d2.l*4)
+	clr.l	gr_PR(a3,d2.l*4)
+	clr.l	gr_PN(a3,d2.l*4)
+.add:	move.l	a5,gr_Node(a3,d2.l*4)
 	lea	gr_Info(a3),a1
 	move.l	d1,(a1,d2.l*4)
 	addq.l	#1,gr_N(a3)
@@ -781,8 +773,7 @@ Place:
 ;      rows (d4.. kept)
 Lines:	movem.l	d4-d6,-(sp)
 	move.l	d0,d6			; d6 = the item
-	lea	gr_PN(a3),a0		; an area's name
-	move.l	(a0,d6.l*4),d0
+	move.l	gr_PN(a3,d6.l*4),d0	; an area's name
 	beq.s	.ln
 	move.l	d0,a0
 	bsr	AreaRect
@@ -922,8 +913,7 @@ Take:	movem.l	d4-d5,-(sp)
 	bhs.s	.p
 	cmp.l	#MAXGROWS,d5
 	bhs.s	.p
-	lea	gr_Occ(a3),a0
-	or.w	d4,(a0,d5.l*2)
+	or.w	d4,gr_Occ(a3,d5.l*2)
 	addq.l	#1,d5
 	bra.s	.l
 .p:	move.l	d2,d5			; the rows used
@@ -953,18 +943,15 @@ Sizes:
 	movem.l	d2-d7/a2,-(sp)
 	move.l	gr_NCols(a3),d7		; d7 = columns
 	moveq	#0,d0			; their items' widths: none yet
-.z:	lea	gr_CMin(a3),a0
-	clr.l	(a0,d0.l*4)
-	lea	gr_CPref(a3),a0
-	clr.l	(a0,d0.l*4)
+.z:	clr.l	gr_CMin(a3,d0.l*4)
+	clr.l	gr_CPref(a3,d0.l*4)
 	addq.l	#1,d0
 	cmp.l	d7,d0
 	blo.s	.z
 	moveq	#0,d6			; the items in one column whose width
 .m:	cmp.l	gr_N(a3),d6		; counts (content sizes) measured
 	bhs	.base
-	lea	gr_Pos(a3),a0
-	move.l	(a0,d6.l*4),d2
+	move.l	gr_Pos(a3,d6.l*4),d2
 	move.l	d2,d0
 	swap	d0
 	cmp.b	#1,d0			; (columns: 1)
@@ -972,16 +959,12 @@ Sizes:
 	lsr.w	#8,d0			; d0 = its column
 	and.l	#$ff,d0
 	move.l	d0,d5
-	lea	gr_Min(a3),a0
-	tst.l	(a0,d5.l*4)
+	tst.l	gr_Min(a3,d5.l*4)
 	bmi.s	.ms
-	lea	gr_Max(a3),a0
-	tst.l	(a0,d5.l*4)
+	tst.l	gr_Max(a3,d5.l*4)
 	bne.s	.mn
-.ms:	lea	gr_Node(a3),a0
-	move.l	(a0,d6.l*4),a2
-	lea	gr_Info(a3),a0
-	move.l	(a0,d6.l*4),d0
+.ms:	move.l	gr_Node(a3,d6.l*4),a2
+	move.l	gr_Info(a3,d6.l*4),d0
 	move.l	a2,a0
 	bsr	MeasureIt
 	lea	gr_CMin(a3),a0
@@ -1003,11 +986,9 @@ Sizes:
 	sub.l	d0,d5
 	moveq	#0,d4
 	moveq	#0,d6
-.b:	lea	gr_Min(a3),a0
-	move.l	(a0,d6.l*4),d0
+.b:	move.l	gr_Min(a3,d6.l*4),d0
 	bpl.s	.b1
-	lea	gr_CMin(a3),a0
-	move.l	(a0,d6.l*4),d0
+	move.l	gr_CMin(a3,d6.l*4),d0
 .b1:	lea	gr_W(a3),a0
 	move.l	d0,(a0,d6.l*4)
 	add.l	d0,d4
@@ -1045,13 +1026,11 @@ Sizes:
 	moveq	#0,d3			; d3 = all fr, d2 = the others' widths
 	moveq	#0,d2
 	moveq	#0,d6
-.f:	lea	gr_Max(a3),a0
-	move.l	(a0,d6.l*4),d0
+.f:	move.l	gr_Max(a3,d6.l*4),d0
 	bpl.s	.fo
 	sub.l	d0,d3
 	bra.s	.fn
-.fo:	lea	gr_W(a3),a0
-	add.l	(a0,d6.l*4),d2
+.fo:	add.l	gr_W(a3,d6.l*4),d2
 .fn:	addq.l	#1,d6
 	cmp.l	d6,d7
 	bhi.s	.f
@@ -1062,8 +1041,7 @@ Sizes:
 	bpl.s	.f0
 	moveq	#0,d1
 .f0:	moveq	#0,d6
-.fs:	lea	gr_Max(a3),a0
-	move.l	(a0,d6.l*4),d0
+.fs:	move.l	gr_Max(a3,d6.l*4),d0
 	bpl.s	.fx
 	neg.l	d0			; room x fr / all fr
 	mulu.l	d1,d0
@@ -1082,8 +1060,7 @@ Sizes:
 	ble.s	.xs
 	moveq	#0,d3			; d3 = how many
 	moveq	#0,d6
-.sc:	lea	gr_Max(a3),a0
-	tst.l	(a0,d6.l*4)
+.sc:	tst.l	gr_Max(a3,d6.l*4)
 	bne.s	.sn
 	addq.l	#1,d3
 .sn:	addq.l	#1,d6
@@ -1093,18 +1070,15 @@ Sizes:
 	beq.s	.xs
 	divu.l	d3,d2
 	moveq	#0,d6
-.sa:	lea	gr_Max(a3),a0
-	tst.l	(a0,d6.l*4)
+.sa:	tst.l	gr_Max(a3,d6.l*4)
 	bne.s	.sb
-	lea	gr_W(a3),a0
-	add.l	d2,(a0,d6.l*4)
+	add.l	d2,gr_W(a3,d6.l*4)
 .sb:	addq.l	#1,d6
 	cmp.l	d6,d7
 	bhi.s	.sa
 .xs:	move.l	gr_Left(a3),d0		; their x
 	moveq	#0,d6
-.xl:	lea	gr_X(a3),a0
-	move.l	d0,(a0,d6.l*4)
+.xl:	move.l	d0,gr_X(a3,d6.l*4)
 	lea	gr_W(a3),a0
 	add.l	(a0,d6.l*4),d0
 	add.l	gr_Gap(a3),d0
@@ -1120,8 +1094,7 @@ Limit:	lea	gr_Max(a3),a0
 	move.l	(a0,d6.l*4),d0
 	bmi.s	.no
 	bne.s	.px
-	lea	gr_CPref(a3),a0
-	move.l	(a0,d6.l*4),d0
+	move.l	gr_CPref(a3,d6.l*4),d0
 .px:	lea	gr_W(a3),a0
 	sub.l	(a0,d6.l*4),d0
 	bgt.s	.x
@@ -1142,8 +1115,7 @@ Rows:
 	moveq	#0,d5			; its items
 .i:	cmp.l	gr_N(a3),d5
 	bhs.s	.rb
-	lea	gr_Pos(a3),a0
-	move.l	(a0,d5.l*4),d4
+	move.l	gr_Pos(a3,d5.l*4),d4
 	move.l	d4,d0
 	lsr.w	#8,d0
 	and.l	#$ff,d0
@@ -1160,33 +1132,27 @@ Rows:
 	add.l	d1,d0
 	subq.l	#1,d0
 	move.l	(a0,d0.l*4),d3
-	lea	gr_W(a3),a0
-	add.l	(a0,d0.l*4),d3
+	add.l	gr_W(a3,d0.l*4),d3
 	cmp.l	d2,d3			; (1 pixel at least)
 	bgt.s	.w
 	move.l	d2,d3
 	addq.l	#1,d3
-.w:	lea	gr_Node(a3),a0
-	move.l	(a0,d5.l*4),a2
+.w:	move.l	gr_Node(a3,d5.l*4),a2
 	lea	gr_Info(a3),a0
 	move.l	(a0,d5.l*4),d4
 	move.l	d6,d0
 	bsr	ItemAt
-	lea	gr_Run(a3),a0
-	move.l	d1,(a0,d5.l*4)
-	lea	gr_Bot(a3),a0
-	move.l	d0,(a0,d5.l*4)
+	move.l	d1,gr_Run(a3,d5.l*4)
+	move.l	d0,gr_Bot(a3,d5.l*4)
 	jsr	LayRunCount
-	lea	gr_RunE(a3),a0
-	move.l	d0,(a0,d5.l*4)
+	move.l	d0,gr_RunE(a3,d5.l*4)
 .in:	addq.l	#1,d5
 	bra.s	.i
 .rb:	move.l	d6,d2			; the row's bottom: of the items that
 	moveq	#0,d5			; end in it
 .e:	cmp.l	gr_N(a3),d5
 	bhs.s	.en
-	lea	gr_Pos(a3),a0
-	move.l	(a0,d5.l*4),d0
+	move.l	gr_Pos(a3,d5.l*4),d0
 	move.l	d0,d1
 	and.l	#$ff,d1			; rows
 	lsr.w	#8,d0
@@ -1210,25 +1176,21 @@ Rows:
 .al:	moveq	#0,d5			; each item to its rows' bottom
 .a:	cmp.l	gr_N(a3),d5
 	bhs	.x
-	lea	gr_Pos(a3),a0
-	move.l	(a0,d5.l*4),d0
+	move.l	gr_Pos(a3,d5.l*4),d0
 	move.l	d0,d1
 	and.l	#$ff,d1
 	lsr.w	#8,d0
 	and.l	#$ff,d0
 	add.l	d1,d0
 	subq.l	#1,d0			; its last row's bottom
-	lea	gr_RB(a3),a0
-	move.l	(a0,d0.l*4),d2
+	move.l	gr_RB(a3,d0.l*4),d2
 	lea	gr_Bot(a3),a0
 	sub.l	(a0,d5.l*4),d2		; d2 = how much lower that is
 	ble.s	.an
-	lea	gr_Info(a3),a0
-	move.l	(a0,d5.l*4),d3
+	move.l	gr_Info(a3,d5.l*4),d3
 	lsr.l	#8,d3
 	and.l	#$ff,d3			; d3 = AI_xxx
-	lea	gr_Run(a3),a0
-	move.l	(a0,d5.l*4),d0		; d0 .. d1: its runs
+	move.l	gr_Run(a3,d5.l*4),d0		; d0 .. d1: its runs
 	lea	gr_RunE(a3),a0
 	move.l	(a0,d5.l*4),d1
 	cmp.b	#AI_STRETCH,d3

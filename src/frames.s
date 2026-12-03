@@ -1407,8 +1407,7 @@ FrGeom:
 .one:	move.l	FG_IR(a5),d0
 	cmp.l	FG_R(a5),d0
 	bhs	.done			; (more than rows x columns)
-	lea	FG_ROWS(a5),a1
-	move.l	(a1,d0.l*4),d3		; its height,
+	move.l	FG_ROWS(a5,d0.l*4),d3		; its height,
 	move.l	FG_IC(a5),d1
 	lea	FG_COLS(a5),a1
 	move.l	(a1,d1.l*4),d2		; its width (within the rectangle)
@@ -1479,8 +1478,7 @@ FrPlace:
 .leaf:	move.l	g_FrN(a4),d4
 	cmp.l	#FR_MAX,d4
 	bhs.s	.x
-	lea	g_FrNode(a4),a1
-	move.l	a0,(a1,d4.l*4)
+	move.l	a0,g_FrNode(a4,d4.l*4)
 	movem.l	d0-d3,-(sp)		; its scrollbar: scrolling="no": none,
 	lea	SScrolling(pc),a1	; "yes": always, else when needed
 	jsr	DomGetAttr

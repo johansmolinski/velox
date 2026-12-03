@@ -317,6 +317,19 @@ CmGetStatus:
 	lea	SIdle(pc),a0
 	bra	Result
 
+Ok:	moveq	#0,d0
+	sub.l	a0,a0
+	rts
+Nothing:
+	moveq	#5,d0
+	sub.l	a0,a0
+	rts
+Bad:	moveq	#10,d0
+	sub.l	a0,a0
+	rts
+Result:	moveq	#0,d0			; (a0: the result)
+	rts
+
 ; CmGetFields - "name type" a line for each text and password field
 ; (in g_RexxBuf, as many as fit)
 CmGetFields:
@@ -498,19 +511,6 @@ DomGetAttr2:
 	move.l	d1,-(sp)
 	jsr	DomGetAttr
 	movem.l	(sp)+,d1
-	rts
-
-Ok:	moveq	#0,d0
-	sub.l	a0,a0
-	rts
-Nothing:
-	moveq	#5,d0
-	sub.l	a0,a0
-	rts
-Bad:	moveq	#10,d0
-	sub.l	a0,a0
-	rts
-Result:	moveq	#0,d0			; (a0: the result)
 	rts
 
 RexxLib:	dc.b	"rexxsyslib.library",0

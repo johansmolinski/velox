@@ -584,8 +584,8 @@ ParseColor:
 	cmp.b	#' ',d2
 	bls.s	.ok
 .named:	lea	ColorNames(pc),a1
-.nl:	move.l	(a1)+,d2		; colour, -1 = end
-	bmi.s	.bad
+.nl:	tst.b	(a1)			; (an empty name ends)
+	beq.s	.bad
 	move.l	a2,a0
 .nc:	move.b	(a1)+,d1
 	beq.s	.nend
@@ -595,22 +595,16 @@ ParseColor:
 	beq.s	.nc
 .nskip:	tst.b	(a1)+			; skip the rest of the name
 	bne.s	.nskip
-	move.l	a1,d0			; names are padded to even length
-	addq.l	#1,d0
-	and.b	#$fe,d0
-	move.l	d0,a1
+.ncol:	addq.l	#3,a1			; and its colour
 	bra.s	.nl
 .nend:	move.b	(a0),d0			; whole word must match
 	jsr	ToLower
 	cmp.b	#'a',d0
 	blo.s	.nm
 	cmp.b	#'z',d0
-	bls.s	.nskip1
-.nm:	move.l	d2,d0
+	bls.s	.ncol
+.nm:	move.l	-1(a1),d0		; (the NUL, then r, g, b: $00RRGGBB)
 	bra.s	.ok
-.nskip1:
-	subq.l	#1,a1			; back on the NUL
-	bra.s	.nskip
 .hex4:	move.l	d0,d3			; #rgba -> #rrggbbaa
 	moveq	#0,d0
 	moveq	#3,d4
@@ -1052,10 +1046,8 @@ Pct1024:
 	move.l	#1024,d0
 .x:	rts
 
-CN	MACRO
-	dc.l	\1
-	dc.b	\2,0
-	even
+CN	MACRO				; name, 0, r, g, b
+	dc.b	\2,0,(\1)>>16,((\1)>>8)&255,(\1)&255
 	ENDM
 ColorNames:
 	CN	$000000,"black"
@@ -1110,7 +1102,8 @@ ColorNames:
 	CN	$708090,"slategray"
 	CN	$dc143c,"crimson"
 	CN	$ffffff,"transparent"	; best effort: treated as white
-	dc.l	-1
+	dc.b	0
+	even
 
 ;--------------------------------------------------------------------
 ; ParseLength - parse a length

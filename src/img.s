@@ -177,10 +177,18 @@ ImagesAgain:
 .x:	rts
 
 ;--------------------------------------------------------------------
-; ChipRoom - is there a piece of chip memory of d0 bytes?  Pages kept
+; ChipFor - is there chip memory for a bitmap of d4 x d5 (8 planes) and
+; CHIP_RESERVE more?  ChipRoom - for a piece of d0 bytes?  Pages kept
 ; for Back give theirs up for it.
 ; Out: d0 = 1 if so (CCR set)
 ;--------------------------------------------------------------------
+ChipFor:
+	move.l	d4,d0
+	add.l	#15,d0
+	lsr.l	#3,d0
+	mulu.l	d5,d0
+	lsl.l	#3,d0			; up to 8 planes
+	add.l	#CHIP_RESERVE,d0
 ChipRoom:
 	move.l	d2,-(sp)
 	move.l	d0,d2
@@ -240,7 +248,7 @@ BgFind:
 	bne.s	.res
 	lea	g_PageUrl(a4),a0	; the page, or its <base href>
 	move.l	g_BaseHref(a4),d0
-	beq.s	.pg
+	beq.s	.base
 	move.l	d0,a1
 	lea	g_UrlTmp2(a4),a2
 	jsr	UrlResolve
@@ -249,7 +257,6 @@ BgFind:
 	bne.s	.base
 	lea	g_PageUrl(a4),a0
 	bra.s	.base
-.pg:	bra.s	.base
 .res:	move.l	d0,a0
 .base:	move.l	a3,a1			; resolved: into g_LinkUrl? no: a buffer
 	lea	g_BgAbs(a4),a2
@@ -354,15 +361,7 @@ BgStep:
 	bsr	DataBody
 	move.l	#200,d0
 	bra.s	.got
-.http:	move.l	g_WinSigMask(a4),d0
-	or.l	#SIGBREAKF_CTRL_C,d0
-	move.l	d0,g_AbortMask(a4)
-	lea	ImgNetHook,a0
-	move.l	a0,g_NetSigHook(a4)
-	lea	g_ImgUrl(a4),a0
-	jsr	HttpGetCached
-	clr.l	g_NetSigHook(a4)
-	tst.l	d0
+.http:	bsr	ImgFetch
 	bne.s	.got
 	cmp.l	#ERR_ABORT,g_Error(a4)	; stopped for the user: again later
 	bne.s	.free
@@ -399,6 +398,21 @@ BgStep:
 .x:	movem.l	(sp)+,d2-d7/a2-a3/a5
 	rts
 
+; ImgFetch - (BgStep, ImagesStep) g_ImgUrl fetched (HttpGetCached);
+; window events and Ctrl-C can stop it
+; Out: d0 = HTTP status or 0 (CCR set)
+ImgFetch:
+	move.l	g_WinSigMask(a4),d0
+	or.l	#SIGBREAKF_CTRL_C,d0
+	move.l	d0,g_AbortMask(a4)
+	lea	ImgNetHook,a0
+	move.l	a0,g_NetSigHook(a4)
+	lea	g_ImgUrl(a4),a0
+	jsr	HttpGetCached
+	clr.l	g_NetSigHook(a4)
+	tst.l	d0			; (the clr changed the flags)
+	rts
+
 ; DecodeBg - decode background image a5 (natural size d0/d1), small
 ; ones tiled to 64 or more, into bg_Info
 DecodeBg:
@@ -420,13 +434,7 @@ DecodeBg:
 	move.l	(sp)+,d4
 	bsr.s	.tile
 	exg	d4,d5			; d4/d5 = width, height
-	move.l	d4,d0			; chip memory for it?
-	add.l	#15,d0
-	lsr.l	#3,d0
-	mulu.l	d5,d0
-	lsl.l	#3,d0
-	add.l	#CHIP_RESERVE,d0
-	bsr	ChipRoom
+	bsr	ChipFor			; chip memory for it?
 	beq.s	.x
 	jsr	PalInit
 	move.l	d4,g_DecW(a4)
@@ -465,21 +473,10 @@ DecodeBg:
 ; the screen's colours (decoded, it is tiled to its natural size, and
 ; not dithered: "|bg|" was dithered)
 BgKey:
-	jsr	PalInit			; (g_PalSig)
-	lea	g_ImgUrl(a4),a0
-	lea	g_ImgKey(a4),a1
-	jsr	StrCopy
-	move.b	#'|',(a1)+
-	move.b	#'b',(a1)+
-	move.b	#'f',(a1)+
-	move.b	#'|',(a1)+
+	bsr	KeyUrl
+	move.l	#'|bf|',(a1)+
 	move.l	a1,a0
-	move.l	g_PalSig(a4),d0
-	jsr	FmtDec
-	clr.b	(a0)
-	moveq	#1,d0
-	move.l	d0,g_ImgKeyOk(a4)
-	rts
+	bra	KeyEnd
 
 ; BgCached - give background record a5 the image DcLoadImg read (its
 ; natural size where an image's hash is: w << 16 | h)
@@ -492,13 +489,7 @@ BgCached:
 	move.l	d0,bg_H(a5)
 	move.l	g_DcHdr+dh_W(a4),d4
 	move.l	g_DcHdr+dh_H(a4),d5
-	move.l	d4,d0			; chip memory for it?
-	add.l	#15,d0
-	lsr.l	#3,d0
-	mulu.l	d5,d0
-	lsl.l	#3,d0
-	add.l	#CHIP_RESERVE,d0
-	bsr	ChipRoom
+	bsr	ChipFor			; chip memory for it?
 	beq.s	.x
 	move.l	d4,g_DecW(a4)
 	move.l	d5,g_DecH(a4)
@@ -643,16 +634,7 @@ ImagesStep:
 	beq.s	.net
 	move.l	#200,d0
 	bra	.got
-.net:
-	move.l	g_WinSigMask(a4),d0
-	or.l	#SIGBREAKF_CTRL_C,d0
-	move.l	d0,g_AbortMask(a4)
-	lea	ImgNetHook,a0
-	move.l	a0,g_NetSigHook(a4)
-	lea	g_ImgUrl(a4),a0
-	jsr	HttpGetCached
-	clr.l	g_NetSigHook(a4)
-	tst.l	d0			; (the clr changed the flags)
+.net:	bsr	ImgFetch
 	bne.s	.got
 	cmp.l	#ERR_ABORT,g_Error(a4)	; stopped for the user: this image
 	bne	.free			; again after the events
@@ -701,9 +683,8 @@ ImagesStep:
 	DOS	Close
 	lea	g_Resp+r_Body(a4),a0	; the file has it now
 	jsr	BufFree
-	cmp.l	g_Resp+r_Body+buf_Len(a4),d6
-	; (Write returns -1 on error; the length check is done by the DT)
-	tst.l	d6
+	tst.l	d6			; (Write returns -1 on error; the
+					;  length check is done by the DT)
 	bmi	.del
 	bsr	Decode			; d0 = 1 if a5 got an image
 	tst.l	d0
@@ -931,12 +912,7 @@ BgRun:
 	clr.l	g_DecObj(a4)
 	lea	g_Resp+r_Body(a4),a0	; what it reads: the decoder's (the
 	lea	g_DecBody(a4),a1	; process runs on while another tab
-	move.l	(a0),(a1)+		; is in G)
-	move.l	4(a0),(a1)+
-	move.l	8(a0),(a1)
-	clr.l	(a0)+
-	clr.l	(a0)+
-	clr.l	(a0)
+	bsr.s	.move			; is in G)
 	move.l	g_DcImg(a4),g_DecDcImg(a4)
 	clr.l	g_DcImg(a4)
 	moveq	#-1,d0
@@ -987,12 +963,7 @@ BgRun:
 .done:	bsr.s	.free
 .x:	lea	g_DecBody(a4),a0	; what it read: back
 	lea	g_Resp+r_Body(a4),a1
-	move.l	(a0),(a1)+
-	move.l	4(a0),(a1)+
-	move.l	8(a0),(a1)
-	clr.l	(a0)+
-	clr.l	(a0)+
-	clr.l	(a0)
+	bsr.s	.move
 	move.l	g_DecDcImg(a4),g_DcImg(a4)
 	clr.l	g_DecDcImg(a4)
 	move.l	g_DecObj(a4),d0
@@ -1001,13 +972,22 @@ BgRun:
 .free:	move.l	d2,d0
 	EXEC	FreeSignal
 	rts
+.move:	move.l	(a0),(a1)+		; (buffer a0 moved to a1, a0 cleared)
+	move.l	4(a0),(a1)+
+	move.l	8(a0),(a1)
+	clr.l	(a0)+
+	clr.l	(a0)+
+	clr.l	(a0)
+	rts
 
 ;--------------------------------------------------------------------
 ; DecReapWait - a decoder process left running by a stopped load: wait
 ; for it (in the loader: the event loop runs meanwhile) and free what it
-; made.  Before the next decode, which uses the same globals.
+; made.  Before the next decode, which uses the same globals.  Also
+; ImagesQuit, when Velox quits.
 ; Out: d0 = 0 if stopped while waiting (CCR set)
 ;--------------------------------------------------------------------
+ImagesQuit:
 DecReapWait:
 	tst.l	g_DecOrphan(a4)
 	beq.s	.ok
@@ -1027,6 +1007,7 @@ DecReapWait:
 ; DecReap - the orphaned decoder has ended (its signal came): free its
 ; bitmap or datatype object, the body it read and the signal
 ;--------------------------------------------------------------------
+ImagesReapNow:
 DecReap:
 	tst.l	g_DecOrphan(a4)
 	beq.s	.x
@@ -1243,7 +1224,7 @@ LazyMark:
 ;--------------------------------------------------------------------
 ; ImagesReap - (event loop) Out: d0 = the signal of a decoder left
 ; running while the loader is idle, to wait for (0: none);
-; ImagesReapNow - it came: free what it made
+; ImagesReapNow - it came: free what it made (DecReap)
 ;--------------------------------------------------------------------
 ImagesReap:
 	moveq	#0,d0
@@ -1251,12 +1232,6 @@ ImagesReap:
 	beq.s	.x
 	move.l	g_DecSig(a4),d0
 .x:	rts
-
-ImagesReapNow:
-	bra	DecReap
-
-ImagesQuit:
-	bra	DecReapWait
 
 ;--------------------------------------------------------------------
 ; ImgUrlKey - g_ImgUrl, g_ImgKey of <img> a5 (its src against the page)
@@ -1307,11 +1282,7 @@ ImgUrlKey:
 ;--------------------------------------------------------------------
 ImgKey:
 	movem.l	a2,-(sp)
-	clr.l	g_ImgKeyOk(a4)
-	jsr	PalInit			; (g_PalSig)
-	lea	g_ImgUrl(a4),a0
-	lea	g_ImgKey(a4),a1
-	jsr	StrCopy
+	bsr	KeyUrl
 	move.l	a1,a2
 	bsr	ImgBox			; "|size|maxima|"
 	move.l	d1,-(sp)
@@ -1327,13 +1298,26 @@ ImgKey:
 	move.l	a2,a0
 	jsr	FmtDec
 	move.b	#'|',(a0)+
+	movem.l	(sp)+,a2
+; KeyEnd - (ImgKey, BgKey) the key's end at a0: the screen's colours
+; (g_PalSig), and it is valid (g_ImgKeyOk)
+KeyEnd:
 	move.l	g_PalSig(a4),d0
 	jsr	FmtDec
 	clr.b	(a0)
 	moveq	#1,d0
 	move.l	d0,g_ImgKeyOk(a4)
-	movem.l	(sp)+,a2
 	rts
+
+; KeyUrl - (ImgKey, BgKey) g_ImgKey begun: g_ImgUrl (not valid yet), and
+; the screen's colours known (PalInit: g_PalSig)
+; Out: a1 = after it
+KeyUrl:
+	clr.l	g_ImgKeyOk(a4)
+	jsr	PalInit
+	lea	g_ImgUrl(a4),a0
+	lea	g_ImgKey(a4),a1
+	jmp	StrCopy
 
 ;--------------------------------------------------------------------
 ; ImgCached - give <img> a5 the image DcLoadImg read (shown as it was:
@@ -1688,33 +1672,46 @@ FramesFree:
 ; of its size); Out: d0 = 0 if out of memory (CCR set)
 PicTile:
 	movem.l	d2-d5/a2-a3,-(sp)
-	move.l	g_DecW(a4),d0
-	mulu.l	g_DecH(a4),d0
+	move.l	g_DecW(a4),d4		; d4/d5 = the size
+	move.l	g_DecH(a4),d5
+	cmp.l	g_PicW(a4),d4		; (its own: the decoded one as it is)
+	bne.s	.go
+	cmp.l	g_PicH(a4),d5
+	bne.s	.go
+	moveq	#1,d0
+	bra.s	.x
+.go:	move.l	d4,d0
+	mulu.l	d5,d0
 	lsl.l	#2,d0
 	jsr	PicAlloc
 	beq.s	.x
 	move.l	d0,a3			; a3 = the tiled image
 	move.l	d0,a1
-	moveq	#0,d3			; y
-.y:	cmp.l	g_DecH(a4),d3
-	bhs.s	.done
-	move.l	d3,d0			; source row: y mod h
-	divul.l	g_PicH(a4),d1:d0
-	move.l	d1,d0
+	moveq	#0,d3			; d3 = source row (y mod h)
+	move.l	d5,d2			; d2 = rows to go
+	bra.s	.ye
+.y:	move.l	d3,d0
 	mulu.l	g_PicW(a4),d0
 	move.l	g_PicData(a4),a2
 	lea	(a2,d0.l*4),a2
-	moveq	#0,d2			; x
-.x1:	cmp.l	g_DecW(a4),d2
-	bhs.s	.yn
-	move.l	d2,d0
-	divul.l	g_PicW(a4),d1:d0
-	move.l	(a2,d1.l*4),(a1)+
-	addq.l	#1,d2
-	bra.s	.x1
-.yn:	addq.l	#1,d3
-	bra.s	.y
-.done:	jsr	PicFree			; instead of the decoded one
+	move.l	g_PicW(a4),a0		; a0 = its width
+	moveq	#0,d1			; d1 = source x (x mod w)
+	move.l	d4,d0			; d0 = pixels to go
+	bra.s	.xe
+.x1:	move.l	(a2,d1.l*4),(a1)+
+	addq.l	#1,d1
+	cmp.l	a0,d1
+	blo.s	.xe
+	moveq	#0,d1
+.xe:	subq.l	#1,d0
+	bpl.s	.x1
+	addq.l	#1,d3
+	cmp.l	g_PicH(a4),d3
+	blo.s	.ye
+	moveq	#0,d3
+.ye:	subq.l	#1,d2
+	bpl.s	.y
+	jsr	PicFree			; instead of the decoded one
 	move.l	a3,g_PicData(a4)
 	move.l	g_DecW(a4),g_PicW(a4)
 	move.l	g_DecH(a4),g_PicH(a4)
@@ -1856,17 +1853,7 @@ WantedSize:
 	ble	.no
 	cmp.l	#4000,d5		; sanity
 	bhi	.no
-	; chip memory for the copy?
-	move.l	d4,d0
-	add.l	#15,d0
-	lsr.l	#3,d0
-	mulu.l	d5,d0
-	lsl.l	#3,d0			; up to 8 planes
-	add.l	#CHIP_RESERVE,d0
-	bsr	ChipRoom
-	beq	.no
-	moveq	#1,d0
-	rts
+	bra	ChipFor			; chip memory for the copy?
 .no:	moveq	#0,d0
 	rts
 
@@ -2104,8 +2091,6 @@ Decode:
 	movem.l	d2-d7/a2,-(sp)
 	moveq	#0,d2
 	moveq	#0,d3
-	move.l	d4,d4
-	move.l	d5,d5
 	move.l	#$c0,d6
 	moveq	#-1,d7
 	suba.l	a2,a2
@@ -2129,16 +2114,15 @@ Decode:
 .made:	GFX	WaitBlit
 	suba.l	a0,a0			; (no mask)
 	bsr	AddImage
-.ok:	move.l	d0,-(sp)
-	move.l	a3,a0
-	move.l	g_DataTypesBase(a4),a6
-	jsr	_LVODisposeDTObject(a6)
-	movem.l	(sp)+,d0
-	bra.s	.x
+	move.l	d0,d2			; d2 = the result
+	bra.s	.disp
 .dispose:
-	move.l	a3,a0
+	moveq	#0,d2
+.disp:	move.l	a3,a0
 	move.l	g_DataTypesBase(a4),a6
 	jsr	_LVODisposeDTObject(a6)
+	move.l	d2,d0
+	bra.s	.x
 .fail:	moveq	#0,d0
 .x:	movem.l	(sp)+,d2-d7/a2-a3
 	rts

@@ -27,6 +27,7 @@ WB_Y		equ	1*BPS+8		; (0,0) of Y (rows -1..15, x -8..23)
 WB_U		equ	18*BPS+8	; of U (rows -1..7)
 WB_V		equ	27*BPS+8	; of V
 WB_SIZE		equ	35*BPS
+CLIP_0		equ	288		; g_8Clip: 0 at this byte (-288..735)
 
 ; a bool decoder's state (when not in the registers)
 	RSRESET
@@ -211,7 +212,7 @@ Memory:
 	add.l	#2560,d5		; and V of a row of pixels
 	add.l	g_8YS(a4),d5
 	add.l	g_8YS(a4),d5
-	move.l	d5,(a0)+		; clip: (v >> 6) + 256 -> 0..255
+	move.l	d5,(a0)+		; clip: 1024 bytes (CLIP_0)
 	add.l	#1024,d5
 	move.l	d5,d0
 	jsr	PicAlloc
@@ -229,6 +230,23 @@ Memory:
 	move.b	#127,WB_U-BPS-8(a0,d1.l)
 	move.b	#127,WB_V-BPS-8(a0,d1.l)
 	dbf	d1,.t
+	lea	g_8BNz(a4),a0		; (all of g_8Coef cleared at first)
+	moveq	#24-1,d1
+.bz:	move.b	#2,(a0)+
+	dbf	d1,.bz
+	; the clip table: byte i = i - CLIP_0 clipped to 0..255
+	move.l	g_8Clip(a4),a0
+	move.w	#-CLIP_0,d1
+.cl:	move.w	d1,d0
+	bpl.s	.c1
+	moveq	#0,d0
+.c1:	cmp.w	#255,d0
+	ble.s	.c2
+	moveq	#-1,d0
+.c2:	move.b	d0,(a0)+
+	addq.w	#1,d1
+	cmp.w	#1024-CLIP_0,d1
+	blt.s	.cl
 	moveq	#1,d0
 .x:	movem.l	(sp)+,d2-d5
 	rts
@@ -629,41 +647,49 @@ Fill:
 .x:	move.l	(sp)+,d0
 	rts
 
-; Get - a bool whose probability of being 0 is d0/256
+; Get - a bool whose probability of being 0 is d0/256 (d0.w: 1..255)
 ; Out: d0 = 0 or 1 (CCR set); a0, a1, a5, a6 kept
 Get:
 	cmp.l	#16,d3
 	bge.s	.h
 	bsr.s	Fill
 .h:	move.l	d4,d1			; split = 1 + ((range - 1) * p >> 8)
-	subq.l	#1,d1
+	subq.w	#1,d1
 	mulu.w	d0,d1
-	lsr.l	#8,d1
-	addq.l	#1,d1
-	move.l	d1,d0
-	ror.l	#8,d0			; split << 24
-	cmp.l	d0,d2
+	lsr.w	#8,d1
+	addq.w	#1,d1
+Split:	move.l	d1,d0			; (d1 = split, range in d4: both
+	ror.l	#8,d0			; bytes in longs)
+	cmp.l	d0,d2			; split << 24
 	bhs.s	.one
-	move.l	d1,d4
-	moveq	#0,d0
-	bra.s	.norm
-.one:	sub.l	d0,d2
-	sub.l	d1,d4
-	moveq	#1,d0
-.norm:	cmp.l	#128,d4			; range back to 128..255
-	bhs.s	.x
-	moveq	#0,d1
-	move.b	Norm(pc,d4.l),d1
+	move.b	d1,d4			; 0: range = split
+	bmi.s	.z			; (128..255: no shift)
+	move.b	Norm(pc,d4.w),d1	; range back to 128..255
 	lsl.l	d1,d4
 	lsl.l	d1,d2
 	sub.l	d1,d3
-.x:	tst.l	d0
+.z:	moveq	#0,d0
+	rts
+.one:	sub.l	d0,d2			; 1: range - split, value - split
+	sub.b	d1,d4
+	bmi.s	.o
+	move.b	Norm(pc,d4.w),d1
+	lsl.l	d1,d4
+	lsl.l	d1,d2
+	sub.l	d1,d3
+.o:	moveq	#1,d0
 	rts
 
 ; Flag - a bool of probability 1/2; Out: d0 (CCR set; a0, a1, a5 kept)
 Flag:
-	move.l	#128,d0
-	bra.s	Get
+	cmp.l	#16,d3
+	bge.s	.h
+	bsr.s	Fill
+.h:	move.l	d4,d1			; split = 1 + ((range - 1) >> 1)
+	subq.w	#1,d1
+	lsr.w	#1,d1
+	addq.w	#1,d1
+	bra.s	Split
 
 ; Lit - d0 bits (probability 1/2 each), MSB first; Out: d0 (a5 kept)
 Lit:
@@ -842,14 +868,25 @@ YModes4:
 ;--------------------------------------------------------------------
 Residuals:
 	movem.l	d5-d7/a5-a6,-(sp)
-	move.l	g_8Coef(a4),a0		; nothing yet
-	move.w	#384/2-1,d0
-.c:	clr.l	(a0)+
+	move.l	g_8Coef(a4),a0		; nothing yet: the blocks that had
+	lea	g_8BNz(a4),a1		; coefficients cleared (1: the DC)
+	moveq	#24-1,d0
+.c:	move.b	(a1),d1
+	beq.s	.cn
+	clr.w	(a0)
+	subq.b	#1,d1
+	beq.s	.cn
+	clr.w	2(a0)
+	clr.l	4(a0)
+	clr.l	8(a0)
+	clr.l	12(a0)
+	clr.l	16(a0)
+	clr.l	20(a0)
+	clr.l	24(a0)
+	clr.l	28(a0)
+.cn:	clr.b	(a1)+
+	lea	32(a0),a0
 	dbf	d0,.c
-	lea	g_8BNz(a4),a0
-	moveq	#24/4-1,d0
-.cb:	clr.l	(a0)+
-	dbf	d0,.cb
 	clr.l	g_8MNz(a4)
 	move.l	g_8MbX(a4),d0		; a5 = nonzero above
 	mulu.w	#10,d0
@@ -946,22 +983,13 @@ Residuals:
 	bsr	TypeProba
 	moveq	#0,d5
 	moveq	#16,d7
-.uvb:	move.l	d7,d0			; context: left + above (U: 4, 5;
-	sub.l	#16,d0			; V: 6, 7)
-	move.l	d0,d1
-	lsr.l	#2,d1			; 0 U, 1 V
-	add.l	d1,d1
-	addq.l	#4,d1			; 4 or 6
-	move.l	d0,-(sp)
-	lsr.l	#1,d0
-	and.l	#1,d0			; row
-	add.l	d1,d0
-	lea	g_8NzLeft(a4),a0
+.uvb:	lea	UvCtx-2*16(pc),a0	; context: left + above
+	moveq	#0,d0
+	move.b	(a0,d7.l*2),d0
+	lea	g_8NzLeft(a4),a1
 	moveq	#0,d6
-	move.b	(a0,d0.l),d6
-	move.l	(sp)+,d0
-	and.l	#1,d0			; column
-	add.l	d1,d0
+	move.b	(a1,d0.l),d6
+	move.b	1(a0,d7.l*2),d0
 	add.b	(a5,d0.l),d6
 	move.l	d7,d0
 	lsl.l	#5,d0
@@ -971,34 +999,21 @@ Residuals:
 	addq.l	#8,a1			; (uv)
 	bsr	Coeffs
 	bsr	Code
-	move.l	d0,-(sp)
-	move.l	d7,d0
-	sub.l	#16,d0
-	move.l	d0,d1
-	lsr.l	#2,d1
-	add.l	d1,d1
-	addq.l	#4,d1
-	lsr.l	#1,d0
-	and.l	#1,d0
-	add.l	d1,d0
-	lea	g_8NzLeft(a4),a0
-	move.l	(sp),d1
-	move.b	d1,(a0,d0.l)
-	move.l	d7,d0
-	sub.l	#16,d0
-	move.l	d0,d1
-	lsr.l	#2,d1
-	add.l	d1,d1
-	addq.l	#4,d1
-	and.l	#1,d0
-	add.l	d1,d0
-	move.l	(sp)+,d1
-	move.b	d1,(a5,d0.l)
+	lea	UvCtx-2*16(pc),a0
+	moveq	#0,d1
+	move.b	(a0,d7.l*2),d1
+	lea	g_8NzLeft(a4),a1
+	move.b	d0,(a1,d1.l)
+	move.b	1(a0,d7.l*2),d1
+	move.b	d0,(a5,d1.l)
 	addq.l	#1,d7
 	cmp.l	#24,d7
-	blo	.uvb
+	blo.s	.uvb
 .x:	movem.l	(sp)+,d5-d7/a5-a6
 	rts
+
+; the nonzero contexts of the U and V blocks (16-23): left, above
+UvCtx:	dc.b	4,4,4,5,5,4,5,5,6,6,6,7,7,6,7,7
 
 ; TypeProba - g_8TProba = the token probabilities of type d0
 TypeProba:
@@ -1038,10 +1053,10 @@ Code:
 Coeffs:
 	movem.l	d5-d7/a5,-(sp)
 	move.l	a1,a5			; a5 = steps
+	move.l	g_8TProba(a4),a1	; a1 = probabilities of the type
 	moveq	#0,d0			; p = probabilities of band(n), ctx
 	move.b	BandOff(pc,d5.l),d0
-	move.l	g_8TProba(a4),a0
-	add.l	d0,a0
+	lea	(a1,d0.l),a0
 	move.l	d6,d0
 	mulu.w	#11,d0
 	add.l	d0,a0
@@ -1060,8 +1075,7 @@ Coeffs:
 	bhs.s	.r16
 	moveq	#0,d0
 	move.b	BandOff(pc,d5.l),d0
-	move.l	g_8TProba(a4),a0
-	add.l	d0,a0
+	lea	(a1,d0.l),a0
 	bra.s	.z
 .nz:	moveq	#0,d0			; a coefficient: 1, or larger
 	move.b	2(a0),d0
@@ -1086,8 +1100,7 @@ Coeffs:
 	addq.l	#1,d5			; next: band(n + 1), context
 	moveq	#0,d0
 	move.b	BandOff(pc,d5.l),d0
-	move.l	g_8TProba(a4),a0
-	add.l	d0,a0
+	lea	(a1,d0.l),a0
 	add.l	d6,a0
 	bra.s	.n
 .rn:	move.l	d5,d0
@@ -1103,7 +1116,7 @@ BandOff:
 Zigzag:	dc.b	0,1,4,8,5,2,3,6,9,12,13,10,7,11,14,15
 	even
 
-; Large - a coefficient of 2 or more (p = a0); Out: d7 (a0 kept)
+; Large - a coefficient of 2 or more (p = a0); Out: d7 (a0, a1 kept)
 Large:
 	moveq	#0,d0
 	move.b	3(a0),d0
@@ -1156,14 +1169,14 @@ Large:
 	lea	Cats(pc),a0
 	move.b	(a0,d7.l),d0
 	ext.w	d0
-	lea	(a0,d0.w),a1		; a1 = its probabilities
+	add.w	d0,a0			; a0 = its probabilities
 	moveq	#8,d0			; v = 3 + (8 << cat) + the bits
 	lsl.l	d7,d0
 	addq.l	#3,d0
 	move.l	d0,-(sp)
 	moveq	#0,d7
 .b:	moveq	#0,d0
-	move.b	(a1)+,d0
+	move.b	(a0)+,d0
 	beq.s	.bd
 	bsr	Get
 	add.l	d7,d7
@@ -1505,43 +1518,36 @@ AddBlock:
 	bra	Idct
 .x:	rts
 
-; IdctDC - only a DC: add (dc + 4) >> 3 to the 4x4 pixels at a2
+; IdctDC - only a DC: add (dc + 4) >> 3 to the 4x4 pixels at a2,
+; clipped by g_8Clip (a dc beyond -255..255 clips like -255 or 255)
 IdctDC:
 	move.w	(a0),d0
 	ext.l	d0
 	addq.l	#4,d0
 	asr.l	#3,d0
-	move.l	a2,a1
+	cmp.w	#255,d0
+	ble.s	.lo
+	move.w	#255,d0
+.lo:	cmp.w	#-255,d0
+	bge.s	.in
+	move.w	#-255,d0
+.in:	move.l	g_8Clip(a4),a1		; a1 = clip(v + dc)
+	lea	CLIP_0(a1),a1
+	add.w	d0,a1
+	move.l	a2,a0
+	moveq	#0,d0
 	moveq	#4-1,d1
-.r:	bsr.s	DcPx
-	bsr.s	DcPx
-	bsr.s	DcPx
-	bsr.s	DcPx
-	lea	BPS-4(a1),a1
+.r:	move.b	(a0),d0
+	move.b	(a1,d0.w),(a0)+
+	move.b	(a0),d0
+	move.b	(a1,d0.w),(a0)+
+	move.b	(a0),d0
+	move.b	(a1,d0.w),(a0)+
+	move.b	(a0),d0
+	move.b	(a1,d0.w),(a0)+
+	lea	BPS-4(a0),a0
 	dbf	d1,.r
 	rts
-
-; DcPx - pixel a1 += d0, clipped; Out: a1 advanced (d0, d1 kept)
-DcPx:
-	move.l	d2,-(sp)
-	moveq	#0,d2
-	move.b	(a1),d2
-	add.l	d0,d2
-	bsr	Clip255
-	move.b	d2,(a1)+
-	move.l	(sp)+,d2
-	rts
-
-; Clip255 - d2 to 0..255; Out: d2 (d0, d1, a1 kept)
-Clip255:
-	tst.l	d2
-	bpl.s	.p
-	moveq	#0,d2
-	rts
-.p:	cmp.l	#255,d2
-	bls.s	.x
-	move.l	#255,d2
-.x:	rts
 
 ; Idct - the 4x4 inverse DCT of block a0, added to the pixels at a2
 ; (libwebp's TransformOne); MUL1(x) = (x * 20091 >> 16) + x,
@@ -1558,6 +1564,21 @@ MUL2	MACRO				; \2 = MUL2(\1)
 	muls.l	#35468,\2
 	swap	\2
 	ext.l	\2
+	ENDM
+; the same of a 16-bit \1 by muls.w (35468 = 65536 - 30068)
+MUL1W	MACRO
+	move.l	\1,\2
+	muls.w	#20091,\2
+	swap	\2
+	ext.l	\2
+	add.l	\1,\2
+	ENDM
+MUL2W	MACRO
+	move.l	\1,\2
+	muls.w	#-30068,\2
+	swap	\2
+	ext.l	\2
+	add.l	\1,\2
 	ENDM
 ; ISTORE - pixel (a3)+ += \1 >> 3, clipped to 0..255 (d0 changed)
 ISTORE	MACRO
@@ -1587,11 +1608,11 @@ Idct:
 	move.l	d0,d4
 	add.l	d2,d4			; a = in0 + in8
 	sub.l	d2,d0			; b = in0 - in8
-	MUL2	d1,d5
-	MUL1	d3,d6
+	MUL2W	d1,d5
+	MUL1W	d3,d6
 	sub.l	d6,d5			; c = MUL2(in4) - MUL1(in12)
-	MUL1	d1,d6
-	MUL2	d3,d2
+	MUL1W	d1,d6
+	MUL2W	d3,d2
 	add.l	d2,d6			; d = MUL1(in4) + MUL2(in12)
 	move.l	d4,d2
 	add.l	d6,d2
@@ -1644,8 +1665,11 @@ Idct:
 ; d0 at a2 (DC by what there is: top, left, neither) (a6 kept)
 ;--------------------------------------------------------------------
 PredBig:
-	movem.l	d2-d7/a3,-(sp)
+	movem.l	d2-d7/a3/a5,-(sp)
 	move.l	d1,d7			; d7 = size
+	move.l	d1,d6			; d6 = longs a row - 1
+	lsr.l	#2,d6
+	subq.l	#1,d6
 	cmp.l	#1,d0
 	beq	.tm
 	cmp.l	#2,d0
@@ -1684,25 +1708,24 @@ PredBig:
 	add.l	d2,d0
 	divu.w	d3,d0
 	and.l	#$ffff,d0
-.fill:	move.l	a2,a0			; all of it d0
+.fill:	mulu.l	#$01010101,d0		; all of it d0, 4 at a time
+	move.l	a2,a0
 	move.l	d7,d2
 	subq.l	#1,d2
-.fr:	move.l	d7,d1
-	subq.l	#1,d1
+.fr:	move.l	d6,d1
 	move.l	a0,a1
-.fc:	move.b	d0,(a1)+
+.fc:	move.l	d0,(a1)+
 	dbf	d1,.fc
 	lea	BPS(a0),a0
 	dbf	d2,.fr
-	bra	.x
+	bra.s	.x
 .ve:	move.l	a2,a0			; each row: the top row
 	move.l	d7,d2
 	subq.l	#1,d2
-.vr:	move.l	d7,d1
-	subq.l	#1,d1
+.vr:	move.l	d6,d1
 	lea	-BPS(a2),a1
 	move.l	a0,a3
-.vc:	move.b	(a1)+,(a3)+
+.vc:	move.l	(a1)+,(a3)+
 	dbf	d1,.vc
 	lea	BPS(a0),a0
 	dbf	d2,.vr
@@ -1711,42 +1734,47 @@ PredBig:
 	move.l	d7,d2
 	subq.l	#1,d2
 .hr:	move.b	-1(a0),d0
-	move.l	d7,d1
-	subq.l	#1,d1
+	move.b	d0,d1
+	lsl.w	#8,d0
+	move.b	d1,d0
+	move.w	d0,d1
+	swap	d0
+	move.w	d1,d0
+	move.l	d6,d1
 	move.l	a0,a1
-.hc:	move.b	d0,(a1)+
+.hc:	move.l	d0,(a1)+
 	dbf	d1,.hc
 	lea	BPS(a0),a0
 	dbf	d2,.hr
 	bra.s	.x
-.tm:	moveq	#0,d5			; top + left - top left
-	move.b	-BPS-1(a2),d5
+.tm:	moveq	#0,d0			; top + left - top left, clipped:
+	move.b	-BPS-1(a2),d0		; a3 = the clip table - top left
+	move.l	g_8Clip(a4),a3
+	lea	CLIP_0(a3),a3
+	sub.l	d0,a3
 	move.l	a2,a0
-	moveq	#0,d6			; row
-.tr:	moveq	#0,d4
-	move.b	-1(a0),d4
-	sub.l	d5,d4			; left - top left
-	moveq	#0,d3			; column
-.tc:	moveq	#0,d2
-	move.b	-BPS(a2,d3.l),d2
-	add.l	d4,d2
-	bsr	Clip255
-	move.b	d2,(a0,d3.l)
-	addq.l	#1,d3
-	cmp.l	d7,d3
-	blo.s	.tc
+	moveq	#0,d2
+	move.l	d7,d6
+	subq.l	#1,d6
+.tr:	move.b	-1(a0),d2		; a1 = it + left
+	lea	(a3,d2.w),a1
+	lea	-BPS(a2),a5
+	move.l	d7,d1
+	subq.l	#1,d1
+.tc:	move.b	(a5)+,d2		; + top
+	move.b	(a1,d2.w),(a0)+
+	dbf	d1,.tc
+	sub.l	d7,a0
 	lea	BPS(a0),a0
-	addq.l	#1,d6
-	cmp.l	d7,d6
-	blo.s	.tr
-.x:	movem.l	(sp)+,d2-d7/a3
+	dbf	d6,.tr
+.x:	movem.l	(sp)+,d2-d7/a3/a5
 	rts
 
 ;--------------------------------------------------------------------
 ; Pred4 - 4x4 prediction of mode d0 at a2
 ;--------------------------------------------------------------------
 Pred4:
-	movem.l	d2-d6,-(sp)
+	movem.l	d2-d6/a3,-(sp)
 	lea	-16(sp),sp		; the edge: L K J I X A B C D E F G H
 	move.b	3*BPS-1(a2),(sp)
 	move.b	2*BPS-1(a2),1(sp)
@@ -1770,44 +1798,42 @@ Pred4:
 	add.l	d1,d2
 	dbf	d3,.dc
 	lsr.l	#3,d2
-	move.l	a2,a0
-	moveq	#4-1,d3
-.dr:	move.b	d2,(a0)
-	move.b	d2,1(a0)
-	move.b	d2,2(a0)
-	move.b	d2,3(a0)
-	lea	BPS(a0),a0
-	dbf	d3,.dr
-	bra	.x
-.tm:	moveq	#0,d5			; TM: top + left - top left
-	move.b	4(sp),d5
-	moveq	#0,d4			; row
-.tr:	moveq	#3,d0			; left of row y: edge[3 - y]
-	sub.l	d4,d0
+	mulu.l	#$01010101,d2
+	move.l	d2,(a2)
+	move.l	d2,BPS(a2)
+	move.l	d2,2*BPS(a2)
+	move.l	d2,3*BPS(a2)
+	bra.s	.x
+.tm:	moveq	#0,d0			; TM: top + left - top left, clipped:
+	move.b	4(sp),d0		; a1 = the clip table - top left
+	move.l	g_8Clip(a4),a1
+	lea	CLIP_0(a1),a1
+	sub.l	d0,a1
+	moveq	#0,d4			; d4-d6/d1 = top
+	move.b	5(sp),d4
+	moveq	#0,d5
+	move.b	6(sp),d5
 	moveq	#0,d6
-	move.b	(sp,d0.l),d6
-	sub.l	d5,d6
-	move.l	d4,d0
-	lsl.l	#5,d0			; (BPS)
-	lea	(a2,d0.l),a0
-	moveq	#0,d3
-.tc:	moveq	#0,d2
-	move.b	5(sp,d3.l),d2
-	add.l	d6,d2
-	bsr	Clip255
-	move.b	d2,(a0)+
-	addq.l	#1,d3
-	cmp.l	#4,d3
-	blo.s	.tc
-	addq.l	#1,d4
-	cmp.l	#4,d4
-	blo.s	.tr
+	move.b	7(sp),d6
+	moveq	#0,d1
+	move.b	8(sp),d1
+	move.l	a2,a0
+	moveq	#0,d2
+	moveq	#3,d3			; left of row y: edge[3 - y]
+.tr:	move.b	(sp,d3.w),d2		; a3 = a1 + left
+	lea	(a1,d2.w),a3
+	move.b	(a3,d4.w),(a0)+
+	move.b	(a3,d5.w),(a0)+
+	move.b	(a3,d6.w),(a0)+
+	move.b	(a3,d1.w),(a0)+
+	lea	BPS-4(a0),a0
+	dbf	d3,.tr
 	bra.s	.x
 .tab:	subq.l	#2,d0			; the others: straight code
 	move.w	Pred4Modes(pc,d0.l*2),d0
 	jsr	Pred4Modes(pc,d0.w)
 .x:	lea	16(sp),sp
-	movem.l	(sp)+,d2-d6
+	movem.l	(sp)+,d2-d6/a3
 	rts
 
 ;--------------------------------------------------------------------
@@ -2640,64 +2666,12 @@ FilterTabs:
 	ble.s	.m
 	rts
 
-; A12 - from a (d0)
-; Out: d1 = sclip2((a + 4) >> 3), d2 = sclip2((a + 3) >> 3)
-A12:
-	move.l	d0,-(sp)
-	addq.l	#4,d0
-	asr.l	#3,d0
-	bsr.s	Sat16
-	move.l	d0,d1
-	move.l	(sp)+,d0
-	addq.l	#3,d0
-	asr.l	#3,d0
-	bsr.s	Sat16
-	move.l	d0,d2
-	rts
-
-; Abs - |d0|; Out: d0 (d1 kept)
-Abs:
-	tst.l	d0
-	bpl.s	.x
-	neg.l	d0
-.x:	rts
-; Sat128 - d0 to -128..127; Out: d0 (d1 kept)
-Sat128:
-	cmp.l	#-128,d0
-	bge.s	.h
-	moveq	#-128,d0
-	rts
-.h:	cmp.l	#127,d0
-	ble.s	.x
-	moveq	#127,d0
-.x:	rts
-; Sat16 - d0 to -16..15; Out: d0 (d1 kept)
-Sat16:
-	cmp.l	#-16,d0
-	bge.s	.h
-	moveq	#-16,d0
-	rts
-.h:	cmp.l	#15,d0
-	ble.s	.x
-	moveq	#15,d0
-.x:	rts
-; Clip0 - d0 to 0..255; Out: d0 (d1, a6 kept)
-Clip0:
-	tst.l	d0
-	bpl.s	.p
-	moveq	#0,d0
-	rts
-.p:	cmp.l	#255,d0
-	bls.s	.x
-	move.l	#255,d0
-.x:	rts
-
 ;--------------------------------------------------------------------
 ; ToARGB - the planes to the ARGB image: libwebp's YUV to RGB, with
 ; its "fancy" upsampling of the chroma (each pixel 9:3:3:1 from the
 ; four nearest samples, mirrored at the edges)
 ;--------------------------------------------------------------------
-RGB_OFF	equ	288*64			; (the sums: -17685 .. 34237)
+RGB_OFF	equ	CLIP_0*64		; (the sums: -17685 .. 34237)
 ToARGB:
 	movem.l	d2-d7/a2-a3/a5-a6,-(sp)
 	move.l	g_8Rgb(a4),a5		; tables: (v * k) >> 8 (- offset),
@@ -2732,14 +2706,6 @@ ToARGB:
 	cmp.w	#256,d1
 	blo.s	.t
 	move.l	g_8Clip(a4),a6		; clip: v >> 6 (+ RGB_OFF >> 6)
-	moveq	#0,d1
-.c:	move.l	d1,d0
-	sub.l	#RGB_OFF>>6,d0
-	bsr	Clip0
-	move.b	d0,(a6,d1.l)
-	addq.l	#1,d1
-	cmp.w	#1024,d1
-	blo.s	.c
 	moveq	#0,d7			; row
 .y:	cmp.l	g_8H(a4),d7
 	bhs	.x

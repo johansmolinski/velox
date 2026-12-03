@@ -974,10 +974,10 @@ Restart:
 
 ; Fill - at least 25 bits in d2 (a6 kept)
 Fill:
-.l:	cmp.l	#24,d3
-	bgt.s	.x
 	tst.l	g_JMarker(a4)
 	bne.s	.zero
+.l:	cmp.l	#24,d3
+	bgt.s	.x
 	cmp.l	a5,a2
 	bhs.s	.zero
 	moveq	#0,d0
@@ -997,8 +997,10 @@ Fill:
 	bra.s	.l
 .mark:	subq.l	#1,a2			; (stays before the marker)
 	st	g_JMarker(a4)
-.zero:	addq.l	#8,d3
-	bra.s	.l
+.zero:	cmp.l	#24,d3			; (zeros from now on)
+	bgt.s	.x
+	addq.l	#8,d3
+	bra.s	.zero
 .x:	rts
 
 ; Get - the next d0 bits (1-16) as a number (a6 kept)
@@ -1086,9 +1088,10 @@ HuffAC	MACRO
 	lea	jw_Huff(a6,d0.l),a1
 	ENDM
 
-; DecSeq - a block of a sequential scan (DC and all AC)
+; DecSeq - a block of a sequential scan (DC and all AC); the AC
+; coefficients are read with Huff's quick way and Get and Extend here
 DecSeq:
-	movem.l	d4-d6,-(sp)
+	movem.l	d4-d7,-(sp)
 	move.l	a0,d6			; d6 = component
 	HuffDC	a0
 	bsr	Huff
@@ -1099,33 +1102,55 @@ DecSeq:
 	add.l	jc_Pred(a0),d0
 	move.l	d0,jc_Pred(a0)
 	move.w	d0,(a3)
-	HuffAC	a0
-	move.l	a1,d5			; d5 = AC table
-	moveq	#1,d4			; d4 = k
-.ac:	move.l	d5,a1
-	bsr	Huff			; run, size
-	moveq	#15,d1
-	and.l	d0,d1
-	lsr.l	#4,d0
-	tst.l	d1
-	beq.s	.zs
-	add.l	d0,d4
-	move.l	d1,d0
-	bsr	Extend
+	HuffAC	a0			; a1 = the AC table
 	lea	Natural(pc),a0
+	moveq	#1,d4			; d4 = k
+.ac:	cmp.l	#16,d3			; run, size
+	bge.s	.h
+	bsr	Fill
+.h:	bfextu	d2{0:9},d0
+	move.w	jh_Look(a1,d0.l*2),d0
+	beq.s	.slow
 	moveq	#0,d1
+	move.w	d0,d1
+	lsr.w	#8,d1
+	lsl.l	d1,d2
+	sub.l	d1,d3
+	and.l	#$ff,d0
+.got:	moveq	#15,d7
+	and.l	d0,d7			; d7 = size
+	beq.s	.zs
+	lsr.l	#4,d0
+	add.l	d0,d4
+	cmp.l	d7,d3			; the coefficient: size bits
+	bge.s	.g
+	bsr	Fill
+.g:	bfextu	d2{0:d7},d0
+	lsl.l	d7,d2
+	sub.l	d7,d3
+	move.l	d7,d1			; below half the range: negative,
+	subq.l	#1,d1			; v + 1 - 2^size
+	btst	d1,d0
+	bne.s	.put
+	moveq	#-1,d1
+	lsl.l	d7,d1
+	addq.l	#1,d1
+	add.l	d1,d0
+.put:	moveq	#0,d1
 	move.b	(a0,d4.l),d1
 	move.w	d0,(a3,d1.l*2)
 	addq.l	#1,d4
 	cmp.l	#64,d4
 	blo.s	.ac
 	bra.s	.x
-.zs:	cmp.l	#15,d0			; 16 zeros, else the end
+.slow:	bsr	Huff			; (a longer code)
+	bra.s	.got
+.zs:	cmp.l	#$f0,d0			; 16 zeros, else the end
 	bne.s	.x
 	add.l	#16,d4
 	cmp.l	#64,d4
 	blo.s	.ac
-.x:	movem.l	(sp)+,d4-d6
+.x:	movem.l	(sp)+,d4-d7
 	rts
 
 ; DecDCFirst - progressive: the DC coefficient (shifted by Al)

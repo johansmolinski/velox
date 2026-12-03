@@ -185,7 +185,14 @@ PngDecode:
 .il:	cmp.l	#'IDAT',d3
 	bne.s	.in
 	move.l	a2,a0
-	move.l	d2,d0
+	move.l	d2,d0			; longs, then the last bytes
+	lsr.l	#2,d0
+	bra.s	.ile
+.ill:	move.l	(a0)+,(a1)+
+.ile:	subq.l	#1,d0
+	bpl.s	.ill
+	moveq	#3,d0
+	and.l	d2,d0
 	bra.s	.ice
 .icl:	move.b	(a0)+,(a1)+
 .ice:	subq.l	#1,d0
@@ -344,16 +351,15 @@ Adam7:	dc.b	0,0,8,8, 4,0,8,8, 0,4,4,8, 2,0,4,4, 0,2,2,4, 1,0,2,2
 ; Unfilter - undo the filter d0 of row a0 (previous row a1), in place
 ;--------------------------------------------------------------------
 Unfilter:
-	movem.l	d2-d7/a2,-(sp)
+	movem.l	d2-d7/a2-a3,-(sp)
 	move.l	g_PngChans(a4),d2	; d2 = bytes per pixel (at least 1)
 	mulu.l	g_PngDepth(a4),d2
 	lsr.l	#3,d2
 	bne.s	.b
 	moveq	#1,d2
-.b:	move.l	d2,d5
-	neg.l	d5			; d5 = -bpp: the pixel to the left
-	move.l	g_PngRB(a4),d3		; d3 = bytes
+.b:	move.l	g_PngRB(a4),d3		; d3 = bytes
 	beq	.x
+	move.l	a0,a2			; a2 = the pixel to the left
 	cmp.b	#1,d0
 	beq.s	.sub
 	cmp.b	#2,d0
@@ -366,15 +372,34 @@ Unfilter:
 .sub:	sub.l	d2,d3			; x += left
 	ble	.x
 	add.l	d2,a0
-.sl:	move.b	(a0,d5.l),d0
+.sl:	move.b	(a2)+,d0
 	add.b	d0,(a0)+
 	subq.l	#1,d3
 	bne.s	.sl
 	bra	.x
-.up:	move.b	(a1)+,d0		; x += above
+.up:	move.l	#$7f7f7f7f,d4		; x += above, 4 bytes at a time:
+	move.l	#$80808080,d5		; the low 7 bits of each added, the
+	move.l	d3,d6			; top bits by eor
+	lsr.l	#2,d6
+	beq.s	.ub
+.ul:	move.l	(a1)+,d0
+	move.l	(a0),d1
+	move.l	d0,d7
+	eor.l	d1,d7
+	and.l	d5,d7
+	and.l	d4,d0
+	and.l	d4,d1
+	add.l	d1,d0
+	eor.l	d7,d0
+	move.l	d0,(a0)+
+	subq.l	#1,d6
+	bne.s	.ul
+	and.l	#3,d3
+	beq	.x
+.ub:	move.b	(a1)+,d0
 	add.b	d0,(a0)+
 	subq.l	#1,d3
-	bne.s	.up
+	bne.s	.ub
 	bra	.x
 .avg:	move.l	d2,d1			; x += (left + above) / 2; the first
 .a0:	move.b	(a1)+,d0		; pixel has no left
@@ -384,9 +409,9 @@ Unfilter:
 	beq	.x
 	subq.l	#1,d1
 	bne.s	.a0
-.ar:	moveq	#0,d0
-	move.b	(a0,d5.l),d0
+	moveq	#0,d0
 	moveq	#0,d1
+.ar:	move.b	(a2)+,d0		; (the words' high bytes stay 0)
 	move.b	(a1)+,d1
 	add.w	d1,d0
 	lsr.w	#1,d0
@@ -394,24 +419,10 @@ Unfilter:
 	subq.l	#1,d3
 	bne.s	.ar
 	bra.s	.x
-.paeth:	lea	g_PngAbs+510(a4),a2	; |v| of -510..510 (255 at most)
-	tst.b	g_PngAbsOk(a4)
-	bne.s	.pt
-	st	g_PngAbsOk(a4)
-	move.w	#-510,d0
-.pa:	move.w	d0,d1
-	bpl.s	.pb
-	neg.w	d1
-.pb:	cmp.w	#255,d1
-	bls.s	.pc
-	move.w	#255,d1
-.pc:	move.b	d1,(a2,d0.w)
-	addq.w	#1,d0
-	cmp.w	#510,d0
-	ble.s	.pa
-.pt:	moveq	#0,d0
+.paeth:	moveq	#0,d0
 	moveq	#0,d1
 	moveq	#0,d4
+	move.l	a1,a3			; a3 = the pixel above left
 	move.l	d2,d6			; the first pixel: x += above
 .p0:	move.b	(a1)+,d0
 	add.b	d0,(a0)+
@@ -419,30 +430,35 @@ Unfilter:
 	beq.s	.x
 	subq.l	#1,d6
 	bne.s	.p0
-.pl:	move.b	(a0,d5.l),d0		; a: left (the words' high bytes
+.pl:	move.b	(a2)+,d0		; a: left (the words' high bytes
 	move.b	(a1)+,d1		; b: above	stay 0)
-	move.b	-1(a1,d5.l),d4		; c: above left
+	move.b	(a3)+,d4		; c: above left
 	move.w	d1,d2
-	sub.w	d4,d2			; p = b - c: pa = |p|
+	sub.w	d4,d2			; p = b - c
 	move.w	d0,d6
-	sub.w	d4,d6			; q = a - c: pb = |q|
+	sub.w	d4,d6			; q = a - c
 	move.w	d2,d7
-	add.w	d6,d7			; pc = |p + q| (255 at most: ties
-	move.b	(a2,d2.w),d2		; still go to a and b)
-	move.b	(a2,d6.w),d6
-	move.b	(a2,d7.w),d7
-	cmp.b	d6,d2			; pa <= pb and pa <= pc: a
+	add.w	d6,d7			; pc = |p + q|
+	bpl.s	.p1
+	neg.w	d7
+.p1:	tst.w	d6			; pb = |q|
+	bpl.s	.p2
+	neg.w	d6
+.p2:	tst.w	d2			; pa = |p|
+	bpl.s	.p3
+	neg.w	d2
+.p3:	cmp.w	d6,d2			; pa <= pb and pa <= pc: a
 	bhi.s	.nb
-	cmp.b	d7,d2
+	cmp.w	d7,d2
 	bls.s	.pp
 .nb:	move.w	d1,d0			; pb <= pc: b, else c
-	cmp.b	d7,d6
+	cmp.w	d7,d6
 	bls.s	.pp
 	move.w	d4,d0
 .pp:	add.b	d0,(a0)+
 	subq.l	#1,d3
 	bne.s	.pl
-.x:	movem.l	(sp)+,d2-d7/a2
+.x:	movem.l	(sp)+,d2-d7/a2-a3
 	rts
 
 ;--------------------------------------------------------------------

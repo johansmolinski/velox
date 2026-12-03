@@ -1982,18 +1982,26 @@ Filter:
 
 ; loop filter tables (FilterTabs): word tables, offsets of their centre
 TAB_AB		equ	255*2			; |v|, v = -255..255
-TAB_SC1		equ	511*2+1020*2		; clip -128..127 of -1020..1020
-TAB_SC2		equ	(511+2041)*2+112*2	; clip -16..15 of -112..112
-TAB_C1		equ	(511+2041+225)*2+255*2	; clip 0..255 of -255..511
-TAB_27		equ	(511+2041+225+767)*2+128*2	; (27a + 63) >> 7
+TAB_SC1		equ	511*2+896*2		; clip -128..127 of -896..895
+TAB_SC2		equ	(511+1792)*2+112*2	; clip -16..15 of -112..112
+TAB_C1		equ	(511+1792+225)*2+64*2	; clip 0..255 of -64..319
+TAB_27		equ	(511+1792+225+384)*2+128*2	; (27a + 63) >> 7
 TAB_18		equ	TAB_27+256*2		; (18a + 63) >> 7
 TAB_9		equ	TAB_18+256*2		; (9a + 63) >> 7
+TAB_A12		equ	TAB_9+128*2+255*2	; 4 taps, v = q0 - p0 = -255..255:
+						; sclip2((3v + 4) >> 3) << 8 |
+						; sclip2((3v + 3) >> 3) (bytes)
+TAB_END		equ	TAB_A12+256*2
 R_SC1		equ	TAB_SC1-TAB_AB		; (from the |v| table)
 R_SC2		equ	TAB_SC2-TAB_AB
 R_C1		equ	TAB_C1-TAB_AB
 R_27		equ	TAB_27-TAB_AB
 R_18		equ	TAB_18-TAB_AB
 R_9		equ	TAB_9-TAB_AB
+R_A12		equ	TAB_A12-TAB_AB
+	IFGT	TAB_END-4312*2
+	FAIL	g_8FTab is too small
+	ENDC
 
 
 ;--------------------------------------------------------------------
@@ -2073,63 +2081,49 @@ Edge:
 	add.w	(a6,d7.w*2),d4
 	cmp.w	a5,d4
 	bhi	.nv4
-	move.w	d0,d7			; |p1 - p0| <= ilevel ...
-	sub.w	d1,d7
-	add.w	a1,d7
-	cmp.w	a2,d7
-	bhi	.nv4
-	move.w	d3,d7			; |q1 - q0|
+	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
+	sub.w	d1,d4
+	move.w	(a6,d4.w*2),d4
+	move.w	d3,d7
 	sub.w	d2,d7
-	add.w	a1,d7
-	cmp.w	a2,d7
+	move.w	(a6,d7.w*2),d7
+	cmp.w	d7,d4
+	bhs.s	.mv4
+	move.w	d7,d4
+.mv4:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.nv4
 	move.b	-3(a0),d5		; p2
-	move.w	d5,d7			; |p2 - p1|
+	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv4
-	moveq	#0,d4
-	move.b	-4(a0),d4		; p3
-	move.w	d4,d7			; |p3 - p2|
+	moveq	#0,d7			; |p3 - p2|
+	move.b	-4(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv4
-	move.b	2(a0),d5		; q2 (kept in d5)
-	move.w	d5,d7			; |q2 - q1|
+	move.b	2(a0),d5		; q2 (kept in d5): |q2 - q1|
+	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv4
-	move.b	3(a0),d4		; q3
-	move.w	d4,d7			; |q3 - q2|
+	moveq	#0,d7			; |q3 - q2|
+	move.b	3(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv4
-	move.w	d0,d7			; high edge variance: 2 taps
-	sub.w	d1,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
+	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.tv4
-	move.w	d3,d7
-	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
-	bhi	.tv4
-	move.w	d2,d4			; 4 taps: a = 3 (q0 - p0)
-	sub.w	d1,d4
-	move.w	d4,d7
-	add.w	d4,d4
-	add.w	d7,d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2
+	move.w	d2,d4			; 4 taps: a1 = sclip2((3 (q0 - p0)
+	sub.w	d1,d4			; + 4) >> 3) (high byte), a2 that
+	move.w	R_A12(a6,d4.w*2),d4	; of + 3 (low byte)
+	move.b	d4,d7
+	ext.w	d7			; a2
+	asr.w	#8,d4			; a1
 	add.w	d7,d1
 	move.w	R_C1(a6,d1.w*2),d1
 	move.b	d1,-1(a0)		; p0 + a2
@@ -2184,50 +2178,42 @@ Edge:
 	add.w	(a6,d7.w*2),d4
 	cmp.w	a5,d4
 	bhi	.nv6
-	move.w	d0,d7			; |p1 - p0| <= ilevel ...
-	sub.w	d1,d7
-	add.w	a1,d7
-	cmp.w	a2,d7
-	bhi	.nv6
-	move.w	d3,d7			; |q1 - q0|
+	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
+	sub.w	d1,d4
+	move.w	(a6,d4.w*2),d4
+	move.w	d3,d7
 	sub.w	d2,d7
-	add.w	a1,d7
-	cmp.w	a2,d7
+	move.w	(a6,d7.w*2),d7
+	cmp.w	d7,d4
+	bhs.s	.mv6
+	move.w	d7,d4
+.mv6:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.nv6
 	move.b	-3(a0),d5		; p2
-	move.w	d5,d7			; |p2 - p1|
+	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv6
-	moveq	#0,d4
-	move.b	-4(a0),d4		; p3
-	move.w	d4,d7			; |p3 - p2|
+	moveq	#0,d7			; |p3 - p2|
+	move.b	-4(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv6
-	move.b	2(a0),d5		; q2 (kept in d5)
-	move.w	d5,d7			; |q2 - q1|
+	move.b	2(a0),d5		; q2 (kept in d5): |q2 - q1|
+	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv6
-	move.b	3(a0),d4		; q3
-	move.w	d4,d7			; |q3 - q2|
+	moveq	#0,d7			; |q3 - q2|
+	move.b	3(a0),d7
 	sub.w	d5,d7
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.nv6
-	move.w	d0,d7			; high edge variance: 2 taps
-	sub.w	d1,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
-	bhi	.tv6
-	move.w	d3,d7
-	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
+	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.tv6
 	move.w	d2,d4			; 6 taps: a = sclip1(3 (q0 - p0)
 	sub.w	d1,d4			;	+ sclip1(p1 - q1))
@@ -2338,63 +2324,49 @@ Edge:
 	add.w	(a6,d7.w*2),d4
 	cmp.w	g_8FT2(a4),d4
 	bhi	.nh4
-	move.w	d0,d7			; |p1 - p0| <= ilevel ...
-	sub.w	d1,d7
-	add.w	a3,d7
-	cmp.w	a5,d7
-	bhi	.nh4
-	move.w	d3,d7			; |q1 - q0|
+	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
+	sub.w	d1,d4
+	move.w	(a6,d4.w*2),d4
+	move.w	d3,d7
 	sub.w	d2,d7
-	add.w	a3,d7
-	cmp.w	a5,d7
+	move.w	(a6,d7.w*2),d7
+	cmp.w	d7,d4
+	bhs.s	.mh4
+	move.w	d7,d4
+.mh4:	cmp.w	a3,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.nh4
 	move.b	(a1,d6.w),d5		; p2
-	move.w	d5,d7			; |p2 - p1|
+	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh4
-	moveq	#0,d4
-	move.b	(a1),d4		; p3
-	move.w	d4,d7			; |p3 - p2|
+	moveq	#0,d7			; |p3 - p2|
+	move.b	(a1),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh4
-	move.b	(a0,d6.w*2),d5		; q2 (kept in d5)
-	move.w	d5,d7			; |q2 - q1|
+	move.b	(a0,d6.w*2),d5		; q2 (kept in d5): |q2 - q1|
+	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh4
-	move.b	(a2,d6.w*4),d4		; q3
-	move.w	d4,d7			; |q3 - q2|
+	moveq	#0,d7			; |q3 - q2|
+	move.b	(a2,d6.w*4),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh4
-	move.w	d0,d7			; high edge variance: 2 taps
-	sub.w	d1,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
+	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.th4
-	move.w	d3,d7
-	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
-	bhi	.th4
-	move.w	d2,d4			; 4 taps: a = 3 (q0 - p0)
-	sub.w	d1,d4
-	move.w	d4,d7
-	add.w	d4,d4
-	add.w	d7,d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2
+	move.w	d2,d4			; 4 taps: a1 = sclip2((3 (q0 - p0)
+	sub.w	d1,d4			; + 4) >> 3) (high byte), a2 that
+	move.w	R_A12(a6,d4.w*2),d4	; of + 3 (low byte)
+	move.b	d4,d7
+	ext.w	d7			; a2
+	asr.w	#8,d4			; a1
 	add.w	d7,d1
 	move.w	R_C1(a6,d1.w*2),d1
 	move.b	d1,(a2)		; p0 + a2
@@ -2452,50 +2424,42 @@ Edge:
 	add.w	(a6,d7.w*2),d4
 	cmp.w	g_8FT2(a4),d4
 	bhi	.nh6
-	move.w	d0,d7			; |p1 - p0| <= ilevel ...
-	sub.w	d1,d7
-	add.w	a3,d7
-	cmp.w	a5,d7
-	bhi	.nh6
-	move.w	d3,d7			; |q1 - q0|
+	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
+	sub.w	d1,d4
+	move.w	(a6,d4.w*2),d4
+	move.w	d3,d7
 	sub.w	d2,d7
-	add.w	a3,d7
-	cmp.w	a5,d7
+	move.w	(a6,d7.w*2),d7
+	cmp.w	d7,d4
+	bhs.s	.mh6
+	move.w	d7,d4
+.mh6:	cmp.w	a3,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.nh6
 	move.b	(a1,d6.w),d5		; p2
-	move.w	d5,d7			; |p2 - p1|
+	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh6
-	moveq	#0,d4
-	move.b	(a1),d4		; p3
-	move.w	d4,d7			; |p3 - p2|
+	moveq	#0,d7			; |p3 - p2|
+	move.b	(a1),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh6
-	move.b	(a0,d6.w*2),d5		; q2 (kept in d5)
-	move.w	d5,d7			; |q2 - q1|
+	move.b	(a0,d6.w*2),d5		; q2 (kept in d5): |q2 - q1|
+	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh6
-	move.b	(a2,d6.w*4),d4		; q3
-	move.w	d4,d7			; |q3 - q2|
+	moveq	#0,d7			; |q3 - q2|
+	move.b	(a2,d6.w*4),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
 	bhi	.nh6
-	move.w	d0,d7			; high edge variance: 2 taps
-	sub.w	d1,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
-	bhi	.th6
-	move.w	d3,d7
-	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
-	cmp.w	g_8FHev+2(a4),d7
+	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.th6
 	move.w	d2,d4			; 6 taps: a = sclip1(3 (q0 - p0)
 	sub.w	d1,d4			;	+ sclip1(p1 - q1))
@@ -2606,7 +2570,7 @@ Edge:
 FilterTabs:
 	tst.l	g_8FTabOk(a4)
 	bne	.x
-	movem.l	d2-d3,-(sp)
+	movem.l	d2-d4,-(sp)
 	lea	g_8FTab(a4),a0
 	move.l	#-255,d1		; |v|
 .ab:	move.l	d1,d0
@@ -2616,20 +2580,20 @@ FilterTabs:
 	addq.l	#1,d1
 	cmp.l	#255,d1
 	ble.s	.ab
-	move.l	#-1020,d1		; -128..127
+	move.l	#-896,d1		; -128..127
 	moveq	#-128,d2
 	moveq	#127,d3
-	move.l	#1020,d0
+	move.l	#895,d0
 	bsr.s	.clip
 	moveq	#-112,d1		; -16..15
 	moveq	#-16,d2
 	moveq	#15,d3
 	moveq	#112,d0
 	bsr.s	.clip
-	move.l	#-255,d1		; 0..255
+	moveq	#-64,d1			; 0..255
 	moveq	#0,d2
 	move.l	#255,d3
-	move.l	#511,d0
+	move.l	#319,d0
 	bsr.s	.clip
 	moveq	#27,d2			; (k a + 63) >> 7
 	bsr.s	.mul
@@ -2637,9 +2601,26 @@ FilterTabs:
 	bsr.s	.mul
 	moveq	#9,d2
 	bsr.s	.mul
+	move.l	#-255,d4		; 4 taps: a1, a2 of v
+.a:	move.l	d4,d2			; 3v
+	add.l	d2,d2
+	add.l	d4,d2
+	moveq	#4,d0
+	add.l	d2,d0
+	bsr.s	.s16
+	move.b	d0,d3
+	lsl.w	#8,d3
+	moveq	#3,d0
+	add.l	d2,d0
+	bsr.s	.s16
+	move.b	d0,d3
+	move.w	d3,(a0)+
+	addq.l	#1,d4
+	cmp.l	#255,d4
+	ble.s	.a
 	moveq	#1,d0
 	move.l	d0,g_8FTabOk(a4)
-	movem.l	(sp)+,d2-d3
+	movem.l	(sp)+,d2-d4
 .x:	rts
 .clip:	move.l	d0,-(sp)		; v = d1 .. (sp): clamp to d2 .. d3
 .cl:	move.l	d1,d0
@@ -2665,6 +2646,14 @@ FilterTabs:
 	cmp.l	#127,d1
 	ble.s	.m
 	rts
+.s16:	asr.l	#3,d0			; d0 >> 3 to -16..15
+	cmp.l	#-16,d0
+	bge.s	.s1
+	moveq	#-16,d0
+.s1:	cmp.l	#15,d0
+	ble.s	.s2
+	moveq	#15,d0
+.s2:	rts
 
 ;--------------------------------------------------------------------
 ; ToARGB - the planes to the ARGB image: libwebp's YUV to RGB, with

@@ -20,6 +20,10 @@
 
 	xdef	AttrNames,AttrNamesEnd	; (pagefile.s: attributes point there)
 	xdef	AtSrc,AtWidth,AtHeight,AtLayW
+	xdef	AtHref,AtAlt,AtName,AtValue,AtId,AtClass,AtStyle,AtColspan
+	xdef	AtRowspan,AtAlign,AtSize,AtColor,AtBgcolor,AtFace,AtBorder,AtRel
+	xdef	AtStart,AtHidden,AtCellpadding,AtCellspacing,AtText,AtLink
+	xdef	AtBackground,AtNowrap
 
 	xdef	HtmlParse,HtmlBegin,HtmlMore,IsLetter
 	xref	TaskPoll
@@ -207,7 +211,7 @@ HtmlMore:
 	tst.l	g_BaseHref(a4)
 	bne.s	.nobase
 	move.l	a5,a0
-	lea	AnHref(pc),a1
+	lea	AtHref(pc),a1
 	jsr	DomGetAttr
 	move.l	d0,g_BaseHref(a4)
 .nobase:
@@ -1082,22 +1086,49 @@ RawText:
 	movem.l	(sp)+,d2-d3/a3
 	rts
 
-; known attribute names (stored once, not per element)
+; known attribute names (stored once, not per element; each one once:
+; DomGetAttr compares them as pointers)
 AttrNames:
-AnHref:	dc.b	"href"
+AtHref:	dc.b	"href"
 Empty:	dc.b	0
-AtSrc:	dc.b	"src",0,"alt",0,"title",0,"name",0,"value",0
-	dc.b	"type",0,"id",0,"class",0,"style",0
+AtSrc:	dc.b	"src",0
+AtAlt:	dc.b	"alt",0
+	dc.b	"title",0
+AtName:	dc.b	"name",0
+AtValue:	dc.b	"value",0
+	dc.b	"type",0
+AtId:	dc.b	"id",0
+AtClass:	dc.b	"class",0
+AtStyle:	dc.b	"style",0
 AtWidth:	dc.b	"width",0
 AtHeight:	dc.b	"height",0
-	dc.b	"action",0,"method",0,"colspan",0,"rowspan",0,"align",0
-	dc.b	"valign",0,"checked",0,"selected",0,"disabled",0,"size",0
-	dc.b	"maxlength",0,"rows",0,"cols",0,"color",0,"bgcolor",0
-	dc.b	"face",0,"border",0,"target",0,"rel",0,"content",0
-	dc.b	"http-equiv",0,"charset",0,"lang",0,"start",0,"for",0
+	dc.b	"action",0,"method",0
+AtColspan:	dc.b	"colspan",0
+AtRowspan:	dc.b	"rowspan",0
+AtAlign:	dc.b	"align",0
+	dc.b	"valign",0,"checked",0,"selected",0,"disabled",0
+AtSize:	dc.b	"size",0
+	dc.b	"maxlength",0,"rows",0,"cols",0
+AtColor:	dc.b	"color",0
+AtBgcolor:	dc.b	"bgcolor",0
+AtFace:	dc.b	"face",0
+AtBorder:	dc.b	"border",0
+	dc.b	"target",0
+AtRel:	dc.b	"rel",0
+	dc.b	"content",0
+	dc.b	"http-equiv",0,"charset",0,"lang",0
+AtStart:	dc.b	"start",0
+	dc.b	"for",0
 	dc.b	"placeholder",0,"multiple",0,"readonly",0,"label",0
-	dc.b	"hidden",0,"cellpadding",0,"cellspacing",0,"text",0
-	dc.b	"link",0,"vlink",0,"background",0,"nowrap",0,"role",0
+AtHidden:	dc.b	"hidden",0
+AtCellpadding:	dc.b	"cellpadding",0
+AtCellspacing:	dc.b	"cellspacing",0
+AtText:	dc.b	"text",0
+AtLink:	dc.b	"link",0
+	dc.b	"vlink",0
+AtBackground:	dc.b	"background",0
+AtNowrap:	dc.b	"nowrap",0
+	dc.b	"role",0
 	dc.b	"tabindex",0,"onclick",0,"onload",0,"onsubmit",0
 	dc.b	"aria-label",0,"aria-hidden",0,"data-src",0,"srcset",0
 	dc.b	"loading",0,"enctype",0,"accept-charset",0,"autocomplete",0

@@ -23,6 +23,7 @@
 	xref	LayPoll
 	xref	LineReset,AddRun,LayRunPtr,LayRunCount,ApplyPendingMargin
 	xref	Measure,DomGetAttr,ParseDec,FormIsControl,FormControlSize
+	xref	AtAlign,AtAlt,AtBorder,AtCellpadding,AtCellspacing,AtColspan,AtRowspan
 	xref	ClearFloats,LayoutRange,BorderRects,ShiftRuns
 
 MAXCOLS		equ	48
@@ -107,17 +108,17 @@ LayoutTable:
 	move.l	d0,tb_Css(a3)
 .html:
 
-	lea	AnCellspacing(pc),a1
+	lea	AtCellspacing,a1
 	moveq	#2,d0
 	bsr	NumAttr
 	move.l	d0,tb_Spacing(a3)
-	lea	AnCellpadding(pc),a1
+	lea	AtCellpadding,a1
 	moveq	#1,d0
 	bsr	NumAttr
 	move.l	d0,tb_Pad(a3)
 	clr.l	tb_Border(a3)		; border, border="", border="1": 1px
 	move.l	a5,a0
-	lea	AnBorder(pc),a1
+	lea	AtBorder,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nob
@@ -416,7 +417,7 @@ LayoutTable:
 	ble.s	.x0
 	move.l	d1,-(sp)		; (d1 is scratch for calls)
 	move.l	a5,a0
-	lea	AnAlign(pc),a1
+	lea	AtAlign,a1
 	jsr	DomGetAttr
 	movem.l	(sp)+,d1
 	tst.l	d0
@@ -1179,7 +1180,7 @@ IsCell:
 ; In: a0 = cell; Out: d0 = 1..MAXCOLS.  a0 kept.
 SpanOf:
 	move.l	a0,-(sp)
-	lea	AnColspan(pc),a1
+	lea	AtColspan,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.one
@@ -1237,7 +1238,7 @@ RsSkip:
 ; in the rows below.  Out: d0 = rows (0 if it spans one), CCR set
 RsMark:
 	movem.l	d2-d3,-(sp)
-	lea	AnRowspan(pc),a1
+	lea	AtRowspan,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.one
@@ -1308,9 +1309,6 @@ RsFix:
 	bra.s	.l
 .x:	movem.l	(sp)+,d2-d3
 	rts
-
-AnRowspan:	dc.b	"rowspan",0
-	even
 
 ; NumAttr - numeric attribute of the table a5
 ; In: a1 = name, d0 = default; Out: d0 = value
@@ -1414,14 +1412,6 @@ CssTableMode:
 	movem.l	(sp)+,d2/a2-a3/a5
 	tst.l	d0
 	rts
-
-AnCellspacing:	dc.b	"cellspacing",0
-AnCellpadding:	dc.b	"cellpadding",0
-AnBorder:	dc.b	"border",0
-AnColspan:	dc.b	"colspan",0
-AnAlign:	dc.b	"align",0
-AnAlt:		dc.b	"alt",0
-	even
 
 ;--------------------------------------------------------------------
 ; Measuring: minimum and preferred content widths
@@ -1574,7 +1564,7 @@ MeasureNode:
 	bsr	MeasWord
 	bra	.pop
 .ialt:	move.l	a5,a0			; or their alt text
-	lea	AnAlt(pc),a1
+	lea	AtAlt,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.pop

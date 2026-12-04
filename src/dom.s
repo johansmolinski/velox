@@ -9,7 +9,7 @@
 
 	xdef	DomNewNode,DomAppend,DomGetAttr,DomAddAttr
 	xdef	TagLookup,TagFlagsOf,TagNameOf
-	xref	PageAlloc,TagFlags,TagNames
+	xref	PageAlloc,TagFlags,TagNames,AttrNames,AttrNamesEnd
 
 	section	code,code
 
@@ -52,27 +52,51 @@ DomAppend:
 
 ;--------------------------------------------------------------------
 ; DomGetAttr - value of an attribute
-; In:  a0 = element, a1 = lower case name
+; In:  a0 = element, a1 = lower case name (a known one: its entry in
+;      AttrNames, html.s, compared as a pointer)
 ; Out: d0 = value (NUL terminated) or 0
 ;--------------------------------------------------------------------
 DomGetAttr:
+	move.l	n_Data(a0),d0
+	beq.s	.r			; no attributes
 	movem.l	a2-a3,-(sp)
-	move.l	n_Data(a0),a2
-.l:	move.l	a2,d0
-	beq.s	.x
-	move.l	at_Name(a2),a0
+	move.l	d0,a2
+	cmp.l	#AttrNames,a1
+	blo.s	.l
+	cmp.l	#AttrNamesEnd,a1
+	blo.s	.k
+.l:	move.l	at_Name(a2),a0		; a name of its own: as strings
 	move.l	a1,a3
 .c:	move.b	(a0)+,d0
 	cmp.b	(a3)+,d0
 	bne.s	.next
 	tst.b	d0
 	bne.s	.c
-	move.l	at_Value(a2),d0
+.hit:	move.l	at_Value(a2),d0
 	bra.s	.x
-.next:	move.l	at_Next(a2),a2
-	bra.s	.l
+.next:	move.l	at_Next(a2),d0
+	move.l	d0,a2
+	bne.s	.l
 .x:	movem.l	(sp)+,a2-a3
-	rts
+.r:	rts
+.k:	move.l	at_Name(a2),a0		; a known name: the same pointer, or
+	cmp.l	a0,a1			; another known name (each is once in
+	beq.s	.hit			; AttrNames: not equal), or a name of
+	cmp.l	#AttrNamesEnd,a0	; its own (FrAttrV...): as strings
+	bhs.s	.ks
+	cmp.l	#AttrNames,a0
+	bhs.s	.kn
+.ks:	move.l	a1,a3
+.kc:	move.b	(a0)+,d0
+	cmp.b	(a3)+,d0
+	bne.s	.kn
+	tst.b	d0
+	bne.s	.kc
+	bra.s	.hit
+.kn:	move.l	at_Next(a2),d0
+	move.l	d0,a2
+	bne.s	.k
+	bra.s	.x
 
 ;--------------------------------------------------------------------
 ; DomAddAttr - append an attribute (no copies are made)

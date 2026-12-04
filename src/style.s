@@ -13,6 +13,8 @@
 	xdef	ElemStyle
 	xref	PageAlloc,CssApply
 	xref	UaStyle,DomGetAttr,ToLower,StrIPrefix,StrIFind,SkipSpace
+	xref	AtAlign,AtBackground,AtBgcolor,AtColor,AtFace,AtHeight,AtHidden
+	xref	AtHref,AtLink,AtNowrap,AtSize,AtText,AtWidth
 	xref	BgFind
 
 	section	code,code
@@ -301,7 +303,7 @@ StyleCompute:
 	bset	#0,st_Flags(a3)		; SF_INLIST
 	bra	.attrs
 .a:	move.l	a5,a0
-	lea	AnHref(pc),a1
+	lea	AtHref,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.attrs
@@ -314,7 +316,7 @@ StyleCompute:
 	or.b	#SOFT_UNDERLINE,st_Soft(a3)
 	bra	.attrs
 .font:	move.l	a5,a0
-	lea	AnColor(pc),a1
+	lea	AtColor,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.fsize
@@ -324,7 +326,7 @@ StyleCompute:
 	bmi.s	.fsize
 	move.l	d0,st_Color(a3)
 .fsize:	move.l	a5,a0
-	lea	AnSize(pc),a1
+	lea	AtSize,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.fface
@@ -359,7 +361,7 @@ StyleCompute:
 	or.b	d0,d1
 	move.b	d1,st_Font(a3)
 .fface:	move.l	a5,a0
-	lea	AnFace(pc),a1
+	lea	AtFace,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.attrs
@@ -378,14 +380,14 @@ StyleCompute:
 	tst.l	n_Data(a5)		; (none at all: nothing to look up)
 	beq	.x
 	move.l	a5,a0
-	lea	AnHidden(pc),a1
+	lea	AtHidden,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nohid
 	move.b	#DISP_NONE,st_Display(a3)
 	bra	.x
 .nohid:	move.l	a5,a0
-	lea	AnAlign(pc),a1
+	lea	AtAlign,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.noalign
@@ -421,7 +423,7 @@ StyleCompute:
 .setal:	move.b	d1,st_Align(a3)
 .noalign:
 	move.l	a5,a0
-	lea	AnBgcolor(pc),a1
+	lea	AtBgcolor,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nobg
@@ -429,7 +431,7 @@ StyleCompute:
 	bsr	ParseColor
 	move.l	d0,st_Bg(a3)
 .nobg:	move.l	a5,a0			; background="image" (repeated)
-	lea	AnBackground(pc),a1
+	lea	AtBackground,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nobi
@@ -438,7 +440,7 @@ StyleCompute:
 	jsr	BgFind
 	move.l	d0,st_BgImg(a3)
 .nobi:	move.l	a5,a0
-	lea	AnText(pc),a1		; <body text=...>
+	lea	AtText,a1		; <body text=...>
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.notext
@@ -451,7 +453,7 @@ StyleCompute:
 	move.l	d0,st_Color(a3)
 .notext:
 	move.l	a5,a0			; link=...: the colour of the links in
-	lea	AnLinkC(pc),a1		; it (<body>, a frame's cell)
+	lea	AtLink,a1		; it (<body>, a frame's cell)
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nolink
@@ -463,14 +465,14 @@ StyleCompute:
 	move.l	d0,st_LinkCol(a3)
 .nolink:
 	move.l	a5,a0
-	lea	AnNowrap(pc),a1
+	lea	AtNowrap,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nonowrap
 	move.b	#WS_NOWRAP,st_White(a3)
 .nonowrap:
 	move.l	a5,a0
-	lea	AnWidth(pc),a1
+	lea	AtWidth,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.now
@@ -482,7 +484,7 @@ StyleCompute:
 	neg.l	d0			; percent: negative
 .wpx:	move.w	d0,st_Width(a3)
 .now:	move.l	a5,a0
-	lea	AnHeight(pc),a1
+	lea	AtHeight,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.x
@@ -496,19 +498,6 @@ StyleCompute:
 .x:	movem.l	(sp)+,d2-d4/a2-a3/a5
 	rts
 
-AnHref:		dc.b	"href",0
-AnColor:	dc.b	"color",0
-AnSize:		dc.b	"size",0
-AnFace:		dc.b	"face",0
-AnHidden:	dc.b	"hidden",0
-AnAlign:	dc.b	"align",0
-AnBgcolor:	dc.b	"bgcolor",0
-AnBackground:	dc.b	"background",0
-AnText:		dc.b	"text",0
-AnLinkC:	dc.b	"link",0
-AnNowrap:	dc.b	"nowrap",0
-AnWidth:	dc.b	"width",0
-AnHeight:	dc.b	"height",0
 SCourier:	dc.b	"courier",0
 SMono:		dc.b	"mono",0
 SCenter:	dc.b	"center",0

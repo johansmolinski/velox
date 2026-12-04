@@ -31,6 +31,7 @@
 	ENDC
 	xref	StyleRoot,StyleCompute,BufClear,BufReserve,PageAlloc,FmtDec,StyleOf
 	xref	DomGetAttr,ParseDec,LayoutTable,CssApply,CssTableMode
+	xref	AtAlt,AtId,AtName,AtStart,AtValue
 	xref	IsAtomic,InlineBlock,ImgIsLazy,ImgNoteBasis
 	xref	FormIsControl,FormControlSize,CssInvalidate,TaskPoll,BufFree,LogEvent
 	xref	ViewSelect,LayoutFlex,LayoutGrid,PseudoApply,ContentText
@@ -524,11 +525,11 @@ BoxTextW:
 RecordAnchors:
 	move.l	a2,-(sp)
 	move.l	a0,a2
-	lea	AnId(pc),a1
+	lea	AtId,a1
 	jsr	DomGetAttr
 	bsr.s	.add
 	move.l	a2,a0
-	lea	AnName(pc),a1
+	lea	AtName,a1
 	jsr	DomGetAttr
 	bsr.s	.add
 	move.l	(sp)+,a2
@@ -572,10 +573,6 @@ FindAnchor:
 	moveq	#-1,d0
 .x:	movem.l	(sp)+,d2/a2-a3
 	rts
-
-AnId:	dc.b	"id",0
-AnName:	dc.b	"name",0
-	even
 
 ;--------------------------------------------------------------------
 ; LayoutBlock - a block-level element (incl. list items, tables and
@@ -625,14 +622,14 @@ LayoutBlock:
 	move.l	d0,g_ListNum(a4)
 	bra.s	.notlist
 .ol:	moveq	#1,d7
-	lea	AnStart(pc),a1
+	lea	AtStart,a1
 	bsr	IntAttr			; d0 = value or d7
 	move.l	d0,g_ListNum(a4)
 .notlist:
 	cmp.b	#DISP_LISTITEM,st_Display(a3)
 	bne.s	.notli
 	move.l	g_ListNum(a4),d7
-	lea	AnValue(pc),a1
+	lea	AtValue,a1
 	bsr	IntAttr
 	move.l	d0,g_MarkerNum(a4)
 	addq.l	#1,d0
@@ -1014,10 +1011,7 @@ IntAttr:
 .def:	move.l	d7,d0
 .x:	rts
 
-AnStart:	dc.b	"start",0
 AnClear:	dc.b	"clear",0
-AnValue:	dc.b	"value",0
-AnAlt:		dc.b	"alt",0
 	even
 
 ;--------------------------------------------------------------------
@@ -1650,7 +1644,7 @@ LayoutReplaced:
 	moveq	#RT_IMAGE,d5
 	bsr	PlaceBox
 .alt2:	move.l	a5,a0
-	lea	AnAlt(pc),a1
+	lea	AtAlt,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.x

@@ -40,6 +40,7 @@
 	xref	PageAlloc,DomGetAttr,TagLookup,ToLower,ParseColor,ParseLength
 	xref	StrIPrefix,StrIFind,ParseDec,HttpGetCached,UrlResolve,DecodeCharset
 	xref	OutCodepoint
+	xref	AtClass,AtHref,AtId,AtRel,AtStyle
 	xref	BgFind
 	xref	BufFree,GuiStatus,LogEvent,CacheHas,DcHash
 	xref	SheetFind,SheetLoad,SheetSave,SheetEnv
@@ -237,7 +238,7 @@ CssLoadMode:
 	bsr	CssAddSheet
 	bra	.next
 .link:	move.l	a3,a0			; rel=stylesheet, not alternate
-	lea	AnRel(pc),a1
+	lea	AtRel,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.next
@@ -260,7 +261,7 @@ CssLoadMode:
 	tst.l	g_AbortReq(a4)		; the user stopped the load
 	bne	.next
 	move.l	a3,a0
-	lea	AnHref(pc),a1
+	lea	AtHref,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.next
@@ -413,12 +414,7 @@ SheetTicks:
 	add.l	#24*60*60*50,d0		; (past midnight)
 .x:	rts
 
-AnRel:		dc.b	"rel",0
-AnHref:		dc.b	"href",0
 AnMedia:	dc.b	"media",0
-AnStyle:	dc.b	"style",0
-AnId:		dc.b	"id",0
-AnClass:	dc.b	"class",0
 SStylesheet:	dc.b	"stylesheet",0
 LogSheet:	dc.b	"sheet",0
 LogSheetGet:	dc.b	"sheetget",0
@@ -2661,14 +2657,14 @@ AncOf:
 	beq.s	.id
 	bsr	AncTag
 .id:	move.l	a2,a0
-	lea	AnId(pc),a1
+	lea	AtId,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.cl
 	move.l	d0,a0
 	bsr	AncWord
 .cl:	move.l	a2,a0
-	lea	AnClass(pc),a1
+	lea	AtClass,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.set
@@ -3266,7 +3262,7 @@ CssMatch:
 	beq.s	.nocl
 	; id bucket
 	move.l	a5,a0
-	lea	AnId(pc),a1
+	lea	AtId,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.noid
@@ -3278,7 +3274,7 @@ CssMatch:
 	bsr	TryBucket
 .noid:	; class buckets, each bucket once
 	move.l	a5,a0
-	lea	AnClass(pc),a1
+	lea	AtClass,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.nocl
@@ -3361,7 +3357,7 @@ CssMatch:
 	tst.l	n_Data(a5)
 	beq.s	.list
 	move.l	a5,a0
-	lea	AnStyle(pc),a1
+	lea	AtStyle,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.list
@@ -3541,7 +3537,7 @@ MatchCompound:
 	move.l	cm_Id(a3),d0
 	beq.s	.idok
 	move.l	a2,a0
-	lea	AnId(pc),a1
+	lea	AtId,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.no
@@ -3552,7 +3548,7 @@ MatchCompound:
 .idok:	move.l	cm_Classes(a3),d0
 	beq.s	.clok
 	move.l	a2,a0
-	lea	AnClass(pc),a1
+	lea	AtClass,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq	.no
@@ -3580,7 +3576,7 @@ MatchCompound:
 	cmp.w	#TAG_A,n_Tag(a2)
 	bne.s	.no
 	move.l	a2,a0
-	lea	AnHref(pc),a1
+	lea	AtHref,a1
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.no

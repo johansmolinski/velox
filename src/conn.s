@@ -53,7 +53,7 @@ FIONBIO		equ	$8004667e
 SOL_SOCKET	equ	$ffff
 SO_ERROR	equ	$1007
 
-	xref	TaskWaitSock,TaskWaitLock
+	xref	TaskWaitSock,TaskWaitLock,TaskPoll,TaskYield
 
 	section	code,code
 
@@ -186,7 +186,8 @@ ConnOpen:
 	move.l	d0,c_Sock(a3)
 	bmi	.noconnect
 	; non-blocking: connecting, the TLS handshake and reading wait in
-	; WaitSocket, where the window keeps being served
+	; WaitSocket, where the window keeps being served (reading: only
+	; when nothing has come, SockRecv)
 	moveq	#1,d1
 	move.l	d1,-(sp)
 	move.l	sp,a0
@@ -1126,16 +1127,10 @@ TlsDo:
 .e2:	move.l	d0,g_Error(a4)
 	bra.s	.fail
 .recv:	move.l	c_Sock(a2),d0		; more from the server
-	moveq	#0,d1
-	bsr	WaitSocket
-	beq.s	.fail
-	move.l	c_Sock(a2),d0
 	lea	g_TwNet(a4),a0
 	move.l	#TW_NET,d1
-	moveq	#0,d2
-	SOCK	recv
-	tst.l	d0
-	bmi.s	.rerr
+	bsr	SockRecv
+	bmi.s	.fail
 	beq.s	.closed
 	move.l	c_RBio(a2),a0
 	lea	g_TwNet(a4),a1
@@ -1146,8 +1141,6 @@ TlsDo:
 	bne.s	.err
 .eos:	moveq	#0,d0
 	bra.s	.x
-.rerr:	SETERR	ERR_RECV
-	bra.s	.fail
 .done:	bra.s	.x
 .fail:	moveq	#-1,d0
 .x:	movem.l	(sp)+,d2-d5/a2-a3
@@ -1555,23 +1548,68 @@ ConnWrite:
 	bra.s	.x
 
 ;--------------------------------------------------------------------
-; ConnRecv - receive up to CONN_BUFSIZE bytes
-; In:  a2 = Conn, a1 = destination
+; SockRecv - receive up to d1 bytes from socket d0 into a0: what has
+; come already, else what comes next (WaitSocket).  In the loader, the
+; event loop runs first: a tab behind yields (the others' turn), the
+; shown tab's loader if a window message waits (TaskPoll)
+; Out: d0 = bytes received, 0 at end of stream, -1 on failure (g_Error
+;      set) (CCR set)
+;--------------------------------------------------------------------
+SockRecv:
+	movem.l	d2-d5/a2,-(sp)
+	move.l	d0,d4			; d4 = socket
+	move.l	d1,d3			; d3 = max bytes
+	move.l	a0,a2			; a2 = destination
+	tst.l	g_TkIn(a4)
+	beq.s	.go
+	tst.l	g_TabHidden(a4)
+	beq.s	.poll
+	jsr	TaskYield
+	bra.s	.stop
+.poll:	jsr	TaskPoll
+.stop:	bne.s	.abort			; (Stop noticed here, as in a wait)
+.go:
+	moveq	#1,d5			; d5 = waits left
+.try:	move.l	d4,d0
+	move.l	a2,a0
+	move.l	d3,d1
+	moveq	#0,d2
+	SOCK	recv
+	tst.l	d0
+	bpl.s	.x
+	subq.l	#1,d5			; nothing yet (EWOULDBLOCK) or an
+	bmi.s	.err			; error: once more when readable
+	move.l	d4,d0
+	moveq	#0,d1
+	bsr	WaitSocket
+	bne.s	.try
+	bra.s	.fail
+.abort:	SETERR	ERR_ABORT
+	bra.s	.fail
+.err:	SETERR	ERR_RECV
+.fail:	moveq	#-1,d0
+.x:	movem.l	(sp)+,d2-d5/a2
+	rts
+
+;--------------------------------------------------------------------
+; ConnRecv - receive up to d0 bytes (TLS: up to CONN_BUFSIZE; d0 is
+; CONN_BUFSIZE at least)
+; In:  a2 = Conn, a1 = destination, d0 = max bytes
 ; Out: d0 = bytes received, 0 at end of stream, -1 on error (CCR set)
 ;--------------------------------------------------------------------
 ConnRecv:
 	movem.l	d2-d3/a3,-(sp)
 	move.l	a1,a3			; a3 = destination
+	move.l	d0,d3			; d3 = max bytes
 	move.l	c_File(a2),d1
 	beq.s	.sock
 	move.l	a3,d2
-	move.l	#CONN_BUFSIZE,d3
 	DOS	Read
 	bra.s	.got
 .sock:	move.l	c_Sock(a2),d0
 	bmi.s	.err
 	tst.l	c_SSL(a2)
-	beq.s	.wait
+	beq.s	.plain
 	move.l	c_SSL(a2),a0		; TLS: data decrypted already is
 	SSL	SSL_pending		; only copied (here); else the TLS
 	tst.l	d0			; process decrypts the next record
@@ -1595,15 +1633,10 @@ ConnRecv:
 	clr.l	c_Sess(a2)
 	move.l	(sp)+,d0
 	bra.s	.got
-.wait:	move.l	c_Sock(a2),d0
-	moveq	#0,d1
-	bsr	WaitSocket
-	beq.s	.fail
-	move.l	c_Sock(a2),d0
-	move.l	a3,a0
-	move.l	#CONN_BUFSIZE,d1
-	moveq	#0,d2
-	SOCK	recv
+.plain:	move.l	a3,a0			; (d0 = the socket)
+	move.l	d3,d1
+	bsr	SockRecv
+	bra.s	.x			; (g_Error set on failure)
 .got:	tst.l	d0
 	bpl.s	.x
 .err:	SETERR	ERR_RECV
@@ -1621,7 +1654,8 @@ ConnFill:
 	clr.l	c_Pos(a2)
 	clr.l	c_End(a2)
 	lea	c_Buf(a2),a1
-	bsr.s	ConnRecv
+	move.l	#CONN_BUFSIZE,d0
+	bsr	ConnRecv
 	ble.s	.x
 	move.l	d0,c_End(a2)
 .x:	rts
@@ -1640,7 +1674,8 @@ ConnRead:
 	sub.l	c_Pos(a2),d0
 	bne.s	.have
 	cmp.l	#CONN_BUFSIZE,d2	; the buffer empty and a buffer's
-	bhs.s	.direct			; worth wanted: straight there
+	bhs.s	.direct			; worth wanted: straight there, all
+					; of it that has come
 	bsr.s	ConnFill
 	ble.s	.x
 .have:	cmp.l	d2,d0
@@ -1657,6 +1692,7 @@ ConnRead:
 	rts
 .direct:
 	move.l	a3,a1
+	move.l	d2,d0
 	bsr	ConnRecv
 	bra.s	.x
 

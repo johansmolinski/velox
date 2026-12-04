@@ -53,7 +53,7 @@ FIONBIO		equ	$8004667e
 SOL_SOCKET	equ	$ffff
 SO_ERROR	equ	$1007
 
-	xref	TaskWaitSock,TaskWaitLock,TaskPoll,TaskYield
+	xref	TaskWaitSock,TaskWaitLock,TaskPoll,TaskSliceOver
 
 	section	code,code
 
@@ -1550,8 +1550,10 @@ ConnWrite:
 ;--------------------------------------------------------------------
 ; SockRecv - receive up to d1 bytes from socket d0 into a0: what has
 ; come already, else what comes next (WaitSocket).  In the loader, the
-; event loop runs first: a tab behind yields (the others' turn), the
-; shown tab's loader if a window message waits (TaskPoll)
+; event loop runs first when a window message waits (TaskPoll), and
+; when the loader's time slice is over it waits as when nothing has
+; come: the event loop's WaitSelect makes the other loaders whose data
+; came ready too
 ; Out: d0 = bytes received, 0 at end of stream, -1 on failure (g_Error
 ;      set) (CCR set)
 ;--------------------------------------------------------------------
@@ -1560,16 +1562,13 @@ SockRecv:
 	move.l	d0,d4			; d4 = socket
 	move.l	d1,d3			; d3 = max bytes
 	move.l	a0,a2			; a2 = destination
-	tst.l	g_TkIn(a4)
-	beq.s	.go
-	tst.l	g_TabHidden(a4)
-	beq.s	.poll
-	jsr	TaskYield
-	bra.s	.stop
-.poll:	jsr	TaskPoll
-.stop:	bne.s	.abort			; (Stop noticed here, as in a wait)
-.go:
 	moveq	#1,d5			; d5 = waits left
+	tst.l	g_TkIn(a4)
+	beq.s	.try
+	jsr	TaskPoll		; the window first (Stop noticed here,
+	bne.s	.abort			; as in a wait)
+	jsr	TaskSliceOver		; its time is over: through the event
+	bne.s	.wait			; loop's wait (the other loaders' too)
 .try:	move.l	d4,d0
 	move.l	a2,a0
 	move.l	d3,d1
@@ -1579,7 +1578,7 @@ SockRecv:
 	bpl.s	.x
 	subq.l	#1,d5			; nothing yet (EWOULDBLOCK) or an
 	bmi.s	.err			; error: once more when readable
-	move.l	d4,d0
+.wait:	move.l	d4,d0
 	moveq	#0,d1
 	bsr	WaitSocket
 	bne.s	.try

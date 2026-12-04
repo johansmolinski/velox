@@ -28,7 +28,7 @@
 
 	xdef	TaskInit,TaskExit,TaskStart,TaskResume,TaskAbort,TaskBusy
 	xdef	TaskYield,TaskPoll,TaskWaitSock,TaskWaitSig,TaskLoopWait,TaskNow
-	xdef	TaskPick,TaskWaitLock
+	xdef	TaskPick,TaskWaitLock,TaskSliceOver
 	xref	TabBase,TabLoader
 	xref	ViewSelect
 	IFD	PROFILE
@@ -117,12 +117,10 @@ TaskResume:
 	bsr	TaskNow			; (how long it runs: "gap" below)
 	move.l	d0,g_TkT0(a4)
 	ENDC
-	tst.l	g_TabHidden(a4)		; a background tab: its time slice
-	beq.s	.in
-	bsr	TaskNow
-	move.l	d0,g_TkRunT(a4)
+	bsr	TaskNow			; its time slice (TaskPoll: a tab
+	move.l	d0,g_TkRunT(a4)		; behind; TaskSliceOver: any)
 	clr.l	g_TkPolls(a4)
-.in:	moveq	#1,d0
+	moveq	#1,d0
 	move.l	d0,g_TkIn(a4)
 	bsr	CoSwitch
 	clr.l	g_TkIn(a4)
@@ -233,6 +231,21 @@ TaskPoll:
 	cmp.l	#TASK_SLICE,d0
 	bhs	TaskYield
 .no:	move.l	g_TkAbort(a4),d0
+	rts
+
+;--------------------------------------------------------------------
+; TaskSliceOver - (loader) is its time slice over (since TaskResume)?
+; Out: d0 = 1 if it is (CCR set)
+;--------------------------------------------------------------------
+TaskSliceOver:
+	bsr	TaskNow
+	sub.l	g_TkRunT(a4),d0
+	bmi.s	.y			; (past midnight)
+	cmp.l	#TASK_SLICE,d0
+	bhs.s	.y
+	moveq	#0,d0
+	rts
+.y:	moveq	#1,d0
 	rts
 
 ;--------------------------------------------------------------------

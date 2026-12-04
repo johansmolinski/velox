@@ -251,6 +251,9 @@ CS_LATIN1	equ	2		; also Windows-1252
 FONT_SIZES	equ	6		; size classes 0 (small) .. 5 (h1)
 FONT_MONO	equ	8		; added to the size class
 FONT_COUNT	equ	16
+WT_SLOTS	equ	FONT_COUNT*8	; width tables: a font in each soft style
+WT_LAZY		equ	64		; measures by TextLength before one is made
+WT_NEVER	equ	WT_LAZY+1	; a slot's value: always by TextLength
 SOFT_UNDERLINE	equ	1		; = graphics FSF_UNDERLINED
 SOFT_BOLD	equ	2
 SOFT_ITALIC	equ	4
@@ -1252,6 +1255,7 @@ g_GifGPal	rs.l	256		; ... the global one
 g_DitTab	rs.b	3*5*4*256	; dither tables (picbm.s)
 g_C2pLo		rs.l	256		; c2p: a pen's bits, planes 0-3,
 g_C2pHi		rs.l	256		; ... 4-7 (just after)
+g_WidthTab	rs.l	WT_SLOTS	; per font | soft & 7 << 4: its widths (gui.s)
 g_DcStr		rs.b	DCSTR_MAX	; diskcache.s: an entry's strings
 CERT_OK		equ	8		; certificates checked before (conn.s)
 g_CertOk	rs.b	CERT_OK*(32+HOST_MAX)	; SHA-256, host name

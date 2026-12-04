@@ -345,6 +345,16 @@ OpenAFont:
 
 FontsExit:
 	movem.l	d2,-(sp)
+	moveq	#WT_SLOTS-1,d2		; the width tables
+.w:	lea	g_WidthTab(a4),a0
+	lea	(a0,d2.w*4),a0
+	move.l	(a0),d0
+	clr.l	(a0)
+	cmp.l	#WT_NEVER,d0
+	bls.s	.wn
+	move.l	d0,a1
+	EXEC	FreeVec
+.wn:	dbf	d2,.w
 	moveq	#FONT_COUNT-1,d2
 .l:	lea	g_FontOwned(a4),a0
 	tst.b	(a0,d2.w)
@@ -398,21 +408,134 @@ SetRPFont:
 .x:	movem.l	(sp)+,d2/a2-a3
 	rts
 
-; GuiMeasure - the layout measure function (see g_MeasureFn)
+; GuiMeasure - the layout measure function (see g_MeasureFn): the
+; sum of the widths in the font's width table (WidthTable), once the
+; font and style have been measured WT_LAZY times; else TextLength
 GuiMeasure:
-	movem.l	d2/a2,-(sp)
-	move.l	a0,a2
-	move.l	d1,d2
-	lea	g_MeasRP(a4),a1
+	movem.l	d2-d3/a2,-(sp)
+	move.l	d0,d3			; d3 = font | soft << 8
+	move.l	a0,a2			; a2 = text
+	move.l	d1,d2			; d2 = length
+	cmp.l	#$7fff,d2		; (a count TextLength may not take)
+	bhi.s	.rom
+	move.w	d0,d1			; its slot: font | soft & 7 << 4
+	lsl.b	#4,d1
+	lsr.w	#4,d1
+	and.w	#WT_SLOTS-1,d1
+	lea	g_WidthTab(a4),a1
+	lea	(a1,d1.w*4),a1
+	move.l	(a1),d0
+	cmp.l	#WT_NEVER,d0
+	bhi.s	.tab
+	beq.s	.rom
+	addq.l	#1,(a1)			; (WT_NEVER when it is made)
+	cmp.l	#WT_LAZY,d0
+	blo.s	.rom
+	move.l	d3,d0
+	bsr.s	WidthTable
+	beq.s	.rom
+.tab:	move.l	d0,a1			; the sum
+	tst.w	d2
+	beq.s	.none
+	move.w	2*257(a1),d0
+	moveq	#0,d1
+	subq.w	#1,d2
+.l:	move.b	(a2)+,d1
+	add.w	(a1,d1.w*2),d0
+	dbf	d2,.l
+	bra.s	.x
+.none:	move.w	2*256(a1),d0
+	bra.s	.x
+.rom:	lea	g_MeasRP(a4),a1
 	lea	g_MeasFont(a4),a0
-	bsr.s	SetRPFont
+	move.l	d3,d0
+	bsr	SetRPFont
 	lea	g_MeasRP(a4),a1
 	move.l	a2,a0
 	move.l	d2,d0
 	GFX	TextLength
-	ext.l	d0
-	movem.l	(sp)+,d2/a2
+.x:	ext.l	d0
+	movem.l	(sp)+,d2-d3/a2
 	rts
+
+; WidthTable - (GuiMeasure) make the width table of a font and style:
+; a word per character, its width by TextLength less K, then the width
+; of no text, then K, the constant of a text: so a text's width is K +
+; its characters' widths.  Made if TextLength gives that for the text
+; of all 256 characters (K from the widths of 2 alone and together).
+; In: d0 = font | soft << 8, a1 = its slot in g_WidthTab
+; Out: d0 = the table (also in the slot), or 0 (the slot WT_NEVER)
+WidthTable:
+	movem.l	d2-d4/a2-a3,-(sp)
+	move.l	a1,a3			; a3 = the slot
+	move.l	d0,d2			; d2 = font | soft << 8
+	moveq	#WT_NEVER,d0
+	move.l	d0,(a3)
+	move.l	#2*258,d0
+	moveq	#MEMF_ANY,d1
+	EXEC	AllocVec
+	move.l	d0,a2			; a2 = the table
+	tst.l	d0
+	beq	.x
+	move.l	a2,a0			; its first 256 bytes: characters 0-255
+	moveq	#0,d0
+.c:	move.b	d0,(a0)+
+	addq.b	#1,d0
+	bne.s	.c
+	lea	g_MeasRP(a4),a1
+	lea	g_MeasFont(a4),a0
+	move.l	d2,d0
+	bsr	SetRPFont
+	move.l	#256,d0			; d3 = the width of them all
+	move.l	a2,a0
+	bsr.s	MeasLen
+	move.w	d0,d3
+	move.w	#255,d2			; each alone, from the last (word c
+.one:	moveq	#1,d0			; goes on bytes 2c and 2c+1, after
+	lea	(a2,d2.w),a0		; byte c, except c = 0: measured first)
+	bsr.s	MeasLen
+	move.w	d0,(a2,d2.w*2)
+	dbf	d2,.one
+	moveq	#0,d0			; no text
+	move.l	a2,a0
+	bsr.s	MeasLen
+	move.w	d0,2*256(a2)
+	moveq	#2,d0			; d4 = K: 2 alone, less together
+	lea	Pair(pc),a0
+	bsr.s	MeasLen
+	moveq	#0,d1
+	move.b	Pair(pc),d1
+	move.w	(a2,d1.w*2),d4
+	move.b	Pair+1(pc),d1
+	add.w	(a2,d1.w*2),d4
+	sub.w	d0,d4
+	move.w	d4,2*257(a2)
+	move.w	d4,d0			; the widths less K, their sum + K
+	move.l	a2,a0
+	move.w	#255,d2
+.k:	sub.w	d4,(a0)
+	add.w	(a0)+,d0
+	dbf	d2,.k
+	cmp.w	d3,d0			; = the width of all?
+	beq.s	.ok
+	move.l	a2,a1
+	EXEC	FreeVec
+	moveq	#0,d0
+	bra.s	.x
+.ok:	move.l	a2,d0
+	move.l	d0,(a3)
+.x:	movem.l	(sp)+,d2-d4/a2-a3
+	rts
+
+; MeasLen - In: a0 = text, d0 = length; Out: d0.w = its TextLength in
+; g_MeasRP (CCR not set)
+MeasLen:
+	lea	g_MeasRP(a4),a1
+	GFX	TextLength
+	rts
+
+Pair:	dc.b	"Wi"
+	even
 
 ;--------------------------------------------------------------------
 ; Pens: RGB -> best pen of the screen, cached

@@ -1646,7 +1646,9 @@ RED_P1	MACRO				; d5 += c * \2, d6 += c * \3; c =
 	move.w	\1(a0),d0		; coefficient \1 (bytes), dequantized
 	beq.s	.r\@
 	muls.w	\1(a1),d0
+	IFNC	"\3",""
 	move.l	d0,d1
+	ENDC
 	muls.l	#\2,d0
 	add.l	d0,d5
 	IFNC	"\3",""
@@ -1658,7 +1660,9 @@ RED_P1	MACRO				; d5 += c * \2, d6 += c * \3; c =
 RED_P2	MACRO				; the same for workspace long \1
 	move.l	\1(a5),d0
 	beq.s	.w\@
+	IFNC	"\3",""
 	move.l	d0,d1
+	ENDC
 	muls.l	#\2,d0
 	add.l	d0,d5
 	IFNC	"\3",""
@@ -1674,18 +1678,155 @@ RED_OUT	MACRO
 	and.l	#1023,\1
 	move.b	jw_Range(a6,\1.l),\2
 	ENDM
+; RED_OUT4 - (a2)+ = range(\1 >> d1) (\1 rounded, + 512 << d1 already;
+; a1 = the range table)
+RED_OUT4	MACRO
+	asr.l	d1,\1
+	and.w	#1023,\1
+	move.b	(a1,\1.w),(a2)+
+	ENDM
+RED_ROUND	equ	(1<<18)+(512<<19)	; pass 2: rounding, the range's 512
+; Idct4: when columns 2-7 are empty (row 4 and column 4 are not used),
+; only columns 0 and 1 go through pass 1 and the rows take the short
+; way for w0 and w1; with the DC alone, all 16 samples are one value.
+; The short ways give the same values.  Pass 1 writes the columns one
+; after the other (rows 0-3), without column 4: w0 at 0, w1 at 16 ...
+; w3 at 48, w5 at 64 ... w7 at 96 (+ 4 a row).
 Idct4:
 	movem.l	d2-d7/a2-a3/a5,-(sp)
 	lea	jw_Q(a6,d0.l),a1
-	move.l	d1,a3			; a3 = bytes per row
-	moveq	#4,d2
-	bsr	RedDC
-	bne	.x
-	lea	jw_WS(a6),a5
-	moveq	#0,d7			; column (4: not needed)
-.col:	cmp.w	#4,d7
-	beq	.cn
-	move.w	16(a0),d0		; rows 1-3, 5-7 empty: the DC
+	move.l	d1,a3
+	subq.l	#4,a3			; a3 = to the next row, after 4 samples
+	move.l	4(a0),d0		; columns 2, 3, 5-7 empty (rows 0-3, 5-7)?
+	or.w	10(a0),d0
+	or.l	12(a0),d0
+	or.l	20(a0),d0
+	or.w	26(a0),d0
+	or.l	28(a0),d0
+	or.l	36(a0),d0
+	or.w	42(a0),d0
+	or.l	44(a0),d0
+	or.l	52(a0),d0
+	or.w	58(a0),d0
+	or.l	60(a0),d0
+	or.l	84(a0),d0
+	or.w	90(a0),d0
+	or.l	92(a0),d0
+	or.l	100(a0),d0
+	or.w	106(a0),d0
+	or.l	108(a0),d0
+	or.l	116(a0),d0
+	or.w	122(a0),d0
+	or.l	124(a0),d0
+	bne	.hi
+	move.w	2(a0),d0		; column 1 and column 0's rows 1-3, 5-7
+	or.l	16(a0),d0		; too: the DC alone
+	or.l	32(a0),d0
+	or.l	48(a0),d0
+	or.l	80(a0),d0
+	or.l	96(a0),d0
+	or.l	112(a0),d0
+	beq	.dc
+	moveq	#%11,d7			; columns 0 and 1
+	bsr	Idct4C
+	lea	jw_WS(a6),a5		; the 4 rows: w0 and w1
+	lea	jw_Range(a6),a1
+	moveq	#19,d1
+	moveq	#4-1,d7
+.lrow:	move.l	(a5),d2			; tmp10 = tmp12 = w0 << 14
+	moveq	#14,d0
+	asl.l	d0,d2
+	add.l	#RED_ROUND,d2
+	move.l	16(a5),d0		; w1
+	beq.s	.l1
+	move.l	d0,d6
+	muls.l	#8697,d0		; tmp0
+	muls.l	#20995,d6		; tmp2
+	move.l	d2,d4
+	add.l	d6,d4
+	RED_OUT4	d4
+	move.l	d2,d4
+	add.l	d0,d4
+	RED_OUT4	d4
+	move.l	d2,d4
+	sub.l	d0,d4
+	RED_OUT4	d4
+	sub.l	d6,d2
+	RED_OUT4	d2
+	bra.s	.ln
+.l1:	asr.l	d1,d2			; no w1: one value
+	and.w	#1023,d2
+	move.b	(a1,d2.w),d0
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+	move.b	d0,(a2)+
+.ln:	add.l	a3,a2
+	addq.l	#4,a5
+	dbf	d7,.lrow
+	bra	.x
+.hi:	moveq	#%11101111-256,d7	; columns 0-3, 5-7
+	bsr	Idct4C
+	lea	jw_WS(a6),a5		; the 4 rows
+	lea	jw_Range(a6),a1
+	moveq	#4-1,d7
+.row:	moveq	#0,d5			; even: tmp0 << 14 +- tmp2
+	RED_P2	32,15137
+	RED_P2	80,-6270
+	move.l	(a5),d2
+	moveq	#14,d0
+	asl.l	d0,d2
+	add.l	#RED_ROUND,d2
+	move.l	d2,d4
+	add.l	d5,d4			; tmp10
+	sub.l	d5,d2			; tmp12
+	moveq	#0,d5			; odd: d5 = tmp0, d6 = tmp2
+	moveq	#0,d6
+	RED_P2	96,-1730,-4176
+	RED_P2	64,11893,-4926
+	RED_P2	48,-17799,7373
+	RED_P2	16,8697,20995
+	moveq	#19,d1
+	move.l	d4,d0
+	add.l	d6,d0
+	RED_OUT4	d0
+	move.l	d2,d0
+	add.l	d5,d0
+	RED_OUT4	d0
+	sub.l	d5,d2
+	RED_OUT4	d2
+	sub.l	d6,d4
+	RED_OUT4	d4
+	add.l	a3,a2
+	addq.l	#4,a5
+	dbf	d7,.row
+.x:	movem.l	(sp)+,d2-d7/a2-a3/a5
+	rts
+.dc:	move.w	(a0),d0			; (DC << 2 + 16) >> 5
+	muls.w	(a1),d0
+	lsl.l	#2,d0
+	add.l	#16+(512<<5),d0
+	asr.l	#5,d0
+	and.w	#1023,d0
+	moveq	#0,d1
+	move.b	jw_Range(a6,d0.w),d1
+	mulu.l	#$01010101,d1
+	addq.l	#4,a3			; (bytes per row)
+	move.l	d1,(a2)
+	add.l	a3,a2
+	move.l	d1,(a2)
+	add.l	a3,a2
+	move.l	d1,(a2)
+	add.l	a3,a2
+	move.l	d1,(a2)
+	bra.s	.x
+
+; Idct4C - Idct4's columns (pass 1) into the workspace, 4 longs each:
+; those of the bits of d7 (bit 0 = column 0); a0 and a1 move on
+; (a6 kept)
+Idct4C:	lea	jw_WS(a6),a5
+	bra.s	.c0
+.col:	move.w	16(a0),d0		; rows 1-3, 5-7 empty: the DC
 	or.w	32(a0),d0
 	or.w	48(a0),d0
 	or.w	80(a0),d0
@@ -1695,99 +1836,57 @@ Idct4:
 	move.w	(a0),d0
 	muls.w	(a1),d0
 	lsl.l	#2,d0
-	move.l	d0,(a5)
-	move.l	d0,32(a5)
-	move.l	d0,64(a5)
-	move.l	d0,96(a5)
-	bra	.cn
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	move.l	d0,(a5)+
+	bra.s	.cn
 .cf:	moveq	#0,d5			; even: tmp0 << 14 +- tmp2
-	moveq	#0,d6
 	RED_P1	32,15137
 	RED_P1	96,-6270
 	move.w	(a0),d2
 	muls.w	(a1),d2
 	moveq	#14,d0
 	asl.l	d0,d2
-	add.l	#1<<11,d2		; (rounding)
+	bset	#11,d2			; (rounding)
 	move.l	d2,d4
 	add.l	d5,d4			; d4 = tmp10
 	sub.l	d5,d2			; d2 = tmp12
 	moveq	#0,d5			; odd: d5 = tmp0, d6 = tmp2
-	RED_P1	112,-1730,-4176
-	RED_P1	80,11893,-4926
+	moveq	#0,d6
+	move.w	112(a0),d0
+	bne.s	.r7
+.r7n:	RED_P1	80,11893,-4926
 	RED_P1	48,-17799,7373
 	RED_P1	16,8697,20995
-	moveq	#12,d1
+	moveq	#12,d1			; rows 0-3
 	move.l	d4,d0
 	add.l	d6,d0
 	asr.l	d1,d0
-	move.l	d0,(a5)
-	sub.l	d6,d4
-	asr.l	d1,d4
-	move.l	d4,96(a5)
+	move.l	d0,(a5)+
 	move.l	d2,d0
 	add.l	d5,d0
 	asr.l	d1,d0
-	move.l	d0,32(a5)
+	move.l	d0,(a5)+
 	sub.l	d5,d2
 	asr.l	d1,d2
-	move.l	d2,64(a5)
+	move.l	d2,(a5)+
+	sub.l	d6,d4
+	asr.l	d1,d4
+	move.l	d4,(a5)+
 .cn:	addq.l	#2,a0
 	addq.l	#2,a1
-	addq.l	#4,a5
-	addq.l	#1,d7
-	cmp.w	#8,d7
-	blo	.col
-	lea	jw_WS(a6),a5		; the 4 rows
-	moveq	#4-1,d7
-.row:	move.l	4(a5),d0
-	or.l	8(a5),d0
-	or.l	12(a5),d0
-	or.l	20(a5),d0
-	or.l	24(a5),d0
-	or.l	28(a5),d0
-	bne.s	.rf
-	move.l	(a5),d0			; (v + 16) >> 5
-	add.l	#16,d0
-	moveq	#5,d1
-	RED_OUT	d0,d0
-	move.b	d0,(a2)
-	move.b	d0,1(a2)
-	move.b	d0,2(a2)
-	move.b	d0,3(a2)
-	bra	.rn
-.rf:	moveq	#0,d5
-	moveq	#0,d6
-	RED_P2	8,15137
-	RED_P2	24,-6270
-	move.l	(a5),d2
-	moveq	#14,d0
-	asl.l	d0,d2
-	add.l	#1<<18,d2
-	move.l	d2,d4
-	add.l	d5,d4			; tmp10
-	sub.l	d5,d2			; tmp12
-	moveq	#0,d5
-	RED_P2	28,-1730,-4176
-	RED_P2	20,11893,-4926
-	RED_P2	12,-17799,7373
-	RED_P2	4,8697,20995
-	moveq	#19,d1
-	move.l	d4,d0
-	add.l	d6,d0
-	RED_OUT	d0,(a2)
-	sub.l	d6,d4
-	RED_OUT	d4,3(a2)
-	move.l	d2,d0
-	add.l	d5,d0
-	RED_OUT	d0,1(a2)
-	sub.l	d5,d2
-	RED_OUT	d2,2(a2)
-.rn:	add.l	a3,a2
-	lea	32(a5),a5
-	dbf	d7,.row
-.x:	movem.l	(sp)+,d2-d7/a2-a3/a5
+.c0:	lsr.b	#1,d7
+	bcs.s	.col
+	bne.s	.cn
 	rts
+.r7:	muls.w	112(a1),d0		; row 7 (seldom), out of the loop
+	move.l	d0,d1
+	muls.l	#-1730,d0
+	add.l	d0,d5
+	muls.l	#-4176,d1
+	add.l	d1,d6
+	bra.s	.r7n
 
 Idct2:
 	movem.l	d2-d7/a2-a3/a5,-(sp)

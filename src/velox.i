@@ -1103,6 +1103,7 @@ g_JLine		rs.l	1		; output: first line of the MCU row,
 g_JLy		rs.l	1		; line in it
 g_JComp		rs.b	4*44		; components (jpeg.s: JC_SIZEOF)
 g_8Off		rs.b	0		; vp8.s: the working memory:
+g_8FTab		rs.l	1		; loop filter tables (FilterTabs)
 g_8Proba	rs.l	1		; token probabilities [4][8][3][11]
 g_8Coef		rs.l	1		; coefficients of a macroblock
 g_8WB		rs.l	1		; the work block
@@ -1169,7 +1170,6 @@ g_8FHev		rs.l	1		; high edge variance threshold,
 g_8FKind	rs.l	1		; 2: macroblock edge, 1: inner
 g_8FT2		rs.w	1		; 2 * limit + 1
 	RSALIGN
-g_8FTabOk	rs.l	1		; g_8FTab is made
 g_WAlph		rs.l	1		; webp.s: the ALPH chunk,
 g_WAlphLen	rs.l	1		; its length
 g_WArgb		rs.l	1		; its pixels when lossless
@@ -1250,7 +1250,6 @@ g_ScrollPend	rs.l	1		; gui.s: a scroller move to show: top + 1
 g_PfPtr		rs.l	1		; ... or from here
 g_LinkUrl	rs.b	URL_MAX
 ; (large arrays last: the rest stays in reach of 16-bit offsets)
-g_8FTab		rs.w	4312		; vp8.s: the loop filter's tables
 g_BandsNew	rs.l	BANDS_MAX	; ... and of the runs now
 g_Vis		rs.l	VIS_MAX		; indexes of the runs being painted
 g_GifPal	rs.l	256		; colour table, as ARGB

@@ -29,6 +29,28 @@ WB_V		equ	27*BPS+8	; of V
 WB_SIZE		equ	35*BPS
 CLIP_0		equ	288		; g_8Clip: 0 at this byte (-288..735)
 
+; the loop filter's tables (FilterTabs, at g_8FTab): records of 8 bytes
+; for v = -FT1_N .. FT1_N-1 (Edge's a6: v = 0), then for -FT2_N ..
+; FT2_N-1.  Edge looks them up with (a6,dN.w*8): a brief index, and
+; a long is one access.  A difference of pixels is -255..255; when an
+; edge is filtered, 4 |q0 - p0| + |p1 - q1| <= thresh2 <= 2 * (3 * 63 +
+; 4) + 1 = 387, so |q0 - p0| <= 96 and 3 (q0 - p0) + sclip1(p1 - q1)
+; is -322..322.
+FT1_N		equ	288
+T_ABS		equ	0		; |v|
+T_C1		equ	2		; v clipped to 0..255 (v = -27..282)
+T_A12		equ	4		; 4 taps (v = q0 - p0): sclip2((3v + 4)
+					; >> 3) (high word), sclip2((3v + 3) >> 3)
+FT2_N		equ	328
+FT2		equ	FT1_N*8+FT2_N*8	; (from v = 0 of the first)
+T_SC1		equ	FT2		; v clipped to -128..127
+T_F2		equ	FT2+2		; 2 taps: sclip2((v + 4) >> 3) << 8 |
+					; sclip2((v + 3) >> 3) (bytes)
+T_W		equ	FT2+4		; 6 taps, a = sclip1(v): (27a + 63) >> 7
+					; (high word), (18a + 63) >> 7 << 8 |
+					; (9a + 63) >> 7 (bytes)
+FT_SIZE		equ	(FT1_N+FT2_N)*16
+
 ; a bool decoder's state (when not in the registers)
 	RSRESET
 bd_Value	rs.l	1
@@ -153,8 +175,9 @@ Vp8Decode:
 	rts
 
 ;--------------------------------------------------------------------
-; Memory - the working memory: probabilities, coefficients, work
-; block, top samples, contexts, filter info, the planes
+; Memory - the working memory: loop filter tables, probabilities,
+; coefficients, work block, top samples, contexts, filter info, the
+; planes
 ; Out: d0 = 0 if there is none (CCR set)
 ;--------------------------------------------------------------------
 Memory:
@@ -174,6 +197,8 @@ Memory:
 	move.l	d2,g_8US(a4)
 	lea	g_8Off(a4),a0		; offsets: d5 = running size
 	moveq	#0,d5
+	move.l	d5,(a0)+		; loop filter tables
+	move.l	#FT_SIZE,d5
 	move.l	d5,(a0)+		; probabilities: 1056
 	add.l	#1056,d5
 	move.l	d5,(a0)+		; coefficients: 384 words
@@ -192,6 +217,8 @@ Memory:
 	move.l	d0,d1
 	mulu.w	#10,d1
 	add.l	d1,d5
+	addq.l	#2,d5			; (to a long: the planes too)
+	and.w	#-4,d5
 	move.l	d5,(a0)+		; filter info: 4 a macroblock
 	move.l	d0,d1
 	mulu.l	g_8MbH(a4),d1
@@ -219,7 +246,7 @@ Memory:
 	move.l	d0,g_8Work(a4)
 	beq.s	.x
 	lea	g_8Off(a4),a0		; offsets to pointers
-	moveq	#12-1,d1
+	moveq	#13-1,d1
 .p:	add.l	d0,(a0)+
 	dbf	d1,.p
 	; the top row of the first macroblock row: 127 (and its top left,
@@ -1961,30 +1988,6 @@ Filter:
 	bsr	Edge
 .v1:	rts
 
-; loop filter tables (FilterTabs): word tables, offsets of their centre
-TAB_AB		equ	255*2			; |v|, v = -255..255
-TAB_SC1		equ	511*2+896*2		; clip -128..127 of -896..895
-TAB_SC2		equ	(511+1792)*2+112*2	; clip -16..15 of -112..112
-TAB_C1		equ	(511+1792+225)*2+64*2	; clip 0..255 of -64..319
-TAB_27		equ	(511+1792+225+384)*2+128*2	; (27a + 63) >> 7
-TAB_18		equ	TAB_27+256*2		; (18a + 63) >> 7
-TAB_9		equ	TAB_18+256*2		; (9a + 63) >> 7
-TAB_A12		equ	TAB_9+128*2+255*2	; 4 taps, v = q0 - p0 = -255..255:
-						; sclip2((3v + 4) >> 3) << 8 |
-						; sclip2((3v + 3) >> 3) (bytes)
-TAB_END		equ	TAB_A12+256*2
-R_SC1		equ	TAB_SC1-TAB_AB		; (from the |v| table)
-R_SC2		equ	TAB_SC2-TAB_AB
-R_C1		equ	TAB_C1-TAB_AB
-R_27		equ	TAB_27-TAB_AB
-R_18		equ	TAB_18-TAB_AB
-R_9		equ	TAB_9-TAB_AB
-R_A12		equ	TAB_A12-TAB_AB
-	IFGT	TAB_END-4312*2
-	FAIL	g_8FTab is too small
-	ENDC
-
-
 ;--------------------------------------------------------------------
 ; Edge - filter d1 edges of d0 pixels, the first at a0 (q0 of its
 ; first pixel), the others a1 apart: g_8FH = step across them, g_8FV
@@ -1993,20 +1996,22 @@ R_A12		equ	TAB_A12-TAB_AB
 ; 1 (4 taps inside); the simple filter (2 taps) if g_8FType = 1.
 ; libwebp's filters, with its tables (FilterTabs).  A small loop for
 ; each kind and direction: on vertical edges (across: 1 byte) the taps
-; are at -4..3(a0), a1 = I, a2 = 2I, a5 = thresh2, d6 = count; on
-; horizontal ones a1 = p3, p2 = (a1,s), p1 = (a1,2s), a2 = p0, q3 =
-; (a2,4s), q1 = (a0,s), q2 = (a0,2s), a3 = I, a5 = 2I, d6 = count << 16
-; | s.  |x| <= I is x + I <= 2I, unsigned.  d0-d5 hold bytes in words
-; (the high bytes stay 0).  On the stack: the edges left, what takes
-; the pointers from the end of an edge to the next, d6 and d4 at the
-; start of one.
+; are at -4..3(a0), read as 2 longs (a0 is at a long boundary; d0
+; and d2 keep p3 p2 and q2 q3 in their high words), a1 = I, a2 = 2I,
+; a5 = thresh2, d6 = count; on horizontal ones a1 = p3, p2 = (a1,s),
+; p1 = (a1,2s), a2 = p0, q3 = (a2,4s), q1 = (a0,s), q2 = (a0,2s), a3 =
+; I, a5 = 2I, d6 = count << 16 | s.  |x| <= I is x + I <= 2I,
+; unsigned.  d0-d5 hold bytes in words (the high bytes stay 0).  On
+; the stack: the edges left, what takes the pointers from the end of
+; an edge to the next, d6 and d4 at the start of one.
 ;--------------------------------------------------------------------
 Edge:
 	movem.l	d2-d7/a2-a3/a5-a6,-(sp)
 	lea	-16(sp),sp
 	move.l	d1,(sp)
 	move.l	a1,4(sp)
-	lea	g_8FTab+TAB_AB(a4),a6
+	move.l	g_8FTab(a4),a6
+	lea	FT1_N*8(a6),a6
 	move.l	d0,d7			; d7 = pixels - 1
 	subq.l	#1,d7
 	move.l	g_8FT(a4),d0		; thresh2 = 2 * limit + 1
@@ -2077,34 +2082,36 @@ Edge:
 .sv4:	add.l	a3,a0			; (not filtered)
 	dbf	d6,.pv4
 	bra	.nextv
-.pv4:	move.w	-2(a0),d0		; p1 p0
+.pv4:	move.l	-4(a0),d0		; p3 p2 p1 p0
 	move.b	d0,d1			; p0
-	lsr.w	#8,d0			; p1
-	move.w	(a0),d2			; q0 q1
+	lsr.w	#8,d0			; p1 (p3 p2 in the high word)
+	move.l	(a0),d2			; q0 q1 q2 q3
+	swap	d2
 	move.b	d2,d3			; q1
-	lsr.w	#8,d2			; q0
+	lsr.w	#8,d2			; q0 (q2 q3 in the high word)
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	add.w	d4,d4
 	add.w	d4,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	(a6,d7.w*2),d4
+	add.w	T_ABS(a6,d7.w*8),d4
 	cmp.w	a5,d4
 	bhi	.sv4
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	move.w	d3,d7
 	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
+	move.w	T_ABS(a6,d7.w*8),d7
 	cmp.w	d7,d4
 	bhs.s	.mv4
 	move.w	d7,d4
 .mv4:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.sv4
-	move.w	-4(a0),d7		; p3 p2
+	move.l	d0,d7			; p3 p2
+	swap	d7
 	move.b	d7,d5			; p2
 	lsr.w	#8,d7			; |p3 - p2|
 	sub.w	d5,d7
@@ -2116,7 +2123,8 @@ Edge:
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv4
-	move.w	2(a0),d7		; q2 q3
+	move.l	d2,d7			; q2 q3
+	swap	d7
 	move.w	d7,d5			; q2 (kept in d5)
 	lsr.w	#8,d5
 	and.w	#$ff,d7			; |q3 - q2|
@@ -2131,22 +2139,20 @@ Edge:
 	bhi	.sv4
 	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.tv4
-	move.w	d2,d4			; 4 taps: a1 = sclip2((3 (q0 - p0)
-	sub.w	d1,d4			; + 4) >> 3) (high byte), a2 that
-	move.w	R_A12(a6,d4.w*2),d4	; of + 3 (low byte)
-	move.b	d4,d7
-	ext.w	d7			; a2
-	asr.w	#8,d4			; a1
-	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1	; p0 + a2
+	move.w	d2,d4			; 4 taps: a1 (high word) and a2 of
+	sub.w	d1,d4			; 3 (q0 - p0)
+	move.l	T_A12(a6,d4.w*8),d4
+	add.w	d4,d1
+	move.w	T_C1(a6,d1.w*8),d1	; p0 + a2
+	swap	d4
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2	; q0 - a1
+	move.w	T_C1(a6,d2.w*8),d2	; q0 - a1
 	addq.w	#1,d4			; a3 = (a1 + 1) >> 1
 	asr.w	#1,d4
 	add.w	d4,d0
-	move.w	R_C1(a6,d0.w*2),d0	; p1 + a3
+	move.w	T_C1(a6,d0.w*8),d0	; p1 + a3
 	sub.w	d4,d3
-	move.w	R_C1(a6,d3.w*2),d3	; q1 - a3
+	move.w	T_C1(a6,d3.w*8),d3	; q1 - a3
 	lsl.w	#8,d0
 	move.b	d1,d0
 	move.w	d0,-2(a0)
@@ -2164,52 +2170,51 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1 = sclip2((a + 4) >> 3)
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2 = sclip2((a + 3) >> 3)
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.w	T_F2(a6,d4.w*8),d4	; a1 (high byte), a2
+	move.b	d4,d7
+	ext.w	d7			; a2 = sclip2((a + 3) >> 3)
+	asr.w	#8,d4			; a1 = sclip2((a + 4) >> 3)
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
+	move.w	T_C1(a6,d1.w*8),d1
 	move.b	d1,-1(a0)		; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
+	move.w	T_C1(a6,d2.w*8),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nv4
 .sv6:	add.l	a3,a0			; (not filtered)
 	dbf	d6,.pv6
 	bra	.nextv
-.pv6:	move.w	-2(a0),d0		; p1 p0
+.pv6:	move.l	-4(a0),d0		; p3 p2 p1 p0
 	move.b	d0,d1			; p0
-	lsr.w	#8,d0			; p1
-	move.w	(a0),d2			; q0 q1
+	lsr.w	#8,d0			; p1 (p3 p2 in the high word)
+	move.l	(a0),d2			; q0 q1 q2 q3
+	swap	d2
 	move.b	d2,d3			; q1
-	lsr.w	#8,d2			; q0
+	lsr.w	#8,d2			; q0 (q2 q3 in the high word)
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	add.w	d4,d4
 	add.w	d4,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	(a6,d7.w*2),d4
+	add.w	T_ABS(a6,d7.w*8),d4
 	cmp.w	a5,d4
 	bhi	.sv6
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	move.w	d3,d7
 	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
+	move.w	T_ABS(a6,d7.w*8),d7
 	cmp.w	d7,d4
 	bhs.s	.mv6
 	move.w	d7,d4
 .mv6:	cmp.w	a1,d4			; <= ilevel, as |p2 - p1| ...
 	bhi	.sv6
-	move.w	-4(a0),d7		; p3 p2
+	move.l	d0,d7			; p3 p2
+	swap	d7
 	move.b	d7,d5			; p2
 	lsr.w	#8,d7			; |p3 - p2|
 	sub.w	d5,d7
@@ -2221,7 +2226,8 @@ Edge:
 	add.w	a1,d7
 	cmp.w	a2,d7
 	bhi	.sv6
-	move.w	2(a0),d7		; q2 q3
+	move.l	d2,d7			; q2 q3
+	swap	d7
 	move.w	d7,d5			; q2 (kept in d5)
 	lsr.w	#8,d5
 	and.w	#$ff,d7			; |q3 - q2|
@@ -2243,31 +2249,33 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	R_SC1(a6,d4.w*2),d4	; a
-	move.w	R_27(a6,d4.w*2),d7	; p0 + a1, q0 - a1
-	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
-	sub.w	d7,d2
-	move.w	R_C1(a6,d2.w*2),d2
-	move.w	R_18(a6,d4.w*2),d7	; p1 + a2, q1 - a2
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.l	T_W(a6,d4.w*8),d7	; a1 (high word), a2 (byte), a3 of a
+	move.b	d7,d4
+	ext.w	d4			; a3
+	asr.w	#8,d7			; p1 + a2, q1 - a2
 	add.w	d7,d0
-	move.w	R_C1(a6,d0.w*2),d0
+	move.w	T_C1(a6,d0.w*8),d0
 	sub.w	d7,d3
-	move.w	R_C1(a6,d3.w*2),d3
+	move.w	T_C1(a6,d3.w*8),d3
+	swap	d7			; p0 + a1, q0 - a1
+	add.w	d7,d1
+	move.w	T_C1(a6,d1.w*8),d1
+	sub.w	d7,d2
+	move.w	T_C1(a6,d2.w*8),d2
 	lsl.w	#8,d0
 	move.b	d1,d0
 	move.w	d0,-2(a0)
 	lsl.w	#8,d2
 	move.b	d3,d2
 	move.w	d2,(a0)
-	move.w	R_9(a6,d4.w*2),d7	; q2 - a3, p2 + a3
-	sub.w	d7,d5
-	move.w	R_C1(a6,d5.w*2),d5
+	sub.w	d4,d5			; q2 - a3, p2 + a3
+	move.w	T_C1(a6,d5.w*8),d5
 	move.b	d5,2(a0)
-	move.b	-3(a0),d5
-	add.w	d7,d5
-	move.w	R_C1(a6,d5.w*2),d5
+	swap	d0
+	move.b	d0,d5			; (p2)
+	add.w	d4,d5
+	move.w	T_C1(a6,d5.w*8),d5
 	move.b	d5,-3(a0)
 .nv6:	add.l	a3,a0
 	dbf	d6,.pv6
@@ -2280,19 +2288,16 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1 = sclip2((a + 4) >> 3)
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2 = sclip2((a + 3) >> 3)
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.w	T_F2(a6,d4.w*8),d4	; a1 (high byte), a2
+	move.b	d4,d7
+	ext.w	d7			; a2 = sclip2((a + 3) >> 3)
+	asr.w	#8,d4			; a1 = sclip2((a + 4) >> 3)
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
+	move.w	T_C1(a6,d1.w*8),d1
 	move.b	d1,-1(a0)		; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
+	move.w	T_C1(a6,d2.w*8),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nv6
 .pvs:	move.w	-2(a0),d0		; p1 p0
@@ -2303,12 +2308,12 @@ Edge:
 	lsr.w	#8,d2			; q0
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	add.w	d4,d4
 	add.w	d4,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	(a6,d7.w*2),d4
+	add.w	T_ABS(a6,d7.w*8),d4
 	cmp.w	a5,d4
 	bhi	.nvs
 	move.w	d2,d4			; 2 taps: a = 3 (q0 - p0) + sclip1(p1 - q1)
@@ -2318,72 +2323,63 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1 = sclip2((a + 4) >> 3)
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2 = sclip2((a + 3) >> 3)
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.w	T_F2(a6,d4.w*8),d4	; a1 (high byte), a2
+	move.b	d4,d7
+	ext.w	d7			; a2 = sclip2((a + 3) >> 3)
+	asr.w	#8,d4			; a1 = sclip2((a + 4) >> 3)
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
+	move.w	T_C1(a6,d1.w*8),d1
 	move.b	d1,-1(a0)		; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
+	move.w	T_C1(a6,d2.w*8),d2
 	move.b	d2,(a0)		; q0 - a1
 .nvs:	add.l	a3,a0
 	dbf	d6,.pvs
 	bra	.nextv
-.sh4:	addq.l	#1,a0			; (not filtered)
-	addq.l	#1,a1
-	addq.l	#1,a2
-	sub.l	#$10000,d6
-	bcc	.ph4
-	bra	.nexth
 .ph4:	move.b	(a1,d6.w*2),d0		; p1
 	move.b	(a2),d1		; p0
 	move.b	(a0),d2		; q0
 	move.b	(a0,d6.w),d3		; q1
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	add.w	d4,d4
 	add.w	d4,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	(a6,d7.w*2),d4
+	add.w	T_ABS(a6,d7.w*8),d4
 	cmp.w	g_8FT2(a4),d4
-	bhi	.sh4
+	bhi	.nh4
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	move.w	d3,d7
 	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
+	move.w	T_ABS(a6,d7.w*8),d7
 	cmp.w	d7,d4
 	bhs.s	.mh4
 	move.w	d7,d4
 .mh4:	cmp.w	a3,d4			; <= ilevel, as |p2 - p1| ...
-	bhi	.sh4
+	bhi	.nh4
 	move.b	(a1,d6.w),d5		; p2
 	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.sh4
+	bhi	.nh4
 	moveq	#0,d7			; |p3 - p2|
 	move.b	(a1),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.sh4
+	bhi	.nh4
 	move.b	(a0,d6.w*2),d5		; q2 (kept in d5): |q2 - q1|
 	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.sh4
+	bhi	.nh4
 	moveq	#0,d7			; |q3 - q2|
 	move.b	(a2,d6.w*4),d7
 	sub.w	d5,d7
@@ -2392,25 +2388,23 @@ Edge:
 	bhi	.nh4
 	cmp.w	g_8FHev+2(a4),d4	; high edge variance: 2 taps
 	bhi	.th4
-	move.w	d2,d4			; 4 taps: a1 = sclip2((3 (q0 - p0)
-	sub.w	d1,d4			; + 4) >> 3) (high byte), a2 that
-	move.w	R_A12(a6,d4.w*2),d4	; of + 3 (low byte)
-	move.b	d4,d7
-	ext.w	d7			; a2
-	asr.w	#8,d4			; a1
-	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
-	move.b	d1,(a2)		; p0 + a2
+	move.w	d2,d4			; 4 taps: a1 (high word) and a2 of
+	sub.w	d1,d4			; 3 (q0 - p0)
+	move.l	T_A12(a6,d4.w*8),d4
+	add.w	d4,d1
+	move.w	T_C1(a6,d1.w*8),d1
+	move.b	d1,(a2)			; p0 + a2
+	swap	d4
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
-	move.b	d2,(a0)		; q0 - a1
+	move.w	T_C1(a6,d2.w*8),d2
+	move.b	d2,(a0)			; q0 - a1
 	addq.w	#1,d4			; a3 = (a1 + 1) >> 1
 	asr.w	#1,d4
 	add.w	d4,d0
-	move.w	R_C1(a6,d0.w*2),d0
+	move.w	T_C1(a6,d0.w*8),d0
 	move.b	d0,(a1,d6.w*2)		; p1 + a3
 	sub.w	d4,d3
-	move.w	R_C1(a6,d3.w*2),d3
+	move.w	T_C1(a6,d3.w*8),d3
 	move.b	d3,(a0,d6.w)		; q1 - a3
 .nh4:	addq.l	#1,a0
 	addq.l	#1,a1
@@ -2426,70 +2420,61 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1 = sclip2((a + 4) >> 3)
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2 = sclip2((a + 3) >> 3)
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.w	T_F2(a6,d4.w*8),d4	; a1 (high byte), a2
+	move.b	d4,d7
+	ext.w	d7			; a2 = sclip2((a + 3) >> 3)
+	asr.w	#8,d4			; a1 = sclip2((a + 4) >> 3)
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
+	move.w	T_C1(a6,d1.w*8),d1
 	move.b	d1,(a2)		; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
+	move.w	T_C1(a6,d2.w*8),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nh4
-.sh6:	addq.l	#1,a0			; (not filtered)
-	addq.l	#1,a1
-	addq.l	#1,a2
-	sub.l	#$10000,d6
-	bcc	.ph6
-	bra	.nexth
 .ph6:	move.b	(a1,d6.w*2),d0		; p1
 	move.b	(a2),d1		; p0
 	move.b	(a0),d2		; q0
 	move.b	(a0,d6.w),d3		; q1
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	add.w	d4,d4
 	add.w	d4,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	(a6,d7.w*2),d4
+	add.w	T_ABS(a6,d7.w*8),d4
 	cmp.w	g_8FT2(a4),d4
-	bhi	.sh6
+	bhi	.nh6
 	move.w	d0,d4			; d4 = max(|p1 - p0|, |q1 - q0|)
 	sub.w	d1,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	move.w	d3,d7
 	sub.w	d2,d7
-	move.w	(a6,d7.w*2),d7
+	move.w	T_ABS(a6,d7.w*8),d7
 	cmp.w	d7,d4
 	bhs.s	.mh6
 	move.w	d7,d4
 .mh6:	cmp.w	a3,d4			; <= ilevel, as |p2 - p1| ...
-	bhi	.sh6
+	bhi	.nh6
 	move.b	(a1,d6.w),d5		; p2
 	move.w	d5,d7
 	sub.w	d0,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.sh6
+	bhi	.nh6
 	moveq	#0,d7			; |p3 - p2|
 	move.b	(a1),d7
 	sub.w	d5,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.sh6
+	bhi	.nh6
 	move.b	(a0,d6.w*2),d5		; q2 (kept in d5): |q2 - q1|
 	move.w	d5,d7
 	sub.w	d3,d7
 	add.w	a3,d7
 	cmp.w	a5,d7
-	bhi	.sh6
+	bhi	.nh6
 	moveq	#0,d7			; |q3 - q2|
 	move.b	(a2,d6.w*4),d7
 	sub.w	d5,d7
@@ -2505,29 +2490,30 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	R_SC1(a6,d4.w*2),d4	; a
-	move.w	R_27(a6,d4.w*2),d7	; p0 + a1, q0 - a1
-	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
-	move.b	d1,(a2)
-	sub.w	d7,d2
-	move.w	R_C1(a6,d2.w*2),d2
-	move.b	d2,(a0)
-	move.w	R_18(a6,d4.w*2),d7	; p1 + a2, q1 - a2
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.l	T_W(a6,d4.w*8),d7	; a1 (high word), a2 (byte), a3 of a
+	move.b	d7,d4
+	ext.w	d4			; a3
+	asr.w	#8,d7			; p1 + a2, q1 - a2
 	add.w	d7,d0
-	move.w	R_C1(a6,d0.w*2),d0
+	move.w	T_C1(a6,d0.w*8),d0
 	move.b	d0,(a1,d6.w*2)
 	sub.w	d7,d3
-	move.w	R_C1(a6,d3.w*2),d3
+	move.w	T_C1(a6,d3.w*8),d3
 	move.b	d3,(a0,d6.w)
-	move.w	R_9(a6,d4.w*2),d7	; q2 - a3, p2 + a3
-	sub.w	d7,d5
-	move.w	R_C1(a6,d5.w*2),d5
+	swap	d7			; p0 + a1, q0 - a1
+	add.w	d7,d1
+	move.w	T_C1(a6,d1.w*8),d1
+	move.b	d1,(a2)
+	sub.w	d7,d2
+	move.w	T_C1(a6,d2.w*8),d2
+	move.b	d2,(a0)
+	sub.w	d4,d5			; q2 - a3, p2 + a3
+	move.w	T_C1(a6,d5.w*8),d5
 	move.b	d5,(a0,d6.w*2)
 	move.b	(a1,d6.w),d5
-	add.w	d7,d5
-	move.w	R_C1(a6,d5.w*2),d5
+	add.w	d4,d5
+	move.w	T_C1(a6,d5.w*8),d5
 	move.b	d5,(a1,d6.w)
 .nh6:	addq.l	#1,a0
 	addq.l	#1,a1
@@ -2543,19 +2529,16 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1 = sclip2((a + 4) >> 3)
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2 = sclip2((a + 3) >> 3)
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.w	T_F2(a6,d4.w*8),d4	; a1 (high byte), a2
+	move.b	d4,d7
+	ext.w	d7			; a2 = sclip2((a + 3) >> 3)
+	asr.w	#8,d4			; a1 = sclip2((a + 4) >> 3)
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
+	move.w	T_C1(a6,d1.w*8),d1
 	move.b	d1,(a2)		; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
+	move.w	T_C1(a6,d2.w*8),d2
 	move.b	d2,(a0)		; q0 - a1
 	bra	.nh6
 .phs:	move.b	(a1,d6.w*2),d0		; p1
@@ -2564,12 +2547,12 @@ Edge:
 	move.b	(a0,d6.w),d3		; q1
 	move.w	d1,d4			; 4 |p0 - q0| + |p1 - q1| <= thresh2
 	sub.w	d2,d4
-	move.w	(a6,d4.w*2),d4
+	move.w	T_ABS(a6,d4.w*8),d4
 	add.w	d4,d4
 	add.w	d4,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	(a6,d7.w*2),d4
+	add.w	T_ABS(a6,d7.w*8),d4
 	cmp.w	g_8FT2(a4),d4
 	bhi	.nhs
 	move.w	d2,d4			; 2 taps: a = 3 (q0 - p0) + sclip1(p1 - q1)
@@ -2579,19 +2562,16 @@ Edge:
 	add.w	d7,d4
 	move.w	d0,d7
 	sub.w	d3,d7
-	add.w	R_SC1(a6,d7.w*2),d4
-	move.w	d4,d7
-	addq.w	#4,d4
-	asr.w	#3,d4
-	move.w	R_SC2(a6,d4.w*2),d4	; a1 = sclip2((a + 4) >> 3)
-	addq.w	#3,d7
-	asr.w	#3,d7
-	move.w	R_SC2(a6,d7.w*2),d7	; a2 = sclip2((a + 3) >> 3)
+	add.w	T_SC1(a6,d7.w*8),d4
+	move.w	T_F2(a6,d4.w*8),d4	; a1 (high byte), a2
+	move.b	d4,d7
+	ext.w	d7			; a2 = sclip2((a + 3) >> 3)
+	asr.w	#8,d4			; a1 = sclip2((a + 4) >> 3)
 	add.w	d7,d1
-	move.w	R_C1(a6,d1.w*2),d1
+	move.w	T_C1(a6,d1.w*8),d1
 	move.b	d1,(a2)		; p0 + a2
 	sub.w	d4,d2
-	move.w	R_C1(a6,d2.w*2),d2
+	move.w	T_C1(a6,d2.w*8),d2
 	move.b	d2,(a0)		; q0 - a1
 .nhs:	addq.l	#1,a0
 	addq.l	#1,a1
@@ -2604,93 +2584,106 @@ Edge:
 	rts
 
 ;--------------------------------------------------------------------
-; FilterTabs - the loop filter's tables (once)
+; FilterTabs - the loop filter's tables at g_8FTab (FT1_N, FT2_N);
+; where they saturate, copies
 FilterTabs:
-	tst.l	g_8FTabOk(a4)
-	bne	.x
-	movem.l	d2-d4,-(sp)
-	lea	g_8FTab(a4),a0
-	move.l	#-255,d1		; |v|
-.ab:	move.l	d1,d0
-	bpl.s	.ab1
-	neg.l	d0
-.ab1:	move.w	d0,(a0)+
-	addq.l	#1,d1
-	cmp.l	#255,d1
-	ble.s	.ab
-	move.l	#-896,d1		; -128..127
-	moveq	#-128,d2
-	moveq	#127,d3
-	move.l	#895,d0
-	bsr.s	.clip
-	moveq	#-112,d1		; -16..15
-	moveq	#-16,d2
-	moveq	#15,d3
-	moveq	#112,d0
-	bsr.s	.clip
-	moveq	#-64,d1			; 0..255
-	moveq	#0,d2
-	move.l	#255,d3
-	move.l	#319,d0
-	bsr.s	.clip
-	moveq	#27,d2			; (k a + 63) >> 7
-	bsr.s	.mul
-	moveq	#18,d2
-	bsr.s	.mul
-	moveq	#9,d2
-	bsr.s	.mul
-	move.l	#-255,d4		; 4 taps: a1, a2 of v
-.a:	move.l	d4,d2			; 3v
-	add.l	d2,d2
-	add.l	d4,d2
-	moveq	#4,d0
-	add.l	d2,d0
+	movem.l	d2-d6,-(sp)
+	move.l	g_8FTab(a4),a0		; the first: |v| (high word), v
+	move.l	#FT1_N<<16,d0		; clipped to 0..255; v < 0
+	move.w	#FT1_N-1,d1
+.n:	move.l	d0,(a0)
+	addq.l	#8,a0
+	sub.l	#$10000,d0
+	dbf	d1,.n
+	move.w	#256-1,d1		; 0..255
+.p:	move.l	d0,(a0)
+	addq.l	#8,a0
+	add.l	#$10001,d0
+	dbf	d1,.p
+	subq.w	#1,d0			; 256..
+	move.w	#FT1_N-256-1,d1
+.p2:	move.l	d0,(a0)
+	addq.l	#8,a0
+	add.l	#$10000,d0
+	dbf	d1,.p2
+	move.l	g_8FTab(a4),a0		; 4 taps: sclip2((3v + 4) >> 3),
+	addq.l	#T_A12,a0		; sclip2((3v + 3) >> 3) (v < -41:
+	move.l	#$fff0fff0,d0		; -16, v > 38: 15)
+	move.w	#FT1_N-48-1,d1
+	bsr.s	.fill
+	move.w	#-48*3+4,d2		; v = -48..47: 3v + 4
+	moveq	#96-1,d3
+.a:	move.w	d2,d0
 	bsr.s	.s16
-	move.b	d0,d3
-	lsl.w	#8,d3
+	swap	d0
+	move.w	d2,d0
+	subq.w	#1,d0
+	bsr.s	.s16
+	move.l	d0,(a0)
+	addq.l	#8,a0
+	addq.w	#3,d2
+	dbf	d3,.a
+	move.l	#$000f000f,d0
+	move.w	#FT1_N-48-1,d1
+	bsr.s	.fill
+	lea	(FT2_N-128)*8-T_A12(a0),a0	; the second at v = -128
+	move.w	#-128,d4		; v = -128..127: sclip1(v) = v
+	move.w	#-128*27+63,d6		; 27v + 63, 18v + 63, 9v + 63
+	move.w	#-128*18+63,d2
+	move.w	#-128*9+63,d3
+.t2:	move.w	d4,(a0)+
+	moveq	#4,d0			; 2 taps
+	add.w	d4,d0
+	bsr.s	.s16
+	move.b	d0,d5
+	lsl.w	#8,d5
 	moveq	#3,d0
-	add.l	d2,d0
+	add.w	d4,d0
 	bsr.s	.s16
-	move.b	d0,d3
-	move.w	d3,(a0)+
-	addq.l	#1,d4
-	cmp.l	#255,d4
-	ble.s	.a
-	moveq	#1,d0
-	move.l	d0,g_8FTabOk(a4)
-	movem.l	(sp)+,d2-d4
-.x:	rts
-.clip:	move.l	d0,-(sp)		; v = d1 .. (sp): clamp to d2 .. d3
-.cl:	move.l	d1,d0
-	cmp.l	d2,d0
-	bge.s	.c1
-	move.l	d2,d0
-.c1:	cmp.l	d3,d0
-	ble.s	.c2
-	move.l	d3,d0
-.c2:	move.w	d0,(a0)+
-	addq.l	#1,d1
-	cmp.l	(sp),d1
-	ble.s	.cl
-	addq.l	#4,sp
-	rts
-.mul:	move.l	#-128,d1
-.m:	move.l	d1,d0
-	muls.l	d2,d0
-	add.l	#63,d0
-	asr.l	#7,d0
+	move.b	d0,d5
+	move.w	d5,(a0)+
+	move.w	d6,d0			; 6 taps
+	asr.w	#7,d0
 	move.w	d0,(a0)+
-	addq.l	#1,d1
-	cmp.l	#127,d1
-	ble.s	.m
+	move.w	d2,d5
+	asr.w	#7,d5
+	lsl.w	#8,d5
+	move.w	d3,d0
+	asr.w	#7,d0
+	move.b	d0,d5
+	move.w	d5,(a0)+
+	add.w	#27,d6
+	add.w	#18,d2
+	add.w	#9,d3
+	addq.w	#1,d4
+	cmp.w	#128,d4
+	blt.s	.t2
+	move.l	-8(a0),d0		; v > 127: as 127
+	move.l	-4(a0),d1
+	move.w	#FT2_N-128-1,d2
+.hi:	move.l	d0,(a0)+
+	move.l	d1,(a0)+
+	dbf	d2,.hi
+	lea	-FT2_N*8-128*8(a0),a0	; v < -128: as -128
+	move.l	(a0),d0
+	move.l	4(a0),d1
+	move.w	#FT2_N-128-1,d2
+.lo:	move.l	d1,-(a0)
+	move.l	d0,-(a0)
+	dbf	d2,.lo
+	movem.l	(sp)+,d2-d6
 	rts
-.s16:	asr.l	#3,d0			; d0 >> 3 to -16..15
-	cmp.l	#-16,d0
+.fill:	move.l	d0,(a0)			; d1 + 1 records: d0
+	addq.l	#8,a0
+	dbf	d1,.fill
+	rts
+.s16:	asr.w	#3,d0			; d0.w >> 3 to -16..15
+	cmp.w	#-16,d0
 	bge.s	.s1
-	moveq	#-16,d0
-.s1:	cmp.l	#15,d0
+	move.w	#-16,d0
+.s1:	cmp.w	#15,d0
 	ble.s	.s2
-	moveq	#15,d0
+	move.w	#15,d0
 .s2:	rts
 
 ;--------------------------------------------------------------------

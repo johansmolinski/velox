@@ -49,7 +49,11 @@ on a stack of their own in the same process.
 - **Waiting.** Where the loader would wait (`WaitSocket` for a socket,
   the image decoder process), it yields to the event loop instead. The
   loop sleeps in `WaitSelect` on the window, Ctrl-C and the loader's
-  socket or signal, and resumes the loader when that is ready.
+  socket or signal, and resumes the loader when that is ready. Reading
+  (`SockRecv`) first takes what has come already and waits only when
+  nothing has; while data keeps coming, it waits anyway once its time
+  slice (0.1 s) is over, so the same `WaitSelect` lets the other
+  loaders whose data came run too.
 - **Computing.** While it computes, the loader yields whenever a window
   message is waiting (`TaskPoll`; the parser checks every 32 tokens,
   the layout before each element).
@@ -128,9 +132,9 @@ most every 4 times the last layout took (at least 1 s), never within
 Elements keep their computed style (`StyleOf`), so laying out again
 costs much less than the first time.
 
-The first layout of big.html (53 KB, 80 rules) takes 2.8 s on a stock
-A1200 (it took 4.25 s): selectors 0.95 s, declarations 0.5 s, the rest
-(UA styles, measuring text, placing) 1.4 s. Two things made it so:
+The first layout of big.html (53 KB, 80 rules) takes 2.4 s on a stock
+A1200 (it took 4.25 s): selectors 0.83 s, declarations 0.39 s, the rest
+(UA styles, measuring text, placing) 1.2 s. These made it so:
 - **An ancestor filter.** Each element has a 63-bit Bloom filter of
   its tag, id and classes and its ancestors' (`n_Anc`, made once per
   node: nodes never change parent), each rule the bits its descendant
@@ -141,6 +145,17 @@ A1200 (it took 4.25 s): selectors 0.95 s, declarations 0.5 s, the rest
 - **Values parsed once.** Colours and lengths (not % or vw/vh) are
   turned into their value when the style sheet is read (`DeclValue`),
   not for every element.
+- **Attributes by pointer.** The parser points known attribute names
+  into `AttrNames`, so `DomGetAttr` with such a name (`AtId`,
+  `AtClass`...) compares pointers, not strings.
+- **`!important` only where it is.** A rule knows whether its
+  declarations have `!important` ones (`cs_Imp`), and the second pass
+  of the cascade visits only those rules, or none.
+- **Text widths from a table.** Each font and style gets a table of its
+  characters' widths once it has been measured 64 times (`GuiMeasure`),
+  made through `TextLength` itself and used only if `TextLength` of all
+  256 characters together gives the same sum; a word's width is then a
+  short loop, not a call into the ROM.
 
 Host names that were already looked up are cached, because
 `gethostbyname` blocks. What still blocks: DNS for a new host. The TLS
@@ -675,18 +690,18 @@ versions in brackets):
 | GIF              | 2.5 (3.6)    | 1.4 (2.7)  |
 
 The first two are decoded while the page is still being laid out and
-its other images fetched, so their times vary by a second or two from
-run to run (the progressive one took 11.5 to 13.0 s). The same baseline
-JPEG shown at 320 is decoded at 1/2 in 3.8 s (bitmap 0.9 s), and at
-160 it is decoded at 1/4 in 2.4 s (bitmap 0.28 s). The progressive one
-at 160 takes 6.7 s, because all its scans must still be decoded.
+its other images fetched, so their times vary by a few seconds from run
+to run (the baseline one took 9.2 to 12.4 s, the progressive one 11.5
+to 13.0 s). The same baseline JPEG shown at 320 is decoded at 1/2 in 3.4 s (bitmap 0.9 s), and at
+160 it is decoded at 1/4 in 2.2 s (bitmap 0.28 s). The progressive one
+at 160 takes 6.6 s, because all its scans must still be decoded.
 
 `PROFILE=1` with the same command times each stage. What is left, for a
 640x480 image:
 - JPEG: the IDCT takes 2.6 s, mostly in its `muls.l`. Colour
   conversion takes 2.2 s.
 - PNG: Paeth unfiltering takes 5.7 s, inflate 1.2 s.
-- WebP: the loop filter takes 5.8 s, VP8 to RGB 4.4 s, tokens 2.6 s and
+- WebP: the loop filter takes 5.6 s, VP8 to RGB 4.4 s, tokens 2.6 s and
   reconstruction 2.5 s.
 - The bitmap: dithering takes 0.8 s and the chunky-to-planar conversion
   0.5 s.

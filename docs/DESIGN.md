@@ -692,9 +692,10 @@ versions in brackets):
 The first two are decoded while the page is still being laid out and
 its other images fetched, so their times vary by a few seconds from run
 to run (the baseline one took 9.2 to 12.4 s, the progressive one 11.5
-to 13.0 s). The same baseline JPEG shown at 320 is decoded at 1/2 in 3.4 s (bitmap 0.9 s), and at
-160 it is decoded at 1/4 in 2.2 s (bitmap 0.28 s). The progressive one
-at 160 takes 6.6 s, because all its scans must still be decoded.
+to 13.0 s). The same baseline JPEG shown at 320 is decoded at 1/2 in
+3.4 s (bitmap 0.9 s), and at 160 it is decoded at 1/4 in 2.2 s (bitmap
+0.28 s). The progressive one at 160 takes 6.6 s, because all its scans
+must still be decoded.
 
 `PROFILE=1` with the same command times each stage. What is left, for a
 640x480 image:

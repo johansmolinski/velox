@@ -36,7 +36,7 @@ se_Env		rs.l	1		; ... of what was defined before it
 se_Url		rs.l	1		; (after the block)
 SE_SIZEOF	rs.b	0		; the block follows
 
-SH_MAGIC	equ	'VXS2'		; (the block's format: also in the
+SH_MAGIC	equ	'VXS3'		; (the block's format: also in the
 					;  disk cache's key, ShKey)
 	RSRESET				; a block
 sh_Magic	rs.l	1

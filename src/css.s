@@ -2456,7 +2456,11 @@ AddRule:
 	move.l	d2,cs_Spec(a2)
 	move.w	g_CssMqMin(a4),cs_MqMin(a2)
 	move.w	g_CssMqMax(a4),cs_MqMax(a2)
-	move.l	g_CssPseudo(a4),cs_Pseudo(a2)	; (::before, ::after)
+	move.b	g_CssPseudo+3(a4),cs_Pseudo(a2)	; (::before, ::after)
+	clr.w	cs_Pad(a2)
+	move.l	d3,a0			; !important declarations? (CssApply)
+	bsr	DeclsImp
+	move.b	d0,cs_Imp(a2)
 	move.l	a3,a0			; what its ancestors must have
 	bsr	RuleAnc
 	movem.l	d0-d1,cs_Anc(a2)
@@ -2752,8 +2756,11 @@ CssApply:
 	lea	8(a2),a0
 	bra.s	.re
 .rl:	move.l	(a0)+,a1
-	tst.l	cs_Pseudo(a1)		; (::before, ::after: not its own)
-	bne.s	.re
+	move.w	cs_Pseudo(a1),d0	; (cs_Pseudo, cs_Imp)
+	cmp.w	#1,d0			; ::before, ::after: not its own
+	bhi.s	.re
+	cmp.w	d2,d0			; pass 1: those with !important
+	blo.s	.re
 	move.l	a0,-(sp)
 	move.l	cs_Base(a1),g_CssBase(a4)	; (for url())
 	move.l	cs_Decls(a1),a0
@@ -2770,9 +2777,13 @@ CssApply:
 	moveq	#-1,d0			; both importances
 	move.l	a3,a1
 	bsr	ApplyDecls
-.noin:	moveq	#1,d2
+.noin:	btst	#2,3(a2)		; rules with !important?
+	beq.s	.fin
+	move.l	g_CssBase(a4),-(sp)	; (as the normal rules leave it)
+	moveq	#1,d2
 	bra.s	.pass
-.done:	bsr	FinishBox
+.done:	move.l	(sp)+,g_CssBase(a4)
+.fin:	bsr	FinishBox
 	move.l	g_CssHidden(a4),d0	; position: absolute and off screen,
 	btst	#0,d0			; clipped away, 1x1 or opacity: 0:
 	beq.s	.x			; hidden (the "visually hidden"
@@ -2895,8 +2906,10 @@ PseudoApply:
 	lea	8(a2),a0
 	bra.s	.re
 .rl:	move.l	(a0)+,a1
-	cmp.l	cs_Pseudo(a1),d4	; (its rules only)
+	cmp.b	cs_Pseudo(a1),d4	; (its rules only)
 	bne.s	.re
+	cmp.b	cs_Imp(a1),d2		; (pass 1: those with !important)
+	bhi.s	.re
 	move.l	a0,-(sp)
 	move.l	cs_Base(a1),g_CssBase(a4)
 	move.l	cs_Decls(a1),a0
@@ -2905,10 +2918,15 @@ PseudoApply:
 	bsr	ApplyDecls
 	move.l	(sp)+,a0
 .re:	dbf	d3,.rl
-	addq.l	#1,d2
-	cmp.l	#2,d2
-	blo.s	.pass
-	bsr	FinishBox
+	tst.l	d2
+	bne.s	.done
+	btst	#2,3(a2)		; rules with !important?
+	beq.s	.fin
+	move.l	g_CssBase(a4),-(sp)	; (as the normal rules leave it)
+	moveq	#1,d2
+	bra.s	.pass
+.done:	move.l	(sp)+,g_CssBase(a4)
+.fin:	bsr	FinishBox
 	cmp.b	#DISP_NONE,st_Display(a3)
 	beq.s	.no
 	move.l	st_Content(a3),d0
@@ -3246,8 +3264,8 @@ SideOffs:	dc.w	st_MTop,st_MRight,st_MBottom,st_MLeft
 ; CssMatch - find the rules for an element
 ; In:  a0 = element
 ; Out: d0 = MatchList (page pool): count.w, pseudo.w (bit 0: rules for
-;      its ::before, 1: ::after), inline decls.l, rule pointers in
-;      cascade order
+;      its ::before, 1: ::after, 2: rules with !important), inline
+;      decls.l, rule pointers in cascade order
 ;--------------------------------------------------------------------
 CssMatch:
 	movem.l	d2-d5/a2-a3/a5,-(sp)
@@ -3379,13 +3397,15 @@ CssMatch:
 	move.l	d4,4(a0)
 	lea	8(a0),a1
 	lea	g_CssMatch(a4),a2
-	moveq	#0,d1			; (pseudo.w: 1 ::before, 2 ::after rules)
-	bra.s	.ce
+	moveq	#0,d1			; (pseudo.w: 1 ::before, 2 ::after rules,
+	bra.s	.ce			;  4 rules with !important)
 .c:	move.l	(a2)+,a3
 	move.l	a3,(a1)+
-	move.l	cs_Pseudo(a3),d3
+	move.b	cs_Pseudo(a3),d3
+	bset	d3,d1			; (bit 0, the element's: dropped)
+	tst.b	cs_Imp(a3)
 	beq.s	.ce
-	bset	d3,d1
+	bset	#3,d1
 .ce:	dbf	d2,.c
 	lsr.w	#1,d1
 	move.w	d1,2(a0)
@@ -3756,6 +3776,26 @@ EndsWith:
 	bmi.s	.no
 	add.l	d1,a0
 	bra	StrEqual
+.no:	moveq	#0,d0
+	rts
+
+; DeclsImp - (AddRule) has declaration list a0 !important ones?
+; Out: d0 = 1 if so, else 0
+DeclsImp:
+.l:	tst.b	(a0)+			; property (0: the end)
+	beq.s	.no
+	move.b	(a0)+,d0		; 1: important, 2: a 4-byte value
+	lsr.b	#1,d0
+	bcs.s	.yes
+	lsr.b	#1,d0
+	bcc.s	.s
+	addq.l	#4,a0
+	bra.s	.l
+.s:	tst.b	(a0)+
+	bne.s	.s
+	bra.s	.l
+.yes:	moveq	#1,d0
+	rts
 .no:	moveq	#0,d0
 	rts
 

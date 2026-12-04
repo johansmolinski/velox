@@ -395,7 +395,10 @@ cs_MqMax	rs.w	1
 cs_Base		rs.l	1		; URL its sheet came from, 0: the page
 cs_Anc		rs.l	2		; what the element's ancestors must have
 					; (descendant / child compounds: n_Anc bits)
-cs_Pseudo	rs.l	1		; 1 ::before, 2 ::after, 0 the element
+cs_Pseudo	rs.b	1		; 1 ::before, 2 ::after, 0 the element
+cs_Imp		rs.b	1		; 1: its declarations have !important
+					; ones (CssApply reads both as a word)
+cs_Pad		rs.b	2
 CS_SIZEOF	rs.b	0
 
 VAR_BUCKETS	equ	256		; custom properties (css.s g_CssVars)

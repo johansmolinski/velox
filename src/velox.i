@@ -1202,6 +1202,10 @@ g_DecT1		rs.l	1		; was decoded)
 g_PalReady	rs.l	1		; picbm.s: the colour cube is there
 g_PalLevels	rs.l	1		; levels of each colour
 g_PalCount	rs.l	1		; pens obtained
+g_PalMap	rs.l	1		; dithered index -> pen (words): g_CubeW,
+					; or the screen's colours (PalScreen)
+g_PalN		rs.l	1		; colours in g_PalList (PalScreen)
+g_PalXCount	rs.l	1		; pens in g_PalExtra
 g_PalDepth	rs.l	1		; of the screen
 g_PalFriend	rs.l	1		; the screen's bitmap
 g_CgxBase	rs.l	1		; cybergraphics.library (true colour)
@@ -1223,6 +1227,9 @@ g_DecLock	rs.l	1		; the decoder's: tab's tb_Id, -1 a stopped
 					; load's (img.s DecLock), 0 free
 g_PbmRP		rs.b	rp_SIZEOF	; RastPort on the bitmap
 g_Cube		rs.b	216		; the pens of the colour cube
+g_PalExtra	rs.b	256		; the screen's pens shared too (PalScreen)
+g_CubeW		rs.w	216		; g_Cube's pens as words (g_PalMap)
+g_PalList	rs.l	256		; the colours dithered to: pen << 24 | RGB
 g_StripBM	rs.l	1		; off-screen strip for painting
 g_StripLI	rs.l	1		; its LayerInfo
 g_StripLayer	rs.l	1		; its layer (0: no strip)
@@ -1254,7 +1261,7 @@ g_BandsNew	rs.l	BANDS_MAX	; ... and of the runs now
 g_Vis		rs.l	VIS_MAX		; indexes of the runs being painted
 g_GifPal	rs.l	256		; colour table, as ARGB
 g_GifGPal	rs.l	256		; ... the global one
-g_DitTab	rs.b	3*5*4*256	; dither tables (picbm.s)
+g_DitTab	rs.w	3*5*4*256	; dither tables (picbm.s)
 g_C2pLo		rs.l	256		; c2p: a pen's bits, planes 0-3,
 g_C2pHi		rs.l	256		; ... 4-7 (just after)
 g_WidthTab	rs.l	WT_SLOTS	; per font | soft & 7 << 4: its widths (gui.s)

@@ -565,7 +565,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 | gif.s png.s jpeg.s webp.s vp8.s vp8l.s inflate.s | the decoders     |
 | svg.s       | SVG images: drawn (filled, stroked) at the size shown            |
 | ico.s       | ICO images (favicons)                                           |
-| picbm.s     | decoded images to bitmaps: colour cube, dither, mask            |
+| picbm.s     | decoded images to bitmaps: colour cube or the screen's colours, dither, mask |
 | gui.s       | window, gadgets, menus, painting, events                        |
 | find.s      | find in page                                                    |
 | sel.s       | selecting text with the mouse                                   |
@@ -654,7 +654,19 @@ picbm.s turns the pixels into a bitmap like the screen's. It obtains a
 colour cube of pens once, with 2 to 6 levels by the screen depth, and
 scales to the size shown (nearest pixel). It dithers with a 4x4 ordered
 matrix through tables, and pixels less than half opaque go into a mask
-plane. Background images are not dithered but take the nearest colour
+plane. When the screen's pens are taken (a Workbench backdrop picture,
+other programs), several cube colours get the same pen and the cube's
+dither does not fit the screen: then Velox also takes the screen's
+other shared pens (`ObtainBestPen` of each pen's own colour, exactly)
+and dithers to the colours it holds (`PalScreen`). The tables then give
+the dithered colour in 15 bits, as far apart as those colours are, and
+a map of 32768 pens the nearest of them (red, green and blue squared,
+weighted 3, 4 and 2). The map is filled when first needed, a cell of
+4x4x4 entries at a time (`PalFill`, in the decoder's process): only the
+colours that can be nearest somewhere in the cell (no farther from it
+than the colour nearest to all of it is from its farthest point) are
+tried, about 9 of 200. Filling it for a picture of all colours takes
+3.7 s on a stock A1200 once; later images take what they did. Background images are not dithered but take the nearest colour
 (a fifth row of the tables, without thresholds): text on a dithered
 background is hard to read. Their pixels kept in the disk cache are
 keyed `URL|bf|PalSig` (`|bg|` was dithered). Other formats (ILBM, BMP ...) still go through datatypes.library.

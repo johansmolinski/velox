@@ -3,12 +3,18 @@
 ;
 ; The screen gets a colour cube of pens (L levels of red, green and
 ; blue, L by its depth: 2 to 6), obtained once (PalInit).  Images are
-; scaled (nearest pixel) and dithered to the cube with a 4x4 ordered
-; dither through tables: the index of a pixel's cube colour is
-; DitTab[R][row][column][red] + ...[green] + ...[blue].  Backgrounds
-; are not dithered (text on a dithered background is hard to read):
-; the fifth row of the tables has no thresholds, only the nearest
-; colour.  Pixels less than half opaque are left out by a mask plane.
+; scaled (nearest pixel) and dithered with a 4x4 ordered dither through
+; tables: a pixel's index is DitTab[R][row][column][red] + ...[green] +
+; ...[blue], and g_PalMap[index] its pen.  When the cube came out whole
+; (pens free for its colours), the index is that of a cube colour.
+; Else (the screen's pens taken: several cube colours got one pen) the
+; screen's shared pens are taken too, and pixels are dithered to the
+; colours Velox holds (PalScreen): the index is the dithered colour in
+; 15 bits, and g_PalMap the nearest of them for each, found when first
+; needed (PalFill).  Backgrounds are not dithered (text on a dithered
+; background is hard to read): the fifth row of the tables has no
+; thresholds, only the nearest colour.  Pixels less than half opaque
+; are left out by a mask plane.
 ;
 ; PicToBitMap runs in the image decoder process (img.s); PalInit and
 ; PalFree in Velox's own.
@@ -22,10 +28,27 @@
 	IFD	PROFILE
 	xref	ProfRead
 	ENDC
-	xref	PicAlloc,PicFreeMem
+	xref	PicAlloc,PicFreeMem,LogEvent
 
 DIT_CH		equ	5*4*256		; one channel: 4 rows (and the plain
-					; one), 4 columns
+					; one), 4 columns (words)
+; PalScreen's block: the map (a pen for each colour in 15 bits, -1 not
+; found yet); the weighted squares of differences in each channel
+; (-TABH..TABH, times 256: the pen goes in the low byte); for each
+; channel, each of the 8 cells along it and each value, the weighted
+; squares of its least and greatest difference from the cell's points;
+; PalFill's working space.  The weights: red 3, green 4, blue 2
+TABH		equ	256
+TABN		equ	2*TABH+1
+BL_MAP		equ	0
+BL_TR		equ	65536
+BL_TG		equ	BL_TR+TABN*4
+BL_TB		equ	BL_TG+TABN*4
+BL_MM		equ	BL_TB+TABN*4	; 3 * 8 * 256 * (least, greatest)
+BL_MIN		equ	BL_MM+3*8*256*8	; each colour's least distance
+BL_BEST		equ	BL_MIN+256*4	; each point's: distance << 8 | pen
+BL_CAND		equ	BL_BEST+64*4	; the colours that can be nearest
+BL_SIZE		equ	BL_CAND+256
 TRUE_DEPTH	equ	15		; this deep and more: true colour
 ; cybergraphics.library (CyberGraphX, Picasso96), not in the NDK
 _LVOWritePixelArray	equ	-126
@@ -70,6 +93,10 @@ PalInit:
 .d:	moveq	#0,d7
 	move.b	Levels(pc,d0.l),d7	; d7 = L
 	move.l	d7,g_PalLevels(a4)
+	clr.l	g_PalXCount(a4)
+	clr.l	g_PalN(a4)
+	lea	g_CubeW(a4),a0
+	move.l	a0,g_PalMap(a4)
 	; the pens: red slowest
 	lea	g_Cube(a4),a2
 	moveq	#0,d4			; red level
@@ -106,7 +133,18 @@ PalInit:
 	mulu.w	d7,d0
 	mulu.w	d7,d0
 	move.l	d0,g_PalCount(a4)
-	; the dither tables: level = (v * (L-1) + threshold) >> 8,
+	lea	g_Cube(a4),a0		; the map of the cube: its pens
+	lea	g_CubeW(a4),a1
+	subq.l	#1,d0
+	moveq	#0,d1
+.cw:	move.b	(a0)+,d1
+	move.w	d1,(a1)+
+	dbf	d0,.cw
+	bsr	CubeWhole		; two cube colours with one pen: the
+	bne.s	.cube			; screen's colours instead
+	bsr	PalScreen
+	bne	.tabd
+.cube:	; the dither tables: level = (v * (L-1) + threshold) >> 8,
 	; times L*L (red), L (green), 1 (blue); row 4: threshold 128,
 	; the nearest level
 	lea	g_DitTab(a4),a2
@@ -124,13 +162,21 @@ PalInit:
 	add.l	d3,d0
 	lsr.l	#8,d0
 	mulu.w	d5,d0
-	move.b	d0,(a2)+
+	move.w	d0,(a2)+
 	addq.l	#1,d2
 	cmp.w	#256,d2
 	blo.s	.v
 	dbf	d4,.pos
 	divu.w	d7,d5
 	dbf	d6,.ch
+.tabd:	lea	LogPalCube(pc),a0	; (palcube N / palette N: colours)
+	move.l	g_PalCount(a4),d0
+	move.l	g_PalN(a4),d1
+	beq.s	.lg
+	lea	LogPal(pc),a0
+	move.l	d1,d0
+.lg:	suba.l	a1,a1
+	jsr	LogEvent
 	; c2p: each pen's bits spread to the bottom of a byte a plane
 	lea	g_C2pLo(a4),a0		; (planes 0-3, then 4-7)
 	moveq	#0,d1			; pen
@@ -155,11 +201,22 @@ PalInit:
 	blo.s	.c2
 	; the colours' signature (for images in the disk cache): the pens of
 	; the cube and the depth, or ARGB on screens of 15 bits and more
+	; (with the screen's colours: those, and their pens)
 	move.l	#'ARGB',d0
 	tst.l	g_CgxBase(a4)
 	bne.s	.sig
 	move.l	g_PalDepth(a4),d0
-	lea	g_Cube(a4),a0
+	move.l	g_PalN(a4),d1
+	beq.s	.sc
+	lea	g_PalList(a4),a0
+	eor.l	#'PALS',d0
+.sp:	mulu.l	#$01000193,d0
+	move.l	(a0)+,d2
+	eor.l	d2,d0
+	subq.l	#1,d1
+	bne.s	.sp
+	bra.s	.sig
+.sc:	lea	g_Cube(a4),a0
 	move.l	g_PalCount(a4),d1
 	bra.s	.se
 .sl:	mulu.l	#$01000193,d0
@@ -193,6 +250,445 @@ Thresh:	dc.b	8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
 	dc.b	128,128,128,128
 	even
 CubeTags:	dc.l	OBP_Precision,PRECISION_IMAGE,TAG_DONE
+ExactTags:	dc.l	OBP_Precision,PRECISION_EXACT,TAG_DONE
+LogPalCube:	dc.b	"palcube",0
+LogPal:		dc.b	"palette",0
+	even
+
+;--------------------------------------------------------------------
+; CubeWhole - (PalInit) did each colour of the cube get a pen of its own?
+; Out: d0 = 1 if so (CCR set)
+;--------------------------------------------------------------------
+CubeWhole:
+	lea	-32(sp),sp		; the pens seen (bits)
+	move.l	sp,a0
+	moveq	#8-1,d0
+.c:	clr.l	(a0)+
+	dbf	d0,.c
+	lea	g_Cube(a4),a0
+	move.l	g_PalCount(a4),d1
+	subq.l	#1,d1
+.l:	moveq	#0,d0
+	move.b	(a0)+,d0
+	bfset	(sp){d0:1}
+	bne.s	.no
+	dbf	d1,.l
+	moveq	#1,d0
+	bra.s	.x
+.no:	moveq	#0,d0
+.x:	lea	32(sp),sp
+	tst.l	d0
+	rts
+
+;--------------------------------------------------------------------
+; PalScreen - (PalInit, the cube not whole: the screen's pens are
+; taken) dither to the colours of all the pens Velox can hold: the
+; cube's, and each of the screen's pens that is shared (ObtainBestPen
+; of its own colour, exactly, gives it); their map (none found yet,
+; PalFill) and the dither tables for them: a pixel's 15-bit colour
+; after the threshold, as large as the colours' spacing
+; Out: d0 = 0 without the memory (the cube's tables then) (CCR set)
+;--------------------------------------------------------------------
+PalScreen:
+	movem.l	d2-d7/a2-a3/a5,-(sp)
+	lea	-44(sp),sp		; 0: pens seen (bits), 32: a colour
+	moveq	#1,d6
+	move.l	g_PalDepth(a4),d0
+	cmp.l	#8,d0
+	bls.s	.dp
+	moveq	#8,d0
+.dp:	lsl.l	d0,d6			; d6 = the screen's pens
+	moveq	#0,d5			; d5 = pen
+	lea	g_PalExtra(a4),a2
+.sw:	move.l	g_ColorMap(a4),a0
+	move.l	d5,d0
+	moveq	#1,d1
+	lea	32(sp),a1
+	GFX	GetRGB32
+	move.l	g_ColorMap(a4),a0
+	movem.l	32(sp),d1-d3
+	lea	ExactTags(pc),a1
+	GFX	ObtainBestPenA
+	cmp.l	d5,d0
+	beq.s	.own
+	tst.l	d0
+	bmi.s	.sn
+	move.l	g_ColorMap(a4),a0	; another pen: this one is not shared
+	GFX	ReleasePen
+	bra.s	.sn
+.own:	move.b	d0,(a2)+
+	addq.l	#1,g_PalXCount(a4)
+.sn:	addq.l	#1,d5
+	cmp.l	d6,d5
+	blo.s	.sw
+	move.l	sp,a0			; the colours: each pen once
+	moveq	#8-1,d0
+.bc:	clr.l	(a0)+
+	dbf	d0,.bc
+	lea	g_PalList(a4),a3
+	lea	g_Cube(a4),a2
+	move.l	g_PalCount(a4),d4
+	bsr.s	PalAdd
+	lea	g_PalExtra(a4),a2
+	move.l	g_PalXCount(a4),d4
+	bsr.s	PalAdd
+	move.l	a3,d0
+	lea	g_PalList(a4),a0
+	sub.l	a0,d0
+	lsr.l	#2,d0
+	move.l	d0,g_PalN(a4)
+	move.l	#BL_SIZE,d0		; the map and the squares
+	moveq	#MEMF_ANY,d1
+	EXEC	AllocVec
+	tst.l	d0
+	beq	.fail
+	move.l	d0,a5
+	move.l	d0,g_PalMap(a4)
+	bsr	PalTabs
+	move.l	g_PalN(a4),d0		; the spacing: k*k*k colours (k the
+	moveq	#2,d1			; most, at least 2) as a cube
+.k:	move.l	d1,d2
+	addq.l	#1,d2
+	move.l	d2,d3
+	mulu.w	d2,d3
+	mulu.w	d2,d3
+	cmp.l	d0,d3
+	bhi.s	.kd
+	move.l	d2,d1
+	bra.s	.k
+.kd:	subq.l	#1,d1
+	move.l	#255,d7
+	divu.w	d1,d7
+	and.l	#$ffff,d7		; d7 = 255 / (k-1)
+	; the tables: v + (threshold - 128) * spacing / 256, 0..255, its
+	; top 5 bits at 10 (red), 5 (green), 0 (blue); row 4: v
+	lea	g_DitTab(a4),a2
+	moveq	#10,d5
+.pch:	lea	Thresh(pc),a1
+	moveq	#20-1,d4		; rows and columns
+.pps:	moveq	#0,d3
+	move.b	(a1)+,d3
+	sub.l	#128,d3
+	muls.w	d7,d3
+	asr.l	#8,d3			; d3 = the offset
+	moveq	#0,d2			; value
+.pv:	move.l	d2,d0
+	add.l	d3,d0
+	bpl.s	.p0
+	moveq	#0,d0
+.p0:	cmp.l	#255,d0
+	bls.s	.p1
+	move.l	#255,d0
+.p1:	lsr.l	#3,d0
+	lsl.l	d5,d0
+	move.w	d0,(a2)+
+	addq.l	#1,d2
+	cmp.w	#256,d2
+	blo.s	.pv
+	dbf	d4,.pps
+	subq.l	#5,d5
+	bpl.s	.pch
+	moveq	#1,d0
+.x:	lea	44(sp),sp
+	movem.l	(sp)+,d2-d7/a2-a3/a5
+	tst.l	d0
+	rts
+.fail:	clr.l	g_PalN(a4)
+	moveq	#0,d0
+	bra.s	.x
+; PalAdd - (PalScreen) d4 pens at a2 into the list at a3, those not
+; in PalScreen's bits yet (its frame: 4 further, past the return
+; address); a3 advanced (d4-d5 changed)
+PalAdd:	bra.s	.ae
+.al:	moveq	#0,d5
+	move.b	(a2)+,d5
+	bfset	4(sp){d5:1}
+	bne.s	.ae
+	move.l	g_ColorMap(a4),a0
+	move.l	d5,d0
+	moveq	#1,d1
+	lea	36(sp),a1
+	GFX	GetRGB32
+	move.l	d5,d0			; pen << 24 | RGB
+	lsl.l	#8,d0
+	move.b	36(sp),d0
+	lsl.l	#8,d0
+	move.b	40(sp),d0
+	lsl.l	#8,d0
+	move.b	44(sp),d0
+	move.l	d0,(a3)+
+.ae:	dbf	d4,.al
+	rts
+
+; PalTabs - (PalScreen) PalScreen's block at a5 made: the map (no pen
+; found yet), the squares, and the least and greatest (all registers
+; but d0-d1/a0-a1 kept)
+PalTabs:
+	movem.l	d2-d7/a2-a3,-(sp)
+	move.l	a5,a0			; no pen found yet
+	move.w	#65536/4-1,d0
+	moveq	#-1,d1
+.mf:	move.l	d1,(a0)+
+	dbf	d0,.mf
+	lea	BL_TR(a5),a0		; the squares, times 256
+	lea	BL_TG(a5),a1
+	lea	BL_TB(a5),a2
+	move.l	#-TABH,d2
+.sq:	move.w	d2,d0
+	muls.w	d2,d0
+	lsl.l	#8,d0
+	move.l	d0,d1
+	add.l	d1,d1
+	add.l	d0,d1
+	move.l	d1,(a0)+		; red: 3 d * d
+	move.l	d0,d1
+	lsl.l	#2,d1
+	move.l	d1,(a1)+		; green: 4 d * d
+	add.l	d0,d0
+	move.l	d0,(a2)+		; blue: 2 d * d
+	addq.l	#1,d2
+	cmp.l	#TABH,d2
+	ble.s	.sq
+	; least and greatest: channel (weight), cell (its first point
+	; c * 32 + 4, its last 24 further), value
+	lea	BL_MM(a5),a0
+	lea	Weights(pc),a2
+	moveq	#3-1,d7
+.ch:	move.b	(a2)+,d6		; d6 = weight
+	ext.w	d6
+	moveq	#4,d5			; d5 = the cell's first point
+.cell:	moveq	#0,d4			; d4 = value
+.val:	move.l	d4,d2			; d2 = value - first, d3 = - last
+	sub.l	d5,d2
+	moveq	#-24,d3
+	add.l	d2,d3
+	move.l	d2,d0			; greatest: the larger of the two
+	bpl.s	.g1
+	neg.l	d0
+.g1:	move.l	d3,d1
+	bpl.s	.g2
+	neg.l	d1
+.g2:	cmp.l	d0,d1
+	bls.s	.g3
+	exg	d0,d1			; d0 = greatest, d1 = the other
+.g3:	tst.l	d2			; least: 0 among the points
+	bmi.s	.l1
+	tst.l	d3
+	bgt.s	.l1
+	moveq	#0,d1
+.l1:	mulu.w	d1,d1
+	mulu.w	d6,d1
+	move.l	d1,(a0)+
+	mulu.w	d0,d0
+	mulu.w	d6,d0
+	move.l	d0,(a0)+
+	addq.l	#1,d4
+	cmp.w	#256,d4
+	blo.s	.val
+	add.w	#32,d5
+	cmp.w	#256,d5
+	blo.s	.cell
+	dbf	d7,.ch
+	movem.l	(sp)+,d2-d7/a2-a3
+	rts
+Weights:	dc.b	3,4,2
+	even
+
+;--------------------------------------------------------------------
+; PalFill - (PicToBitMap, the decoder's process) the pens of the cell
+; of 4x4x4 colours in 15 bits around index d4.w in PalScreen's map:
+; for each, the nearest of the colours in g_PalList (the weighted
+; squares of the differences).  Only the colours that can be nearest
+; somewhere in the cell are tried: those no farther from its nearest
+; point than the colour nearest to all its points is from its farthest
+; In: d4.w = index; Out: d0 = its pen (the other registers kept)
+;--------------------------------------------------------------------
+PalFill:
+	movem.l	d1-d7/a0-a3/a5-a6,-(sp)
+	lea	-44(sp),sp		; 0: the candidates' end, 4/6/8: the
+	move.w	d4,10(sp)		; cell's first red/green/blue, 10:
+	move.l	g_PalMap(a4),a5		; the index, 12: red's squares at the
+	move.w	d4,d0			; 4 points, 28: green's
+	lsr.w	#7,d0
+	and.w	#224,d0
+	move.w	d0,d1			; (its cell along red: d0 / 32)
+	addq.w	#4,d0
+	move.w	d0,4(sp)
+	lea	BL_MM(a5),a1		; a1-a3: the cell's least and greatest
+	lsl.w	#6,d1			; (cell * 256 * 8)
+	add.w	d1,a1
+	move.w	d4,d0
+	lsr.w	#2,d0
+	and.w	#224,d0
+	move.w	d0,d1
+	addq.w	#4,d0
+	move.w	d0,6(sp)
+	lea	BL_MM+8*256*8(a5),a2
+	lsl.w	#6,d1
+	add.w	d1,a2
+	move.w	d4,d0
+	lsl.w	#3,d0
+	and.w	#224,d0
+	move.w	d0,d1
+	addq.w	#4,d0
+	move.w	d0,8(sp)
+	lea	BL_MM+2*8*256*8(a5),a3
+	lsl.w	#6,d1
+	add.w	d1,a3
+	; each colour's least distance to the cell's points, and the
+	; least greatest
+	lea	g_PalList(a4),a0
+	lea	BL_MIN(a5),a6
+	move.l	g_PalN(a4),d5
+	move.l	#$7fffffff,d4		; d4 = the least greatest
+	moveq	#0,d1
+	bra.s	.e1
+.l1:	move.l	(a0)+,d0
+	move.b	d0,d1			; blue
+	move.l	(a3,d1.w*8),d2		; d2 = least, d3 = greatest
+	move.l	4(a3,d1.w*8),d3
+	lsr.l	#8,d0
+	move.b	d0,d1			; green
+	add.l	(a2,d1.w*8),d2
+	add.l	4(a2,d1.w*8),d3
+	lsr.l	#8,d0
+	move.b	d0,d1			; red
+	add.l	(a1,d1.w*8),d2
+	add.l	4(a1,d1.w*8),d3
+	move.l	d2,(a6)+
+	cmp.l	d4,d3
+	bhs.s	.e1
+	move.l	d3,d4
+.e1:	dbf	d5,.l1
+	lea	BL_MIN(a5),a6		; the candidates
+	lea	BL_CAND(a5),a0
+	move.l	g_PalN(a4),d5
+	moveq	#0,d1			; colour
+	bra.s	.e2
+.l2:	cmp.l	(a6)+,d4
+	blo.s	.n2
+	move.b	d1,(a0)+
+.n2:	addq.w	#1,d1
+.e2:	dbf	d5,.l2
+	move.l	a0,(sp)
+	lea	BL_BEST(a5),a0		; the points: none near yet
+	moveq	#64-1,d0
+	moveq	#-1,d1
+	lsr.l	#1,d1
+.bi:	move.l	d1,(a0)+
+	dbf	d0,.bi
+	; each candidate at each point: its distance << 8 | its pen, the
+	; least kept
+	lea	g_PalList(a4),a6
+	lea	BL_CAND(a5),a0
+.c3:	moveq	#0,d1
+	move.b	(a0)+,d1
+	move.l	(a6,d1.w*4),d0		; pen << 24 | RGB
+	move.l	d0,d3			; d3 = pen
+	rol.l	#8,d3
+	and.l	#$ff,d3
+	lea	BL_TB+TABH*4(a5),a1	; blue at the 4 points (with the pen):
+	moveq	#0,d1			; d4-d7
+	move.b	d0,d1
+	sub.w	8(sp),d1
+	move.l	(a1,d1.w*4),d4
+	add.l	d3,d4
+	subq.w	#8,d1
+	move.l	(a1,d1.w*4),d5
+	add.l	d3,d5
+	subq.w	#8,d1
+	move.l	(a1,d1.w*4),d6
+	add.l	d3,d6
+	subq.w	#8,d1
+	move.l	(a1,d1.w*4),d7
+	add.l	d3,d7
+	lea	BL_TG+TABH*4(a5),a1	; green and red at theirs
+	lea	28(sp),a2
+	move.w	d0,d1
+	lsr.w	#8,d1
+	sub.w	6(sp),d1
+	bsr.s	.four
+	lea	BL_TR+TABH*4(a5),a1
+	lea	12(sp),a2
+	swap	d0
+	moveq	#0,d1
+	move.b	d0,d1
+	sub.w	4(sp),d1
+	bsr.s	.four
+	lea	BL_BEST(a5),a1
+	lea	12(sp),a2		; a2: red's, a3: green's
+.ri:	move.l	(a2)+,d3
+	lea	28(sp),a3
+	moveq	#4-1,d0
+.gj:	move.l	d3,d1
+	add.l	(a3)+,d1
+	move.l	d1,d2
+	add.l	d4,d2
+	cmp.l	(a1)+,d2
+	bhs.s	.b1
+	move.l	d2,-4(a1)
+.b1:	move.l	d1,d2
+	add.l	d5,d2
+	cmp.l	(a1)+,d2
+	bhs.s	.b2
+	move.l	d2,-4(a1)
+.b2:	move.l	d1,d2
+	add.l	d6,d2
+	cmp.l	(a1)+,d2
+	bhs.s	.b3
+	move.l	d2,-4(a1)
+.b3:	move.l	d1,d2
+	add.l	d7,d2
+	cmp.l	(a1)+,d2
+	bhs.s	.b4
+	move.l	d2,-4(a1)
+.b4:	dbf	d0,.gj
+	move.l	a3,d0
+	sub.l	a2,d0
+	cmp.l	#16,d0
+	bne.s	.ri
+	cmpa.l	(sp),a0
+	blo	.c3
+	; the pens into the map
+	lea	BL_BEST+3(a5),a1
+	move.w	4(sp),d1		; the cell's first index
+	lsl.w	#7,d1
+	and.w	#$7c00,d1
+	move.w	6(sp),d0
+	lsl.w	#2,d0
+	and.w	#$03e0,d0
+	or.w	d0,d1
+	move.w	8(sp),d0
+	lsr.w	#3,d0
+	or.w	d0,d1
+	moveq	#0,d0
+	moveq	#4-1,d2			; red
+.wr:	moveq	#4-1,d3			; green
+.wg:	moveq	#4-1,d4			; blue
+.wb:	move.b	(a1),d0
+	addq.l	#4,a1
+	move.w	d0,(a5,d1.w*2)
+	addq.w	#1,d1
+	dbf	d4,.wb
+	add.w	#32-4,d1
+	dbf	d3,.wg
+	add.w	#1024-4*32,d1
+	dbf	d2,.wr
+	move.w	10(sp),d1
+	moveq	#0,d0
+	move.w	(a5,d1.w*2),d0
+	lea	44(sp),sp
+	movem.l	(sp)+,d1-d7/a0-a3/a5-a6
+	rts
+; (the squares a1 of d1.w and the 3 points 8 on, into a2)
+.four:	move.l	(a1,d1.w*4),(a2)+
+	subq.w	#8,d1
+	move.l	(a1,d1.w*4),(a2)+
+	subq.w	#8,d1
+	move.l	(a1,d1.w*4),(a2)+
+	subq.w	#8,d1
+	move.l	(a1,d1.w*4),(a2)+
+	rts
 CgxName:	dc.b	"cybergraphics.library",0
 	even
 
@@ -212,14 +708,28 @@ PalFree:
 	movem.l	d2/a2,-(sp)
 	lea	g_Cube(a4),a2
 	move.l	g_PalCount(a4),d2
-	bra.s	.e
+	bsr.s	.rel
+	lea	g_PalExtra(a4),a2
+	move.l	g_PalXCount(a4),d2
+	clr.l	g_PalXCount(a4)
+	bsr.s	.rel
+	clr.l	g_PalN(a4)
+	move.l	g_PalMap(a4),a1		; the screen's colours' block
+	lea	g_CubeW(a4),a0
+	move.l	a0,g_PalMap(a4)
+	cmp.l	a0,a1
+	beq.s	.nb
+	EXEC	FreeVec
+.nb:	movem.l	(sp)+,d2/a2
+.x:	rts
+; (d2 pens at a2)
+.rel:	bra.s	.e
 .l:	move.l	g_ColorMap(a4),a0
 	moveq	#0,d0
 	move.b	(a2)+,d0
 	GFX	ReleasePen
 .e:	dbf	d2,.l
-	movem.l	(sp)+,d2/a2
-.x:	rts
+	rts
 
 ;--------------------------------------------------------------------
 ; PicToBitMap - the decoded image as a bitmap like the screen's
@@ -304,7 +814,7 @@ PicToBitMap:
 	lea	g_PbmRP(a4),a1		; a RastPort for WriteChunkyPixels
 	GFX	InitRastPort
 	move.l	d7,g_PbmRP+rp_BitMap(a4)
-	lea	g_Cube(a4),a3		; a3 = the pens
+	move.l	g_PalMap(a4),a3		; a3 = the pens (by index)
 	moveq	#0,d3			; d3 = row
 .row:	cmp.l	g_PbmH(a4),d3
 	bhs	.done
@@ -320,7 +830,7 @@ PicToBitMap:
 	beq.s	.dr
 	moveq	#4,d0
 .dr:	lsl.l	#8,d0
-	lsl.l	#2,d0
+	lsl.l	#3,d0
 	lea	g_DitTab(a4),a5
 	add.l	d0,a5
 	move.l	g_PbmXMap(a4),a0
@@ -339,56 +849,64 @@ PicToBitMap:
 	move.l	(a1,d0.l),d0		; ARGB
 	bpl.s	.h0			; less than half opaque
 	move.b	d0,d1
-	move.b	2*DIT_CH+0*256(a5,d1.w),d4	; blue
+	move.w	2*(2*DIT_CH+0*256)(a5,d1.w*2),d4	; blue
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	DIT_CH+0*256(a5,d1.w),d4	; green
+	add.w	2*(DIT_CH+0*256)(a5,d1.w*2),d4	; green
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	0*256(a5,d1.w),d4		; red
-	move.b	(a3,d4.w),(a2)+
+	add.w	2*0*256(a5,d1.w*2),d4		; red
+	move.w	(a3,d4.w*2),d0
+	bmi.s	.f0			; (not found yet)
+	move.b	d0,(a2)+
 .n0:	subq.l	#1,d2
 	beq.s	.rowd
 .p1:	move.l	(a0)+,d0
 	move.l	(a1,d0.l),d0		; ARGB
 	bpl.s	.h1			; less than half opaque
 	move.b	d0,d1
-	move.b	2*DIT_CH+1*256(a5,d1.w),d4	; blue
+	move.w	2*(2*DIT_CH+1*256)(a5,d1.w*2),d4	; blue
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	DIT_CH+1*256(a5,d1.w),d4	; green
+	add.w	2*(DIT_CH+1*256)(a5,d1.w*2),d4	; green
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	1*256(a5,d1.w),d4		; red
-	move.b	(a3,d4.w),(a2)+
+	add.w	2*1*256(a5,d1.w*2),d4		; red
+	move.w	(a3,d4.w*2),d0
+	bmi.s	.f1			; (not found yet)
+	move.b	d0,(a2)+
 .n1:	subq.l	#1,d2
 	beq.s	.rowd
 .p2:	move.l	(a0)+,d0
 	move.l	(a1,d0.l),d0		; ARGB
 	bpl.s	.h2			; less than half opaque
 	move.b	d0,d1
-	move.b	2*DIT_CH+2*256(a5,d1.w),d4	; blue
+	move.w	2*(2*DIT_CH+2*256)(a5,d1.w*2),d4	; blue
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	DIT_CH+2*256(a5,d1.w),d4	; green
+	add.w	2*(DIT_CH+2*256)(a5,d1.w*2),d4	; green
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	2*256(a5,d1.w),d4		; red
-	move.b	(a3,d4.w),(a2)+
+	add.w	2*2*256(a5,d1.w*2),d4		; red
+	move.w	(a3,d4.w*2),d0
+	bmi.s	.f2			; (not found yet)
+	move.b	d0,(a2)+
 .n2:	subq.l	#1,d2
 	beq.s	.rowd
 .p3:	move.l	(a0)+,d0
 	move.l	(a1,d0.l),d0		; ARGB
 	bpl.s	.h3			; less than half opaque
 	move.b	d0,d1
-	move.b	2*DIT_CH+3*256(a5,d1.w),d4	; blue
+	move.w	2*(2*DIT_CH+3*256)(a5,d1.w*2),d4	; blue
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	DIT_CH+3*256(a5,d1.w),d4	; green
+	add.w	2*(DIT_CH+3*256)(a5,d1.w*2),d4	; green
 	lsr.l	#8,d0
 	move.b	d0,d1
-	add.b	3*256(a5,d1.w),d4		; red
-	move.b	(a3,d4.w),(a2)+
+	add.w	2*3*256(a5,d1.w*2),d4		; red
+	move.w	(a3,d4.w*2),d0
+	bmi.s	.f3			; (not found yet)
+	move.b	d0,(a2)+
 .n3:	subq.l	#1,d2
 	beq.s	.rowd
 	bra.s	.p0
@@ -399,6 +917,18 @@ PicToBitMap:
 .h2:	bsr	PbmHole
 	bra.s	.n2
 .h3:	bsr	PbmHole
+	bra.s	.n3
+.f0:	bsr	PalFill
+	move.b	d0,(a2)+
+	bra.s	.n0
+.f1:	bsr	PalFill
+	move.b	d0,(a2)+
+	bra.s	.n1
+.f2:	bsr	PalFill
+	move.b	d0,(a2)+
+	bra.s	.n2
+.f3:	bsr	PalFill
+	move.b	d0,(a2)+
 	bra.s	.n3
 .rowd:
 	PROFE	0

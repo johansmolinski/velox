@@ -14,6 +14,7 @@
 
 	include	"velox.i"
 	include	"exec/execbase.i"
+	include	"buildid.i"
 	include	"dos/datetime.i"
 	include	"exec/tasks.i"
 
@@ -205,6 +206,7 @@ CrashReport:
 	move.l	a0,d1
 	jsr	_LVODateToStr(a5)
 	lea	CrashArgs,a0		; heading
+	move.l	#BUILD_ID,(a0)+
 	lea	CrashDate,a1
 	move.l	a1,(a0)+
 	lea	CrashTime,a1
@@ -344,6 +346,7 @@ CrashReport:
 	move.l	CrashPC,d0
 	sub.l	CrashCode,d0
 	move.l	d0,(a1)+
+	move.l	#BUILD_ID,(a1)+
 	move.l	#CrashPath,(a1)+
 	suba.l	a0,a0
 	lea	CrashES,a1
@@ -411,7 +414,7 @@ FmtHead:	dc.b	10,"Velox "
 		VERSION_STR
 		dc.b	" ("
 		VERSION_DATE
-		dc.b	") crashed on %s at %s, process %s",10,0
+		dc.b	", build %08lx) crashed on %s at %s, process %s",10,0
 FmtErr:		dc.b	"Error #%08lx (%s)",10,0
 FmtPC:		dc.b	"PC %08lx",0
 FmtSR:		dc.b	"  SR %04lx  frame %04lx  fault address %08lx",10,0
@@ -428,7 +431,8 @@ IntName:	dc.b	"intuition.library",0
 CrashName:	dc.b	"Velox.crash",0
 CrashRam:	dc.b	"RAM:Velox.crash",0
 EsTitle:	dc.b	"Velox",0
-EsText:		dc.b	"Velox has crashed (error #%08lx at +$%lx).",10
+EsText:		dc.b	"Velox has crashed (error #%08lx at +$%lx,",10
+		dc.b	"build %08lx).",10
 		dc.b	"A report was added to",10,"%s",0
 EsGads:		dc.b	"Suspend|Reboot",0
 	even

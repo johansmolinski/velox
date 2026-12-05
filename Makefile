@@ -60,7 +60,7 @@ build/%.o: src/%.s $(INCS) build/flags | build
 build/buildid.i: $(wildcard src/*.s) $(INCS) | build
 	@echo "BUILD_ID equ \$$$$(cat src/*.s src/*.i | cksum | cut -d' ' -f1 | xargs printf '%08x')" | cmp -s - $@ || \
 	 echo "BUILD_ID equ \$$$$(cat src/*.s src/*.i | cksum | cut -d' ' -f1 | xargs printf '%08x')" >$@
-build/pagefile.o: build/buildid.i
+build/pagefile.o build/crash.o: build/buildid.i
 
 # the assembler flags (PROFILE=1 or not): everything again when they change
 build/flags: FORCE | build

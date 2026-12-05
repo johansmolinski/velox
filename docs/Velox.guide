@@ -251,6 +251,10 @@ Anything that is not a page or an image (an archive, a program..., or a file the
 
 Pages left are kept in memory for Back and Forward (Velox/KeepPages) and come back at once, as they were. Pages, style sheets and images are also kept on disk (Velox/CacheDir), laid out pages too, so a page seen before comes back fast even after Velox was quit. Reload fetches everything anew.
 
+@{b}Crashes@{ub}
+
+Should Velox crash (a "Software Failure"), it first adds a report to Velox.crash in its drawer (or RAM:Velox.crash): the error, where in Velox's code it happened and through which calls, the registers and the page. The requester then says so; Suspend stops Velox where it is, Reboot reboots. Please send that file with a bug report.
+
 @endnode
 
 @node Https "https and the proxy"

@@ -15,6 +15,7 @@
 	xref	GuiOpen,GuiClose,GuiEventLoop,NavGo,NavExit,StrIPrefix,ParseDec
 	xref	StrCopyN,CacheInit,CookiesLoad,CookiesSave,TaskInit,TaskExit,DcInit
 	xref	TabInit,TabTemplate,TabExit,VisitsLoad,VisitsSave
+	xref	CrashInit,CrashExit
 
 STACK_SIZE	equ	65536
 
@@ -104,6 +105,8 @@ Main:
 	moveq	#RC_FAIL,d2
 	bsr	OpenLibs
 	beq	.cleanup
+	lea	Start(pc),a0		; crashes reported (Velox.crash)
+	jsr	CrashInit
 	jsr	MemInit
 	beq	.cleanup
 	jsr	CacheInit
@@ -197,6 +200,7 @@ Main:
 	jsr	VisitsSave
 .nock:	jsr	NetExit
 	jsr	MemExit
+	jsr	CrashExit
 	bsr	CloseLibs
 	move.l	d2,d0
 	movem.l	(sp)+,d2-d3

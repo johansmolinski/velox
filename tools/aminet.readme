@@ -97,4 +97,7 @@ fewer, images use all the colours on the screen that can be shared,
 not only a colour cube (which no longer fits when a backdrop picture
 or other programs have taken the pens): each pixel takes the nearest
 colour. DITHERING=img (Velox/Dithering) dithers images instead,
-DITHERING=all background images too. Velox is 5 KB smaller.
+DITHERING=all background images too. Should Velox crash, it adds a
+report to Velox.crash in its drawer first (the error, where in its
+code and through which calls, the registers, the page), for a bug
+report. Velox is 2 KB smaller.

@@ -41,7 +41,7 @@ bmh_Height		equ	2
 	xdef	ImagesStop,ImagesStart,ImagesStep,ImagesPending,ImagesFree,ImagePaint
 	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy,ImgNoteBasis
 	xref	DomAddAttr,AtLayW,UrlHash
-	xref	KeepEvict,DcPeek
+	xref	KeepEvict,DcPeek,CrashHere,CrashBye
 	xref	PageAlloc,DomGetAttr,UrlResolve,HttpGetCached,ParseDec,BufFree
 	xref	GuiProgSet,GuiBgCame
 	xref	G,BusyEvents,PicInfo,PicDecode,PicFree,PalInit,PicToBitMap,PicAlloc,BufAppend,BufClear,GuiStatus,GuiRelayout,GuiRefresh,GuiPageWidth,GuiPaintImage
@@ -1412,8 +1412,10 @@ LogImgCache:	dc.b	"imgcache",0
 ; DecodeChild - the decoder process
 DecodeChild:
 	lea	G,a4
+	jsr	CrashHere		; (its crashes reported)
 	move.l	g_DecJob(a4),a0
 	jsr	(a0)
+	jsr	CrashBye
 	EXEC	Forbid			; (gone before Velox can go on)
 	move.l	g_DecTask(a4),a1
 	move.l	g_DecSig(a4),d0

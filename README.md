@@ -140,6 +140,11 @@ you can edit. The pages visited (the last 500, for completing
 addresses) are kept in `ENVARC:Velox/Visited`. Cookies that a site wants kept (with an expiry date) are
 saved in `ENVARC:Velox/Cookies`; delete that file to forget them.
 
+Should Velox crash (a "Software Failure"), it first adds a report to
+`Velox.crash` in its drawer (or `RAM:Velox.crash`): the error, where in
+Velox's code it happened and through which calls, the registers and the
+page. Please send that file with a bug report.
+
 ## Keys
 
 | Key                  | Action                                  |

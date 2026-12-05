@@ -53,7 +53,7 @@ FIONBIO		equ	$8004667e
 SOL_SOCKET	equ	$ffff
 SO_ERROR	equ	$1007
 
-	xref	TaskWaitSock,TaskWaitLock,TaskPoll,TaskSliceOver
+	xref	TaskWaitSock,TaskWaitLock,TaskPoll,TaskSliceOver,CrashHere,CrashBye
 
 	section	code,code
 
@@ -313,6 +313,7 @@ TlsPrepare:
 ; no signal for jobs (g_TwTask 0: Velox does them itself)
 TlsChild:
 	lea	G,a4
+	jsr	CrashHere		; (its crashes reported)
 	clr.l	g_TlsOk(a4)
 	lea	TlsChildInit,a0		; (its own errno)
 	lea	g_TlsErrno(a4),a1
@@ -358,7 +359,8 @@ TlsChild:
 	suba.l	a0,a0			;  later task at the same address gets
 	move.l	g_AmiSSLBase(a4),a6	;  it, and AmiSSL fails there)
 	jsr	_LVOCleanupAmiSSLA(a6)
-.done:	EXEC	Forbid			; (gone before Velox goes on)
+.done:	jsr	CrashBye
+	EXEC	Forbid			; (gone before Velox goes on)
 	clr.l	g_TwTask(a4)
 	move.l	g_TlsMain(a4),a1
 	move.l	g_TlsSig(a4),d0

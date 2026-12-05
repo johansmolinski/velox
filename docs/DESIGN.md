@@ -529,6 +529,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 | Module      | Job                                                            |
 |-------------|----------------------------------------------------------------|
 | main.s      | startup (CLI/Workbench, tool types), settings, CLI fetch        |
+| crash.s     | crash reports (Velox.crash): CPU exceptions of Velox's processes |
 | mem.s       | application pool, the page's arena, growable buffers            |
 | util.s      | strings, numbers, output, event log (`LOG=`), error texts       |
 | url.s       | parsing, resolving (RFC 3986), fixing typed addresses           |

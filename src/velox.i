@@ -40,7 +40,7 @@ VELOX_I	SET	1
 
 ; the version (a release raises the last digit) and its date, for $VER
 VERSION_STR	MACRO
-	dc.b	"0.1.7"
+	dc.b	"0.1.8"
 	ENDM
 VERSION_DATE	MACRO
 	dc.b	"05.12.2026"

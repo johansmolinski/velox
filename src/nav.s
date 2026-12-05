@@ -7,6 +7,7 @@
 
 	xdef	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,NavExit,NavPost,NavStop
 	xdef	SaveDownload,BookmarkAdd,BookmarksShow,AslName,MsgNoAsl
+	xdef	SaveUrl,SavePage,ClipUrl,ResolveTo,CopyPageAddr,LinkTarget
 	xref	HttpGet,UrlResolve,PageNew,BufReserve,BufAppendStr
 	xref	BufAppendByte,BufClear,CharsetDetect,DecodeCharset,HtmlParse
 	xref	DomNewNode,DomAppend,DomGetAttr,StrCopyN,StrCopy,StrIPrefix,StrLen
@@ -60,7 +61,9 @@ NavGo:
 	lea	g_NavNext(a4),a0
 	bsr	SaveDownload
 	bra	.x0
-.go:	lea	g_NavNext(a4),a0	; a fragment of the page shown: just
+.go:	tst.l	g_SaveNext(a4)		; (to be saved: fetched, whatever)
+	bne.s	.other
+	lea	g_NavNext(a4),a0	; a fragment of the page shown: just
 	bsr	SamePage		; scroll (what loads for it goes on)
 	beq.s	.other
 	cmp.l	#1,g_LoadPhase(a4)	; (but not a new page loading)
@@ -82,6 +85,8 @@ NavGo:
 	lea	g_NavUrl(a4),a1
 	bsr	CopyUrl
 	bsr	SaveScroll
+	tst.l	g_SaveNext(a4)
+	bne.s	.load
 	lea	g_NavUrl(a4),a0
 	bsr	SamePage		; (stopped a new page: the fragment)
 	beq.s	.load
@@ -872,6 +877,7 @@ NavLoad:
 	move.l	d0,g_NavUndo(a4)
 .x:	clr.l	g_HeadHook(a4)
 	clr.l	g_NoCache(a4)
+	clr.l	g_SaveNext(a4)
 	clr.l	g_LoadPhase(a4)
 	clr.l	g_ProgressHook(a4)
 	movem.l	(sp)+,d2-d3/a2
@@ -1903,6 +1909,8 @@ AskPath:
 ;--------------------------------------------------------------------
 NavHead:
 	movem.l	d2,-(sp)
+	tst.l	g_SaveNext(a4)		; "Save ... as": a file, whatever it is
+	bne.s	.dl
 	tst.l	g_DlAttach(a4)
 	bne.s	.dl
 	lea	g_Resp+r_CType(a4),a0
@@ -2382,23 +2390,35 @@ LinkTarget:
 	jsr	DomGetAttr
 	tst.l	d0
 	beq.s	.x
-	move.l	d0,a2
-	lea	g_PageUrl(a4),a0	; base: <base href> resolved, or the page
+	move.l	d0,a1
+	lea	g_LinkUrl(a4),a2
+	bsr.s	ResolveTo
+.x:	movem.l	(sp)+,a2
+	tst.l	d0
+	rts
+
+; ResolveTo - URL a1 (as a page gives it) made absolute into a2: against
+; <base href> resolved, or the page
+; Out: d0 = 0 if it cannot be (CCR set)
+ResolveTo:
+	movem.l	a2-a3,-(sp)
+	move.l	a1,a3
+	lea	g_PageUrl(a4),a0
 	move.l	g_BaseHref(a4),d0
 	beq.s	.res
+	move.l	a2,-(sp)
 	move.l	d0,a1
-	movem.l	a2,-(sp)
 	lea	g_UrlTmp2(a4),a2
 	jsr	UrlResolve
-	movem.l	(sp)+,a2
+	move.l	(sp)+,a2
 	lea	g_UrlTmp2(a4),a0
 	tst.l	d0
 	bne.s	.res
 	lea	g_PageUrl(a4),a0
-.res:	move.l	a2,a1
-	lea	g_LinkUrl(a4),a2
+.res:	move.l	a3,a1
 	jsr	UrlResolve
-.x:	movem.l	(sp)+,a2
+	movem.l	(sp)+,a2-a3
+	tst.l	d0
 	rts
 
 ;--------------------------------------------------------------------
@@ -2415,10 +2435,15 @@ CopyAddress:
 	move.l	d0,a0
 	bsr	LinkTarget
 	lea	g_LinkUrl(a4),a0
-	bne.s	.c
-.page:	lea	g_PageUrl(a4),a0
-	jsr	FrameShow		; (not its frames' URLs)
-.c:	move.l	a0,-(sp)
+	bne.s	ClipUrl
+.page:
+; CopyPageAddr - the page's address to the clipboard (not its frames')
+CopyPageAddr:
+	lea	g_PageUrl(a4),a0
+	jsr	FrameShow
+; ClipUrl - address a0 to the clipboard, the status line says so
+ClipUrl:
+	move.l	a0,-(sp)
 	jsr	ClipCopy
 	move.l	(sp)+,a1
 	tst.l	d0
@@ -2429,6 +2454,40 @@ CopyAddress:
 	jmp	GuiStatus
 .err:	lea	MsgNoCopy(pc),a0
 	jmp	GuiStatus
+
+;--------------------------------------------------------------------
+; SaveUrl - fetch address a0 into a file (asked for first, then in the
+; background), whatever it is: a page, a picture, anything (http,
+; https, ftp; the page shown stays)
+; SavePage - the page shown: its file, if it is one (SaveDownload);
+; else its address fetched into a file
+;--------------------------------------------------------------------
+SavePage:
+	tst.l	g_Download+buf_Data(a4)
+	bne	SaveDownload
+	lea	g_PageUrl(a4),a0
+	jsr	FrameShow
+SaveUrl:
+	move.l	a0,-(sp)
+	lea	SaveSchemes(pc),a1
+.s:	move.l	(sp),a0
+	jsr	StrIPrefix
+	bne.s	.ok
+.n:	tst.b	(a1)+
+	bne.s	.n
+	tst.b	(a1)
+	bne.s	.s
+	addq.l	#4,sp
+	lea	MsgNoSave(pc),a0
+	jmp	GuiStatus
+.ok:	moveq	#1,d0
+	move.l	d0,g_SaveNext(a4)
+	move.l	(sp)+,a0
+	moveq	#NAV_RELOAD,d0		; (fetched: not the disk cache's copy
+	bra	NavGo			;  shown)
+SaveSchemes:	dc.b	"http:",0,"https:",0,"ftp:",0,0
+MsgNoSave:	dc.b	"Only what comes from the network can be saved",0
+	even
 
 ;--------------------------------------------------------------------
 ; ViewSource - show the text of the page (view-source:URL)

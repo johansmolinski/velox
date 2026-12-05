@@ -97,7 +97,11 @@ fewer, images use all the colours on the screen that can be shared,
 not only a colour cube (which no longer fits when a backdrop picture
 or other programs have taken the pens): each pixel takes the nearest
 colour. DITHERING=img (Velox/Dithering) dithers images instead,
-DITHERING=all background images too. Should Velox crash, it adds a
-report to Velox.crash in its drawer first (the error, where in its
-code and through which calls, the registers, the page), for a bug
-report. Velox is 2 KB smaller.
+DITHERING=all background images too. The right button on the page
+opens a context menu: links and pictures opened in a new tab, saved or
+their addresses copied, background pictures opened, the page saved (as
+the server sends it) or its address copied. A Copy button copies the
+page's address; on the home page a click into the address field
+empties it. Should Velox crash, it adds a report to Velox.crash in its
+drawer first (the error, where in its code and through which calls,
+the registers, the page), for a bug report.

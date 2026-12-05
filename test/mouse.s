@@ -5,6 +5,7 @@
 ;   mouse X Y DOWN       ... then press the left button
 ;   mouse X Y DRAG       pointer to X/Y with the button held
 ;   mouse X Y UP         pointer to X/Y, then release the button
+;   ... RIGHT            the right button instead of the left one
 ;
 ; The events go through input.device, as if the mouse had done it.
 ;
@@ -23,6 +24,8 @@ ARG_Y		equ	4
 ARG_DOWN	equ	8
 ARG_DRAG	equ	12
 ARG_UP		equ	16
+ARG_RIGHT	equ	20
+ARG_N		equ	6
 
 	section	code,code
 
@@ -49,9 +52,9 @@ Start:
 	move.l	d0,a3
 	tst.l	d0
 	beq	.fail
-	lea	-20(sp),sp		; arguments
+	lea	-ARG_N*4(sp),sp		; arguments
 	move.l	sp,a0
-	moveq	#4,d0
+	moveq	#ARG_N-1,d0
 .cl:	clr.l	(a0)+
 	dbf	d0,.cl
 	lea	Template(pc),a0
@@ -101,6 +104,9 @@ Start:
 	tst.l	ARG_UP(sp)
 	beq.s	.mv
 .held:	move.w	#IEQUALIFIER_LEFTBUTTON,ie_Qualifier(a0)
+	tst.l	ARG_RIGHT(sp)
+	beq.s	.mv
+	move.w	#IEQUALIFIER_RBUTTON,ie_Qualifier(a0)
 .mv:	lea	Pixel,a1
 	move.l	a1,ie_EventAddress(a0)
 	bsr	.send
@@ -114,6 +120,10 @@ Start:
 	move.w	#IECODE_LBUTTON|IECODE_UP_PREFIX,d0
 .nu:	tst.w	d0
 	beq.s	.done
+	tst.l	ARG_RIGHT(sp)		; (the right button: its codes)
+	beq.s	.nr0
+	add.w	#IECODE_RBUTTON-IECODE_LBUTTON,d0
+.nr0:
 	lea	Event,a0
 	move.b	#IECLASS_RAWMOUSE,ie_Class(a0)
 	clr.b	ie_SubClass(a0)
@@ -122,7 +132,10 @@ Start:
 	cmp.w	#IECODE_LBUTTON,d0
 	bne.s	.q
 	or.w	#IEQUALIFIER_LEFTBUTTON,d1
-.q:	move.w	d1,ie_Qualifier(a0)
+.q:	cmp.w	#IECODE_RBUTTON,d0
+	bne.s	.q2
+	or.w	#IEQUALIFIER_RBUTTON,d1
+.q2:	move.w	d1,ie_Qualifier(a0)
 	clr.l	ie_EventAddress(a0)	; (ie_X = ie_Y = 0)
 	bsr	.send
 .done:	moveq	#0,d7
@@ -130,7 +143,7 @@ Start:
 	move.l	4.w,a6
 	jsr	_LVOCloseDevice(a6)
 .noargs:
-	lea	20(sp),sp
+	lea	ARG_N*4(sp),sp
 	move.l	4.w,a6
 	move.l	a2,d0
 	beq.s	.nr
@@ -173,7 +186,7 @@ Start:
 DosName:	dc.b	"dos.library",0
 IntName:	dc.b	"intuition.library",0
 InputName:	dc.b	"input.device",0
-Template:	dc.b	"X/N/A,Y/N/A,DOWN/S,DRAG/S,UP/S",0
+Template:	dc.b	"X/N/A,Y/N/A,DOWN/S,DRAG/S,UP/S,RIGHT/S",0
 	even
 
 	section	bss,bss

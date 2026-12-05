@@ -30,7 +30,7 @@
 	xref	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,UrlFixup
 	xref	NavIsHome
 	xref	DomGetAttr,LogEvent,FormStateOf,FormIsControl,FormActivate
-	xref	FormEditKey,FormLeave,FormFocus,SaveDownload,BookmarkAdd,BookmarksShow
+	xref	FormEditKey,FormLeave,FormFocus,StrIPrefix,BookmarkAdd,BookmarksShow
 	xref	PalFree,ImagesFree,ImagePaint
 	xref	KeepFreeAll
 	xref	TaskResume,TaskLoopWait,TaskBusy,TaskAbort,NavStop,ImagesReap,ImagesReapNow,ImagesQuit,FragCheck,TaskNow
@@ -40,7 +40,8 @@
 	xref	TaskPick,TabSelect,TabNew,TabClose,TabNext,TabShow,TabQuit,TabCaption
 	xref	DlWork,DlStopAll,DlQuitOk
 	xref	DropInit,DropExit,DropUpdate,DropCheck,DropClick,DropChosen,UrlHook
-	xdef	GetPen
+	xdef	GetPen,LinkAt
+	xref	CtxTrap,CtxOpen,CtxEvent,CtxClose,CtxMain,SavePage,CopyPageAddr
 	xref	TabBase,TabRec
 	xref	EdWidths,EdNextLine,EdLocate,EdLine,EdXOf,EdSel,EdHit
 	xdef	GuiTabShown,GuiStripSync,PaintStrip,UrlPut
@@ -54,6 +55,7 @@ GID_RELOAD	equ	3
 GID_HOME	equ	4
 GID_URL		equ	5
 GID_SCROLL	equ	6
+GID_COPY	equ	7
 
 RAW_UP		equ	$4c
 RAW_DOWN	equ	$4d
@@ -208,7 +210,8 @@ MenuTags:	dc.l	GTMN_NewLookMenus,1,TAG_DONE
 GuiClose:
 	jsr	RexxClose
 	jsr	AnimClose
-	jsr	DropExit		; (its window shares our port: first)
+	jsr	CtxClose		; (the menu's and the list's windows
+	jsr	DropExit		;  share our port: first)
 	bsr	StripFree
 	move.l	g_Window(a4),d0
 	beq.s	.nowin
@@ -711,7 +714,16 @@ CreateGadgets:
 	GT	CreateGadgetA
 	move.l	d0,a2
 	bra.s	.btn
-.btnd:	; URL string gadget fills the rest of the toolbar
+.btnd:	; URL string gadget fills the rest of the toolbar, but for the
+	; copy button at its right
+	lea	LCopy(pc),a0
+	jsr	StrLen
+	move.l	g_Window(a4),a1
+	move.l	wd_RPort(a1),a1
+	GFX	TextLength
+	ext.l	d0
+	add.l	#16,d0
+	move.l	d0,d5			; d5 = the copy button's width
 	lea	g_NewGad(a4),a1
 	addq.l	#2,d2
 	move.w	d2,gng_LeftEdge(a1)
@@ -721,21 +733,37 @@ CreateGadgets:
 	move.b	wd_BorderRight(a0),d1
 	sub.w	d1,d0
 	sub.w	d2,d0
-	subq.w	#4,d0
+	subq.w	#6,d0
+	sub.w	d5,d0
 	cmp.w	#40,d0
 	bge.s	.uw
 	moveq	#40,d0
 .uw:	move.w	d0,gng_Width(a1)
+	add.w	d0,d2			; d2 = after it
 	clr.l	gng_GadgetText(a1)
 	move.w	#GID_URL,gng_GadgetID(a1)
 	lea	g_PageUrl(a4),a0
-	move.l	a0,UrlTags+12
+	move.l	a0,UrlTags+20		; (GTST_String)
 	move.l	a2,a0
 	lea	UrlTags,a2
 	moveq	#STRING_KIND,d0
 	GT	CreateGadgetA
 	move.l	d0,g_GadUrl(a4)
 	move.l	d0,a2
+	lea	g_NewGad(a4),a1		; the copy button
+	addq.l	#2,d2
+	move.w	d2,gng_LeftEdge(a1)
+	move.w	d5,gng_Width(a1)
+	lea	LCopy(pc),a0
+	move.l	a0,gng_GadgetText(a1)
+	move.w	#GID_COPY,gng_GadgetID(a1)
+	moveq	#BUTTON_KIND,d0
+	move.l	a2,a0
+	suba.l	a2,a2
+	GT	CreateGadgetA
+	move.l	d0,a2
+	lea	g_NewGad(a4),a1		; (no label for the scroller)
+	clr.l	gng_GadgetText(a1)
 	; scroller at the right of the page
 	lea	g_NewGad(a4),a1
 	move.l	g_PageX(a4),d0
@@ -781,6 +809,7 @@ LBack:		dc.b	"<",0
 LFwd:		dc.b	">",0
 LReload:	dc.b	"Reload",0
 LHome:		dc.b	"Home",0
+LCopy:		dc.b	"Copy",0
 	even
 
 ; ClearChrome - clear the window inside its borders (toolbar, status)
@@ -4172,7 +4201,17 @@ HandleMessages:
 	move.l	d0,a0
 	bsr	UrlGo
 	bra.s	.next
-.main:	move.l	im_Class(a1),d2
+.main:	move.l	g_CtxWin(a4),d0		; the context menu's window
+	beq.s	.mainw
+	cmp.l	im_IDCMPWindow(a1),d0
+	bne.s	.mainw
+	move.l	im_Class(a1),d2
+	moveq	#0,d3
+	move.w	im_Code(a1),d3
+	GT	GT_ReplyIMsg
+	jsr	CtxEvent
+	bra	.next
+.mainw:	move.l	im_Class(a1),d2
 	moveq	#0,d3
 	move.w	im_Code(a1),d3
 	moveq	#0,d4
@@ -4496,7 +4535,11 @@ ScrollFlush:
 ; only noted (g_ScrollPend): of those waiting, only the last is shown,
 ; after the others (ScrollFlush), so the page keeps up with the knob.
 HandleEvent:
-	cmp.l	#IDCMP_MOUSEBUTTONS,d2	; the tab strip's?
+	tst.l	g_CtxWin(a4)		; the context menu open: its?
+	beq.s	.nc
+	jsr	CtxMain
+	bne.s	.x
+.nc:	cmp.l	#IDCMP_MOUSEBUTTONS,d2	; the tab strip's?
 	bne.s	.ns
 	bsr	StripClick
 	bne.s	.x
@@ -4550,6 +4593,8 @@ HandleEvent1:
 	rts
 .nm:	cmp.l	#IDCMP_GADGETDOWN,d2
 	bne.s	.ngd
+	cmp.l	g_GadUrl(a4),a2		; the address field clicked
+	beq	UrlClicked
 	cmp.l	g_GadScroll(a4),a2
 	bne.s	.x
 	moveq	#1,d0			; held: not moved under the mouse
@@ -4629,7 +4674,10 @@ OnGadget:
 .nrl:
 	cmp.w	#GID_HOME,d0
 	beq	ToNavHome
-	cmp.w	#GID_URL,d0
+	cmp.w	#GID_COPY,d0		; the page's address to the clipboard
+	bne.s	.ncp
+	jmp	CopyPageAddr
+.ncp:	cmp.w	#GID_URL,d0
 	bne.s	.x
 	jsr	DropChosen		; one chosen in the list: there
 	beq.s	.typed
@@ -4805,7 +4853,7 @@ ActivateUrl:
 	move.l	gg_SpecialInfo(a0),a0
 	move.l	si_Buffer(a0),a2
 	move.l	a2,a0
-	jsr	NavIsHome
+	bsr	UrlFresh
 	bne.s	.peek
 .kc:	move.b	(a2)+,d0
 	beq.s	.peek
@@ -4889,6 +4937,44 @@ ActivateUrl:
 	lea	g_UrlTmp2(a4),a0
 	moveq	#1,d0
 	jmp	NavGo
+
+; UrlFresh - is address a0 the home page's, or an about: page's?  Then
+; the address field is emptied for a new address
+; Out: d0 = 1 if so (CCR set)
+UrlFresh:
+	move.l	a0,-(sp)
+	jsr	NavIsHome
+	move.l	(sp)+,a0
+	bne.s	.x
+	lea	AboutPfx(pc),a1
+	jsr	StrIPrefix
+.x:	rts
+AboutPfx:	dc.b	"about:",0
+LogUrlEmpty:	dc.b	"urlempty",0
+	even
+
+; UrlClicked - (the address field activated by a click) on the home
+; page (or an about: page) emptied, for a new address, as Amiga-L does
+UrlClicked:
+	movem.l	a2,-(sp)
+	move.l	g_GadUrl(a4),a0
+	move.l	gg_SpecialInfo(a0),a0
+	move.l	si_Buffer(a0),a0
+	bsr.s	UrlFresh
+	beq.s	.x
+	lea	EmptyStr(pc),a0
+	bsr	UrlPut
+	lea	LogUrlEmpty(pc),a0	; (for tests)
+	moveq	#0,d0
+	bsr	LogNum
+	move.l	g_GadUrl(a4),d0
+	beq.s	.x
+	move.l	d0,a0
+	move.l	g_Window(a4),a1
+	suba.l	a2,a2
+	INTUI	ActivateGadget
+.x:	movem.l	(sp)+,a2
+	rts
 
 ; FocusNext - move the keyboard focus to the next/previous link
 ; In: d0 = 1 forward, -1 backward
@@ -5062,6 +5148,8 @@ LinkAt:
 
 ; OnHover - show the link under the mouse in the status line
 OnHover:
+	jsr	CtxTrap			; (the right button: the page's menu
+					;  there, the menu bar elsewhere)
 	tst.l	g_Blank(a4)		; (blank: no links)
 	bne	ScrollNone
 	move.l	g_FieldDrag(a4),d0	; selecting in a field
@@ -5153,7 +5241,7 @@ MenuActions:
 	dc.w	MenuNextTab-MenuActions,MenuPrevTab-MenuActions
 	dc.w	MenuStopDl-MenuActions
 
-MenuSave:	jmp	SaveDownload
+MenuSave:	jmp	SavePage
 MenuStopDl:	jmp	DlStopAll
 MenuAddBm:	jmp	BookmarkAdd
 MenuBookmarks:	jmp	BookmarksShow
@@ -5196,7 +5284,13 @@ AboutEasy:
 
 ; OnClick - follow a link / use a control on button release over it
 OnClick:
-	tst.l	g_Blank(a4)		; (blank: no links)
+	cmp.w	#IECODE_RBUTTON,d3	; the right button (over the page:
+	bne.s	.nr			; RMBTRAP): the context menu
+	tst.l	g_Blank(a4)
+	bne.s	.rx
+	jmp	CtxOpen
+.rx:	rts
+.nr:	tst.l	g_Blank(a4)		; (blank: no links)
 	bne	ScrollNone
 	cmp.w	#IECODE_MBUTTON,d3	; the middle button on a link: a tab
 	bne.s	.nm			; of its own, behind
@@ -5713,6 +5807,7 @@ WinTagScr:
 	dc.l	TAG_DONE
 
 UrlTags:
+	dc.l	GA_Immediate,1		; (clicked: GADGETDOWN, UrlClicked)
 	dc.l	GTST_MaxChars,URL_MAX-1
 	dc.l	GTST_String,0
 	dc.l	GTST_EditHook,UrlEditHook

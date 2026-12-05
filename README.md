@@ -103,7 +103,11 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
   gadgets and menus work, while images and pages load; a page is
   shown plain while its style sheets are still being fetched
 - Transfer progress in the status line
-- Select text with the mouse: it is copied to the clipboard
+- Select text with the mouse: it is copied to the clipboard; the Copy
+  button copies the page's address
+- A context menu on the right button: links and pictures opened in a
+  new tab, saved or their addresses copied, background pictures
+  opened; the page saved, its address copied, its source
 
 ## Starting
 

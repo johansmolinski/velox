@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Host side of ctxmenu.script: the right button over a link, a picture,
+a background picture and plain text; the lines shown, chosen with the
+mouse and with keys; the address field clicked on the home page; the
+Copy button."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "ctxmenu.log")
+out = open(os.path.join(r, "ctxmenu.driver"), "w")
+U = "http://127.0.0.1:8080/"
+M = os.path.join(r, "ctxmenu.m")
+
+
+def mouse(*args):
+    """VELOX:mouse with these arguments, run on the Amiga (deleted then)"""
+    with open(M + ".tmp", "w") as f:
+        f.write(" ".join(str(x) for x in args))
+    os.rename(M + ".tmp", M)
+    t = time.time()
+    while os.path.exists(M):
+        if time.time() - t > 60:
+            raise TimeoutError("mouse not run")
+        time.sleep(0.1)
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def lines():
+    return open(log, "rb").read().decode("latin-1").split("\n")
+
+
+def count(prefix):
+    return len([x for x in lines() if x.startswith(prefix)])
+
+
+def menu_at(px, py):
+    """right button pressed and released where the pointer is (not
+    moved): the menu opens and stays; its lines (actions) from the log"""
+    n = count("ctx ")
+    mouse(px, py)
+    time.sleep(1)
+    mouse(px, py, "DOWN", "RIGHT")
+    mouse(px, py, "UP", "RIGHT")
+    wait_log(log, "ctx ", n + 1, timeout=30)
+    time.sleep(1)
+    ls = lines()
+    k = [i for i, l in enumerate(ls) if l.startswith("ctx ")]
+    if len(k) > n + 1 or ls[k[n]] == "ctx 0":
+        raise AssertionError("the menu closed at once")
+    acts = []
+    for l in ls[k[n] + 1:]:
+        if not l.startswith("ctxline "):
+            break
+        acts.append(int(l.split()[1]))
+    return acts
+
+
+def go(url):
+    a.key("ctrl+l")
+    a.key("amiga+x")
+    a.type(url)
+    a.key("Return")
+    wait_log(log, "page " + url, timeout=60)
+    time.sleep(2)
+
+
+def esc():
+    """Esc: the menu closed"""
+    n = count("ctx 0")
+    a.key("Escape")
+    wait_log(log, "ctx 0", n + 1, timeout=30)
+
+
+try:
+    a = Amiga()
+    ls = wait_log(log, "page " + U + "ctx.html", timeout=60)
+    wait_log(log, "images ", timeout=60)
+    x = int([l for l in lines() if l.startswith("pagex ")][-1].split()[1])
+    y = int([l for l in lines() if l.startswith("pagey ")][-1].split()[1])
+    time.sleep(2)
+    page = [9, 10, 11, 12, 13, 14]
+    # a link: its lines and the page's; Esc closes the menu
+    acts = menu_at(x + 20, y + 8)
+    if acts != [1, 2, 3] + page:
+        raise AssertionError("on a link: %r" % acts)
+    a.shot(os.path.join(r, "ctxmenu-link.png"))
+    esc()
+    step("a link: open in a new tab, save, copy; the page's lines")
+    # the link's address copied, chosen with keys
+    acts = menu_at(x + 20, y + 8)
+    n = count("copied ")
+    for k in ("Down", "Down", "Down", "Return"):
+        a.key(k)
+    wait_log(log, "copied ", n + 1, timeout=30)
+    c = [l for l in lines() if l.startswith("copied ")][-1]
+    if c != "copied " + U + "second.html":
+        raise AssertionError(c)
+    step("Copy link address: " + c)
+    # Save link as: asked for (the file requester), then saved
+    acts = menu_at(x + 20, y + 8)
+    for k in ("Down", "Down", "Return"):
+        a.key(k)
+    wait_log(log, "saveas second.html", timeout=30)
+    time.sleep(2)
+    a.key("Return")
+    wait_log(log, "saved VELOX:r/second.html", timeout=60)
+    got = open(os.path.join(r, "second.html"), "rb").read()
+    want = open(os.path.join(os.path.dirname(__file__), "..", "www",
+                             "second.html"), "rb").read()
+    if got != want:
+        raise AssertionError("the file saved differs")
+    step("Save link as: asked for, saved (%d bytes, the page left shown)"
+         % len(got))
+    # Open link in new tab: a tab behind
+    acts = menu_at(x + 20, y + 8)
+    n = count("tabnew ")
+    for k in ("Down", "Return"):
+        a.key(k)
+    wait_log(log, "tabnew ", n + 1, timeout=30)
+    step("Open link in new tab: " + [l for l in lines()
+                                     if l.startswith("tabnew ")][-1])
+    # a picture: held, the pointer onto "View picture", released there
+    n = count("ctx ")
+    mouse(x + 30, y + 35)
+    time.sleep(1)
+    mouse(x + 30, y + 35, "DOWN", "RIGHT")
+    mouse(x + 50, y + 42, "DRAG", "RIGHT")
+    mouse(x + 50, y + 42, "UP", "RIGHT")
+    wait_log(log, "page " + U + "bgtile.png", timeout=60)
+    ls = lines()
+    i = [k for k, l in enumerate(ls) if l.startswith("ctx ")][n]
+    acts = [int(l.split()[1]) for l in ls[i + 1:i + 8]
+            if l.startswith("ctxline ")]
+    if acts[:4] != [4, 5, 6, 7]:
+        raise AssertionError("on a picture: %r" % acts)
+    step("a picture: view, new tab, save, copy; View picture held and "
+         "released: shown")
+    a.key("amiga+b")
+    wait_log(log, "page " + U + "ctx.html", 2, timeout=60)
+    time.sleep(2)
+    # a box's background picture
+    go(U + "ctxbg.html")
+    acts = menu_at(x + 300, y + 50)
+    if acts != [8] + page:
+        raise AssertionError("on a background: %r" % acts)
+    esc()
+    step("a background picture: open it in a new tab")
+    # a page without them: its lines; Copy page address with keys
+    go(U + "second.html")
+    acts = menu_at(x + 500, y + 150)
+    if acts != page:
+        raise AssertionError("on nothing: %r" % acts)
+    a.shot(os.path.join(r, "ctxmenu-page.png"))
+    n = count("copied ")
+    for k in ("Down",) * 5 + ("Return",):
+        a.key(k)
+    wait_log(log, "copied ", n + 1, timeout=30)
+    c = [l for l in lines() if l.startswith("copied ")][-1]
+    if c != "copied " + U + "second.html":
+        raise AssertionError(c)
+    step("the page: back, forward, reload, save, copy (%s), source" % c)
+    # the Copy button at the right of the toolbar
+    n = count("copied ")
+    mouse(x + 605, y - 32, "DOWN")
+    mouse(x + 605, y - 32, "UP")
+    wait_log(log, "copied ", n + 1, timeout=30)
+    c = [l for l in lines() if l.startswith("copied ")][-1]
+    if c != "copied " + U + "second.html":
+        raise AssertionError("Copy: " + c)
+    step("the Copy button: " + c)
+    # the home page: a click into the address field empties it
+    a.key("amiga+h")
+    wait_log(log, "page about:velox", timeout=60)
+    time.sleep(2)
+    mouse(x + 370, y - 32, "DOWN")
+    mouse(x + 370, y - 32, "UP")
+    wait_log(log, "urlempty", timeout=30)
+    a.shot(os.path.join(r, "ctxmenu-home.png"))
+    step("the home page's address field clicked: emptied")
+    with open(os.path.join(r, "ctxmenu.end"), "w"):
+        pass
+    step("ok")
+except Exception as e:
+    step("FAIL %r" % e)
+    with open(os.path.join(r, "ctxmenu.end"), "w"):
+        pass

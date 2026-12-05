@@ -831,6 +831,8 @@ g_LazyH		rs.l	1
 g_Download	rs.b	BUF_SIZEOF	; the last file that was not a page
 g_DlHash	rs.l	1		; an image shown as a page: its URL's
 					; hash (UrlHash; else 0)
+g_SaveNext	rs.l	1		; the load is to be saved, whatever it
+					; is (SaveUrl: "Save link as" ...)
 g_HeadHook	rs.l	1		; HttpReadResponse: a 200's headers
 					; are in (NavLoad's page: NavHead)
 g_DlFH		rs.l	1		; a download streamed into this file
@@ -1381,6 +1383,21 @@ g_DropShut	rs.b	1		; ... closed by Esc,
 g_DropTask	rs.l	1		; ... the task UrlHook signals,
 g_DropSigBit	rs.l	1		; ... with this signal
 g_DropSigMask	rs.l	1
+CTX_MAX		equ	20		; the context menu's lines at most
+g_CtxWin	rs.l	1		; ctx.s: the context menu's window, or 0,
+g_CtxN		rs.l	1		; ... its lines,
+g_CtxSel	rs.l	1		; ... the one under the pointer, -1: none,
+g_CtxLineH	rs.l	1		; ... an item's height,
+g_CtxX0		rs.l	1		; ... where (the screen),
+g_CtxY0		rs.l	1
+g_CtxMoved	rs.l	1		; ... the pointer moved since,
+g_CtxStay	rs.l	1		; ... open for a click,
+g_CtxTrap	rs.l	1		; the window's RMBTRAP is on (over the page)
+g_CtxAct	rs.b	CTX_MAX		; ... each line's action (CX_...),
+g_CtxLink	rs.b	URL_MAX		; ... the link's URL,
+g_CtxImg	rs.b	URL_MAX		; ... the picture's,
+g_CtxBg		rs.b	URL_MAX		; ... the background picture's
+	RSALIGN
 g_FieldDrag	rs.l	1		; gui.s: the field the mouse selects in,
 g_FieldRun	rs.l	1		; ... its run (index)
 g_LinkRun	rs.l	1		; gui.s LinkAt: the run found (index)

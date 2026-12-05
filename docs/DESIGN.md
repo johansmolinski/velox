@@ -530,6 +530,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 |-------------|----------------------------------------------------------------|
 | main.s      | startup (CLI/Workbench, tool types), settings, CLI fetch        |
 | crash.s     | crash reports (Velox.crash): CPU exceptions of Velox's processes |
+| ctx.s       | the context menu (right button on the page): its window, lines, actions |
 | mem.s       | application pool, the page's arena, growable buffers            |
 | util.s      | strings, numbers, output, event log (`LOG=`), error texts       |
 | url.s       | parsing, resolving (RFC 3986), fixing typed addresses           |

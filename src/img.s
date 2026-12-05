@@ -39,6 +39,7 @@ bmh_Height		equ	2
 	xdef	ProfRead,ProfLog
 	ENDC
 	xdef	ImagesStop,ImagesStart,ImagesStep,ImagesPending,ImagesFree,ImagePaint
+	xdef	ImgSrc
 	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy,ImgNoteBasis
 	xref	DomAddAttr,AtLayW,UrlHash
 	xref	KeepEvict,DcPeek,CrashHere,CrashBye

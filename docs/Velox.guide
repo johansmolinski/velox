@@ -129,7 +129,7 @@ DITHERING matters on screens of 256 colours or fewer. Images are shown in all th
 
 @{b}The window@{ub}
 
-At the top, the @{b}toolbar@{ub}: Back, Forward, Reload (it stops a page while it loads) and Home, and the address field. Type an address and press Return; "amiga.org" is enough.
+At the top, the @{b}toolbar@{ub}: Back, Forward, Reload (it stops a page while it loads) and Home, the address field, and Copy, which puts the page's address on the clipboard. Type an address and press Return; "amiga.org" is enough. On the home page (or an about: page) a click into the address field empties it, ready for a new address, as Ctrl-L does.
 
 As you type, a list under the address field offers the pages you visited that match: those beginning with what you typed first (http://, https:// and www. do not count), then those that have it anywhere, the latest first. Down and Up choose one, Return goes there, and so does a click; Esc closes the list. Typing never waits for the list: it follows when there is time.
 
@@ -204,6 +204,8 @@ Amiga works in place of Ctrl here too. Typing is undone a word at a time.
 
 A click on a link follows it; the status line shows where it goes. Shift-click, or the middle button, opens it in a tab behind the one shown.
 
+The right button on the page opens a menu for what is under the pointer: on a link "Open link in new tab", "Save link as..." and "Copy link address"; on a picture "View picture", "Open picture in new tab", "Save picture as..." and "Copy picture address"; on a background picture "Open background picture in new tab"; and always Back, Forward, Reload, "Save page as...", "Copy page address" and "View source". Hold the button, move to a line and let go; or click it once and the menu stays open: click a line (or use Up, Down and Return; Esc or a click elsewhere closes it). Over the toolbar, the tab strip or the title bar the right button shows the menu bar as always. Saving asks where first, then the file comes in the background, whatever it is (a page is saved as the server sends it).
+
 Drag over text to select it: it is copied to the clipboard at once.
 
 In a text field or text area, a click puts the cursor where you click, a Shift-click selects from the cursor to there, and dragging selects.
@@ -245,7 +247,7 @@ Velox keeps cookies, and saves those a site wants kept (with an expiry date) in 
 
 @{b}Downloads@{ub}
 
-Anything that is not a page or an image (an archive, a program..., or a file the server sends as an attachment) is downloaded. A file requester asks where it goes first (DOWNLOADDIR, the name the server gives or the address's), and the file is written as it comes, so it can be larger than the Amiga's memory. Downloads go on in the background: the tab is free at once (follow links, load other pages, close it), and up to four can come at a time. While the shown tab loads nothing, its status line says how much has come; when one ends, it says where it was saved. "Stop downloads" in the Project menu (Amiga-J) stops them, and what came of them is deleted. Quitting while one goes on asks first, and deletes what came. Amiga-S saves a page or file shown.
+Anything that is not a page or an image (an archive, a program..., or a file the server sends as an attachment) is downloaded. A file requester asks where it goes first (DOWNLOADDIR, the name the server gives or the address's), and the file is written as it comes, so it can be larger than the Amiga's memory. Downloads go on in the background: the tab is free at once (follow links, load other pages, close it), and up to four can come at a time. While the shown tab loads nothing, its status line says how much has come; when one ends, it says where it was saved. "Stop downloads" in the Project menu (Amiga-J) stops them, and what came of them is deleted. Quitting while one goes on asks first, and deletes what came. Amiga-S saves the page or file shown (a page as the server sends it).
 
 @{b}Caches@{ub}
 

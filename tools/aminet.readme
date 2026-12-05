@@ -89,7 +89,9 @@ JPEG 10-20%, SVG about twice as fast), switching between loading tabs,
 find in page and page reading. Pages are laid out 20% faster, and data
 received is taken in larger parts: downloads are much faster on a fast
 network. On screens of 64 to 256 colours, images no longer show some
-pens in wrong colours. On screens whose pens are taken (by a backdrop
-picture or other programs), images are dithered to all the colours on
-the screen that can be shared, not to a colour cube they no longer
-fit. Velox is 5 KB smaller.
+pens in wrong colours. On screens of 256 colours or fewer, images use
+all the colours on the screen that can be shared, not only a colour
+cube (which no longer fits when a backdrop picture or other programs
+have taken the pens): each pixel takes the nearest colour.
+DITHERING=img (Velox/Dithering) dithers images instead, DITHERING=all
+background images too. Velox is 5 KB smaller.

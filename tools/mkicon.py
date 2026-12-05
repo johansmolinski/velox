@@ -25,6 +25,7 @@ DEFAULT_TOOLTYPES = [
     "(URL=http://frogfind.com/)",
     "(DOWNLOADDIR=RAM:)",
     "(NOIMAGES)",
+    "(DITHERING=img)",
 ]
 
 

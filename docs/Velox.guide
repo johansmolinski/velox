@@ -109,6 +109,8 @@ A setting is a tool type in Velox's icon or an environment variable, set with Se
   DOWNLOADDIR=drawer  Velox/DownloadDir  where downloads go (RAM:)
   NOIMAGES            Velox/NoImages     load no images
   PUBSCREEN=name      Velox/PubScreen    open on that public screen
+  DITHERING=img       Velox/Dithering    off: no dithering (default),
+                                         img: images, all: backgrounds too
                       Velox/Language     languages asked for (en; sv,en;q=0.8)
                       Velox/CacheDir     the disk cache (PROGDIR:Cache)
                       Velox/CacheSize    its size in KB (16384; 0: none)
@@ -118,6 +120,8 @@ A setting is a tool type in Velox's icon or an environment variable, set with Se
                       Velox/InsecureTLS  no certificate checks (testing)
 
 Without a home page, Home goes to about:velox.
+
+DITHERING matters on screens of 256 colours or fewer. Images are shown in all the colours of the screen that can be shared. With off (the default) each pixel takes the nearest of them; with img, images in the page are dithered to them; with all, background images too (text on them can be harder to read).
 
 @endnode
 

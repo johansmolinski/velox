@@ -5,16 +5,16 @@
 ; blue, L by its depth: 2 to 6), obtained once (PalInit).  Images are
 ; scaled (nearest pixel) and dithered with a 4x4 ordered dither through
 ; tables: a pixel's index is DitTab[R][row][column][red] + ...[green] +
-; ...[blue], and g_PalMap[index] its pen.  When the cube came out whole
-; (pens free for its colours), the index is that of a cube colour.
-; Else (the screen's pens taken: several cube colours got one pen) the
-; screen's shared pens are taken too, and pixels are dithered to the
-; colours Velox holds (PalScreen): the index is the dithered colour in
-; 15 bits, and g_PalMap the nearest of them for each, found when first
-; needed (PalFill).  Backgrounds are not dithered (text on a dithered
-; background is hard to read): the fifth row of the tables has no
-; thresholds, only the nearest colour.  Pixels less than half opaque
-; are left out by a mask plane.
+; ...[blue], and g_PalMap[index] its pen.  The screen's other shared
+; pens are taken too, and pixels are dithered to all the colours Velox
+; holds (PalScreen): the index is the dithered colour in 15 bits, and
+; g_PalMap the nearest of those colours for each, found when first
+; needed (PalFill).  (Without the memory for that, the index is that of
+; a cube colour.)  The fifth row of the tables has no thresholds, only
+; the nearest colour: for all by default (DITHERING=off), for
+; backgrounds with DITHERING=img (text on a dithered background is hard
+; to read), for none with DITHERING=all.
+; Pixels less than half opaque are left out by a mask plane.
 ;
 ; PicToBitMap runs in the image decoder process (img.s); PalInit and
 ; PalFree in Velox's own.
@@ -113,7 +113,7 @@ PalInit:
 	move.l	d0,d3
 	move.l	d1,-(sp)
 	move.l	g_ColorMap(a4),a0
-	lea	CubeTags(pc),a1
+	lea	ExactTags(pc),a1
 	move.l	(sp)+,d1
 	GFX	ObtainBestPenA
 	tst.l	d0
@@ -140,11 +140,9 @@ PalInit:
 .cw:	move.b	(a0)+,d1
 	move.w	d1,(a1)+
 	dbf	d0,.cw
-	bsr	CubeWhole		; two cube colours with one pen: the
-	bne.s	.cube			; screen's colours instead
-	bsr	PalScreen
+	bsr	PalScreen		; the screen's colours (or the cube's)
 	bne	.tabd
-.cube:	; the dither tables: level = (v * (L-1) + threshold) >> 8,
+	; the dither tables: level = (v * (L-1) + threshold) >> 8,
 	; times L*L (red), L (green), 1 (blue); row 4: threshold 128,
 	; the nearest level
 	lea	g_DitTab(a4),a2
@@ -224,7 +222,10 @@ PalInit:
 	move.b	(a0)+,d2
 	eor.l	d2,d0
 .se:	dbf	d1,.sl
-.sig:	move.l	d0,g_PalSig(a4)
+.sig:	move.l	g_Dither(a4),d1		; (and the dithering)
+	ror.l	#8,d1
+	eor.l	d1,d0
+	move.l	d0,g_PalSig(a4)
 .ready:	moveq	#1,d0
 	move.l	d0,g_PalReady(a4)
 	movem.l	(sp)+,d2-d7/a2
@@ -249,50 +250,40 @@ Levels:	dc.b	2,2,2,2,3,3,4,5,6
 Thresh:	dc.b	8,136,40,168, 200,72,232,104, 56,184,24,152, 248,120,216,88
 	dc.b	128,128,128,128
 	even
-CubeTags:	dc.l	OBP_Precision,PRECISION_IMAGE,TAG_DONE
+; (exactly: a free pen for each colour while there are, not one near
+; enough, which left the cube 35 colours short on an empty screen)
 ExactTags:	dc.l	OBP_Precision,PRECISION_EXACT,TAG_DONE
 LogPalCube:	dc.b	"palcube",0
 LogPal:		dc.b	"palette",0
 	even
 
 ;--------------------------------------------------------------------
-; CubeWhole - (PalInit) did each colour of the cube get a pen of its own?
-; Out: d0 = 1 if so (CCR set)
-;--------------------------------------------------------------------
-CubeWhole:
-	lea	-32(sp),sp		; the pens seen (bits)
-	move.l	sp,a0
-	moveq	#8-1,d0
-.c:	clr.l	(a0)+
-	dbf	d0,.c
-	lea	g_Cube(a4),a0
-	move.l	g_PalCount(a4),d1
-	subq.l	#1,d1
-.l:	moveq	#0,d0
-	move.b	(a0)+,d0
-	bfset	(sp){d0:1}
-	bne.s	.no
-	dbf	d1,.l
-	moveq	#1,d0
-	bra.s	.x
-.no:	moveq	#0,d0
-.x:	lea	32(sp),sp
-	tst.l	d0
-	rts
-
-;--------------------------------------------------------------------
-; PalScreen - (PalInit, the cube not whole: the screen's pens are
-; taken) dither to the colours of all the pens Velox can hold: the
-; cube's, and each of the screen's pens that is shared (ObtainBestPen
-; of its own colour, exactly, gives it); their map (none found yet,
-; PalFill) and the dither tables for them: a pixel's 15-bit colour
-; after the threshold, as large as the colours' spacing
+; PalScreen - (PalInit, after the cube) dither to the colours of all
+; the pens Velox can hold: the cube's, and each of the screen's pens
+; that is shared (ObtainBestPen of its own colour, exactly, gives it,
+; while the free pens are held: none is taken for it); their map (none
+; found yet, PalFill) and the dither tables for them: a pixel's 15-bit
+; colour after the threshold, as large as the colours' spacing
 ; Out: d0 = 0 without the memory (the cube's tables then) (CCR set)
 ;--------------------------------------------------------------------
 PalScreen:
 	movem.l	d2-d7/a2-a3/a5,-(sp)
-	lea	-44(sp),sp		; 0: pens seen (bits), 32: a colour
-	moveq	#1,d6
+	lea	-304(sp),sp		; 0: pens seen (bits), 32: a colour,
+	lea	48(sp),a3		; 48: the free pens held meanwhile
+.fr:	move.l	g_ColorMap(a4),a0
+	moveq	#-1,d0
+	moveq	#0,d1
+	moveq	#0,d2
+	moveq	#0,d3
+	moveq	#PENF_EXCLUSIVE|PENF_NO_SETCOLOR,d4
+	GFX	ObtainPen
+	tst.l	d0
+	bmi.s	.frd
+	move.b	d0,(a3)+
+	lea	304(sp),a0
+	cmp.l	a0,a3
+	blo.s	.fr
+.frd:	moveq	#1,d6
 	move.l	g_PalDepth(a4),d0
 	cmp.l	#8,d0
 	bls.s	.dp
@@ -321,6 +312,14 @@ PalScreen:
 .sn:	addq.l	#1,d5
 	cmp.l	d6,d5
 	blo.s	.sw
+	lea	48(sp),a2		; the free pens back
+	bra.s	.fre
+.frl:	move.l	g_ColorMap(a4),a0
+	moveq	#0,d0
+	move.b	(a2)+,d0
+	GFX	ReleasePen
+.fre:	cmp.l	a3,a2
+	blo.s	.frl
 	move.l	sp,a0			; the colours: each pen once
 	moveq	#8-1,d0
 .bc:	clr.l	(a0)+
@@ -389,7 +388,7 @@ PalScreen:
 	subq.l	#5,d5
 	bpl.s	.pch
 	moveq	#1,d0
-.x:	lea	44(sp),sp
+.x:	lea	304(sp),sp
 	movem.l	(sp)+,d2-d7/a2-a3/a5
 	tst.l	d0
 	rts
@@ -826,9 +825,14 @@ PicToBitMap:
 	lea	(a1,d0.l*4),a1		; a1 = source row
 	moveq	#3,d0			; a5 = the dither tables of this row
 	and.l	d3,d0
-	tst.l	g_DecTile(a4)		; (a background: the plain row)
+	move.l	g_Dither(a4),d1		; (the plain row: with DITHERING=off,
+	cmp.l	#DITHER_ALL,d1		; and for a background unless =all)
 	beq.s	.dr
-	moveq	#4,d0
+	cmp.l	#DITHER_OFF,d1
+	beq.s	.pl
+	tst.l	g_DecTile(a4)
+	beq.s	.dr
+.pl:	moveq	#4,d0
 .dr:	lsl.l	#8,d0
 	lsl.l	#3,d0
 	lea	g_DitTab(a4),a5

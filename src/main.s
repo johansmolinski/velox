@@ -249,7 +249,13 @@ LoadSettings:
 	bsr	GetEnv
 	bgt.s	.home
 	clr.b	g_HomeUrl(a4)
-.home:	lea	VarNoImg(pc),a0		; Velox/NoImages: no images
+.home:	lea	VarDither(pc),a0	; Velox/Dithering: off, img, all
+	lea	g_VarBuf(a4),a1
+	bsr	GetEnvS
+	ble.s	.nd
+	lea	g_VarBuf(a4),a0
+	bsr	SetDither
+.nd:	lea	VarNoImg(pc),a0		; Velox/NoImages: no images
 	lea	g_VarBuf(a4),a1
 	bsr	GetEnv
 	bmi.s	.img
@@ -303,6 +309,7 @@ VarInsecure:	dc.b	"Velox/InsecureTLS",0
 VarKeep:	dc.b	"Velox/KeepPages",0
 VarDlDir:	dc.b	"Velox/DownloadDir",0
 VarNoImg:	dc.b	"Velox/NoImages",0
+VarDither:	dc.b	"Velox/Dithering",0
 VarHome:	dc.b	"Velox/Home",0
 VarPubScr:	dc.b	"Velox/PubScreen",0
 VarLang:	dc.b	"Velox/Language",0
@@ -372,7 +379,11 @@ ToolTypes:
 	lea	g_PubScreen(a4),a1
 	moveq	#63,d0
 	jsr	StrCopyN
-.t7:	move.l	a3,a0
+.t7:	lea	TtDither(pc),a1		; DITHERING=off|img|all
+	bsr	.find
+	beq.s	.t8
+	bsr	SetDither
+.t8:	move.l	a3,a0
 	move.l	g_IconBase(a4),a6
 	jsr	_LVOFreeDiskObject(a6)
 .close:	move.l	g_IconBase(a4),a1
@@ -399,6 +410,35 @@ TtDlDir:	dc.b	"DOWNLOADDIR",0
 TtNoImg:	dc.b	"NOIMAGES",0
 TtLog:		dc.b	"LOG",0
 TtPubScr:	dc.b	"PUBSCREEN",0
+TtDither:	dc.b	"DITHERING",0
+	even
+
+;--------------------------------------------------------------------
+; SetDither - the dithering from a setting: off (none: the nearest
+; colour, the default), img (images) or all (backgrounds too); else
+; none changed
+; In: a0 = text
+;--------------------------------------------------------------------
+SetDither:
+	movem.l	d2/a2-a3,-(sp)
+	move.l	a0,a2
+	lea	DitherNames(pc),a3	; DITHER_OFF, _IMG, _ALL
+	moveq	#0,d2
+.l:	move.l	a2,a0
+	move.l	a3,a1
+	jsr	StrIPrefix
+	beq.s	.n
+	cmp.b	#' ',(a0)		; (the whole word)
+	bhi.s	.n
+	move.l	d2,g_Dither(a4)
+	bra.s	.x
+.n:	addq.l	#4,a3
+	addq.l	#1,d2
+	cmp.l	#DITHER_ALL,d2
+	bls.s	.l
+.x:	movem.l	(sp)+,d2/a2-a3
+	rts
+DitherNames:	dc.b	"off",0,"img",0,"all",0
 	even
 
 ;--------------------------------------------------------------------

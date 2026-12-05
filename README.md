@@ -125,6 +125,7 @@ parentheses to enable one) or environment variables
 | `DOWNLOADDIR=drawer` | `Velox/DownloadDir` | where downloads go (default `RAM:`) |
 | `NOIMAGES`           | `Velox/NoImages`    | do not load images                  |
 | `PUBSCREEN=name`     | `Velox/PubScreen`   | open on that public screen          |
+| `DITHERING=img`      | `Velox/Dithering`   | on screens of 256 colours or fewer: `off` the nearest colour (default), `img` dithers images, `all` background images too |
 |                      | `Velox/Language`    | the languages asked for (`Accept-Language`, default `en`; e.g. `sv,en;q=0.8`) |
 |                      | `Velox/CacheDir`    | disk cache drawer (default `PROGDIR:Cache`) |
 |                      | `Velox/CacheSize`   | disk cache size in KB (default 16384, 0: none) |

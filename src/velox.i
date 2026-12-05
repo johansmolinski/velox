@@ -254,6 +254,9 @@ FONT_COUNT	equ	16
 WT_SLOTS	equ	FONT_COUNT*8	; width tables: a font in each soft style
 WT_LAZY		equ	64		; measures by TextLength before one is made
 WT_NEVER	equ	WT_LAZY+1	; a slot's value: always by TextLength
+DITHER_OFF	equ	0		; nothing: the nearest colour (default)
+DITHER_IMG	equ	1		; images dithered, backgrounds not
+DITHER_ALL	equ	2		; backgrounds too
 SOFT_UNDERLINE	equ	1		; = graphics FSF_UNDERLINED
 SOFT_BOLD	equ	2
 SOFT_ITALIC	equ	4
@@ -954,6 +957,7 @@ g_Insecure	rs.l	1		; don't verify certificates (tests)
 ; images
 g_DataTypesBase	rs.l	1
 g_NoImages	rs.l	1		; Velox/NoImages
+g_Dither	rs.l	1		; DITHERING / Velox/Dithering: DITHER_...
 g_PageFreeHook	rs.l	1		; called when a page is freed
 g_DtMsg		rs.l	3
 g_DtBmhd	rs.l	1

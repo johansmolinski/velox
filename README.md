@@ -49,8 +49,8 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
   transparency), GIF and WebP (lossy, lossless, with alpha) decoded by
   Velox itself, SVG drawn by it (paths, shapes, transforms, fills and
   strokes, gradients, styles, `<use>` and sprite sheets of `<symbol>`s; at the size
-  shown; also inline `<svg>` and `data:` URLs), dithered to the screen's colours (backgrounds: the
-  nearest colour, so text on them stays readable), transparency kept;
+  shown; also inline `<svg>` and `data:` URLs), in all the screen's
+  shared colours (the nearest, or dithered: `DITHERING`), transparency kept;
   other formats through datatypes.library. Loaded while the page is
   already usable; those with `loading="lazy"` only when the view comes
   near them.

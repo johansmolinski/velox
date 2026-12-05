@@ -22,7 +22,7 @@ Features
 - Tables, lists, forms (GET and POST), frames (each scrolling on its
   own), image maps, background images
 - Images decoded by Velox itself: JPEG (also progressive), PNG, GIF,
-  WebP and SVG, dithered to the screen's colours; other formats through the
+  WebP and SVG, in all the screen's colours; other formats through the
   picture datatypes
 - Animated GIFs, <blink> and <marquee>, painted without flicker
 - Tabs, each loading on its own, all at once, with the sites' icons

@@ -3,7 +3,7 @@
 ; stopped leaves the page as it was, and no file (test/amiga/dlbig.host)
 Echo >VELOX:r/dlbig.txt "dlbig"
 SetEnv Velox/DownloadDir VELOX:r
-Delete >NIL: VELOX:r/40 VELOX:r/100 VELOX:r/200 VELOX:r/report.txt VELOX:r/dlbig.go#?
+Delete >NIL: VELOX:r/400 VELOX:r/1000 VELOX:r/2000 VELOX:r/report.txt VELOX:r/dlbig.go#?
 Echo >VELOX:r/dlbig.start ""
 Run >NIL: VELOX:velox http://127.0.0.1:8080/dlpage.html LOG=VELOX:r/dlbig.log
 ; the host's mouse click (the requester's Cancel: Escape does not)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""checks for dlbig.script: the driver's steps, and the 40 MB file is
-/huge/40's bytes"""
+"""checks for dlbig.script: the driver's steps, and the 400 MB file is
+/huge/400's bytes"""
 import os
 import sys
 
@@ -10,10 +10,10 @@ drv = open(os.path.join(d, "dlbig.driver")).read()
 print("".join("driver: " + l + "\n" for l in drv.splitlines()), end="")
 fail = "ok" not in drv.splitlines()
 block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
-p = os.path.join(d, "40")
-n = 40 << 20
+p = os.path.join(d, "400")
+n = 400 << 20
 if not os.path.exists(p) or os.path.getsize(p) != n:
-    print("the 40 MB file:", os.path.getsize(p) if os.path.exists(p) else "missing")
+    print("the 400 MB file:", os.path.getsize(p) if os.path.exists(p) else "missing")
     fail = True
 else:
     with open(p, "rb") as f:
@@ -21,10 +21,10 @@ else:
         while left:
             k = min(left, len(block))
             if f.read(k) != block[:k]:
-                print("the 40 MB file differs near", n - left)
+                print("the 400 MB file differs near", n - left)
                 fail = True
                 break
             left -= k
 if not fail:
-    os.remove(p)                # (40 MB: not kept)
+    os.remove(p)                # (400 MB: not kept)
 sys.exit(1 if fail else 0)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host side of dlbig.script: 40 MB saved (more than the Amiga's RAM)
+"""Host side of dlbig.script: 400 MB saved (more than the Amiga's RAM)
 in the background while the tab goes to another page, the requester
 cancelled for an attachment, a download stopped (Stop downloads, not
 Escape), quitting asks while one goes on and deletes its file."""
@@ -55,43 +55,45 @@ try:
     a = Amiga()
     wait_log(log, "page " + U + "dlpage.html", timeout=60)
     time.sleep(1)
-    # 40 MB: asked for, then saved as it comes, in the background
+    # 400 MB: asked for, then saved as it comes, in the background
     a.key("Tab")
     a.key("Return")
     t = time.time()
-    start("40")
+    start("400")
     # meanwhile the tab goes on to another page
     a.key("Tab")
     a.key("Return")
     wait_log(log, "page " + U + "second.html", timeout=60)
-    if count("saved VELOX:r/40"):
+    if count("saved VELOX:r/400"):
         raise AssertionError("saved before the next page came")
-    step("40 MB in the background; the tab loads another page meanwhile")
+    step("400 MB in the background; the tab loads another page meanwhile")
     wait_log(log, "saved VELOX:", timeout=900)
     saved = [x for x in lines() if x.startswith("saved ")][-1]
-    if saved != "saved VELOX:r/40 %d" % (40 << 20):
+    if saved != "saved VELOX:r/400 %d" % (400 << 20):
         raise AssertionError(saved)
     prog = [x for x in lines() if x.startswith("dlprog ")]
     if len(prog) < 2:
         raise AssertionError("progress not shown: %r" % prog)
     page_is(U + "second.html")
-    step("40 MB saved (%d s), its progress shown (%s)" % (time.time() - t, prog[-1]))
+    step("400 MB saved (%d s), its progress shown (%s)" % (time.time() - t, prog[-1]))
     # an attachment (text/html): asked for; cancelled, the page stays
     go(U + "attach")
     wait_log(log, "saveas report.txt", timeout=30)
     time.sleep(2)
     a.shot(os.path.join(r, "dlbig-asl.png"))
-    with open(os.path.join(r, "dlbig.go1"), "w") as f:     # Cancel
-        f.write("VELOX:mouse 306 176\nWait 1\nVELOX:mouse 306 176 DOWN\n"
-                "VELOX:mouse 306 176 UP\n")
+    # Cancel: the requester is laid out and placed otherwise on 3.2
+    xy = "435 213" if os.environ.get("OS") == "3.2" else "306 176"
+    with open(os.path.join(r, "dlbig.go1"), "w") as f:
+        f.write("VELOX:mouse %s\nWait 1\nVELOX:mouse %s DOWN\n"
+                "VELOX:mouse %s UP\n" % (xy, xy, xy))
     wait_log(log, "notsaved", timeout=30)
     time.sleep(1)
     page_is(U + "second.html")
     step("an attachment: asked for (report.txt); cancelled, the page stays")
     # Escape stops the tab's load, not a download; Stop downloads does,
     # and the partial file goes
-    go(U + "huge/100")
-    start("100")
+    go(U + "huge/1000")
+    start("1000")
     n = count("dlprog ")
     wait_log(log, "dlprog ", n + 2, timeout=120)
     a.key("Escape")
@@ -99,15 +101,15 @@ try:
     if count("dlstopped "):
         raise AssertionError("Escape stopped the download")
     a.key("amiga+j")
-    wait_log(log, "dlstopped VELOX:r/100", timeout=60)
+    wait_log(log, "dlstopped VELOX:r/1000", timeout=60)
     time.sleep(2)
     page_is(U + "second.html")
-    if os.path.exists(os.path.join(r, "100")):
+    if os.path.exists(os.path.join(r, "1000")):
         raise AssertionError("the stopped download's file is still there")
     step("not stopped by Escape; Stop downloads: the file deleted, the page stays")
     # quitting while one goes on: asked; Cancel goes on, Quit deletes it
-    go(U + "huge/200")
-    start("200")
+    go(U + "huge/2000")
+    start("2000")
     a.key("ctrl+q")
     wait_log(log, "quitask", timeout=30)
     time.sleep(2)
@@ -115,15 +117,15 @@ try:
     a.key("lamiga+b")           # Cancel
     n = count("dlprog ")
     wait_log(log, "dlprog ", n + 2, timeout=60)
-    if count("dlstopped VELOX:r/200"):
+    if count("dlstopped VELOX:r/2000"):
         raise AssertionError("stopped although the quit was cancelled")
     a.key("ctrl+q")
     wait_log(log, "quitask", 2, timeout=30)
     time.sleep(2)
     a.key("lamiga+v")           # Quit
-    wait_log(log, "dlstopped VELOX:r/200", timeout=60)
+    wait_log(log, "dlstopped VELOX:r/2000", timeout=60)
     time.sleep(3)
-    if os.path.exists(os.path.join(r, "200")):
+    if os.path.exists(os.path.join(r, "2000")):
         raise AssertionError("the file of the download quit is still there")
     step("quitting asked; cancelled it goes on, quit its file deleted")
     step("ok")

@@ -1103,6 +1103,8 @@ g_JEob		rs.l	1		; blocks left in an EOB run
 g_JMarker	rs.l	1		; the bits ran into a marker
 g_JCur		rs.l	1		; component of the block
 g_JAcTab	rs.l	1		; its AC table
+g_JKeepT	rs.l	1		; a compact block's: Keep2 or Keep3,
+g_JMaskO	rs.l	1		; ... its mask's offset (jpeg.s)
 g_JLine		rs.l	1		; output: first line of the MCU row,
 g_JLy		rs.l	1		; line in it
 g_JComp		rs.b	4*44		; components (jpeg.s: JC_SIZEOF)

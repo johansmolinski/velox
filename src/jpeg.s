@@ -5,7 +5,11 @@
 ;
 ; Baseline images with one interleaved scan are decoded a row of MCUs
 ; at a time (little memory); others keep all coefficients until the
-; end.  The inverse DCT is libjpeg's "ifast" (Arai, Agui, Nakajima) in
+; end (a progressive one shown at 1/4 or 1/8 of its size or less: only
+; the coefficients its inverse DCT reads, and a bit for each saying it
+; is nonzero, which the refining scans need: 58 or 10 bytes a block,
+; not 128; and when the memory is not there even so, at a smaller
+; scale).  The inverse DCT is libjpeg's "ifast" (Arai, Agui, Nakajima) in
 ; fixed point; a block with no AC coefficients costs almost nothing.
 ; When the image is shown at 1/8 of its size or less, only the DC
 ; coefficients are used (no inverse DCT at all).  Huffman codes up to
@@ -41,6 +45,8 @@ jw_CrR		rs.w	256		; YCbCr -> RGB
 jw_CbB		rs.w	256
 jw_CrG		rs.l	256
 jw_CbG		rs.l	256
+jw_Blk		rs.w	64		; a compact block made whole (zero
+					; but while the inverse DCT reads it)
 jw_SIZEOF	rs.b	0
 
 ; a component
@@ -54,7 +60,9 @@ jc_Ta		rs.b	1
 jc_XS		rs.b	1		; Hmax/H, V/Vmax as shifts
 jc_YS		rs.b	1
 jc_Sh		rs.b	1		; its inverse DCT: 8 >> jc_Sh pixels
-		rs.b	3
+		rs.b	1
+jc_Stride	rs.w	1		; bytes a block: 128, or compact:
+					; KEEP2_SIZE, KEEP3_SIZE
 jc_Pred		rs.l	1		; DC predictor
 jc_BW		rs.l	1		; blocks per row (MCUs * H)
 jc_BH		rs.l	1		; block rows (MCUs * V)
@@ -67,6 +75,15 @@ JC_SIZEOF	rs.b	0
 	IFNE	JC_SIZEOF-44
 	FAIL	"JC_SIZEOF changed: g_JComp in velox.i too"
 	ENDIF
+
+; compact blocks (progressive, shown at 1/4 or 1/8): the coefficients
+; the inverse DCT reads (Keep2: rows and columns 0, 1, 3, 5 and 7, by
+; Spread2's order; Keep3: the DC), then the mask (a bit for each of
+; the 64, in zigzag order: nonzero)
+KEEP2_SIZE	equ	25*2+8
+KEEP2_MASK	equ	25*2
+KEEP3_SIZE	equ	2+8
+KEEP3_MASK	equ	2
 
 	section	code,code
 
@@ -242,19 +259,28 @@ JpegDecode:
 	bra.s	.x
 .fail:	moveq	#0,d0
 .x:	move.l	d0,d2
-	lea	g_JComp(a4),a2		; free everything
-	moveq	#4-1,d3
-.fc:	move.l	jc_Coef(a2),a1
-	jsr	PicFreeMem
-	move.l	jc_Plane(a2),a1
-	jsr	PicFreeMem
-	lea	JC_SIZEOF(a2),a2
-	dbf	d3,.fc
+	bsr	FreeComps		; free everything
 	move.l	g_JWork(a4),a1
 	jsr	PicFreeMem
 	clr.l	g_JWork(a4)
 	move.l	d2,d0
 	movem.l	(sp)+,d2-d7/a2-a3/a5-a6
+	rts
+
+; FreeComps - free the components' coefficients and samples
+FreeComps:
+	movem.l	d2/a2,-(sp)
+	lea	g_JComp(a4),a2
+	moveq	#4-1,d2
+.l:	move.l	jc_Coef(a2),a1
+	clr.l	jc_Coef(a2)
+	jsr	PicFreeMem
+	move.l	jc_Plane(a2),a1
+	clr.l	jc_Plane(a2)
+	jsr	PicFreeMem
+	lea	JC_SIZEOF(a2),a2
+	dbf	d2,.l
+	movem.l	(sp)+,d2/a2
 	rts
 
 ; NextMarker - the next marker at or after a2 (a5 = end)
@@ -577,7 +603,7 @@ ReadSOF:
 	bne.s	.s0
 	bra.s	.sc
 .s1:	moveq	#0,d0
-.sc:	move.l	d0,g_JShift(a4)
+.sc:	move.l	d0,g_JShift(a4)		; (again, smaller: .less)
 	moveq	#8,d1
 	lsr.l	d0,d1
 	move.l	d1,g_JBs(a4)		; output pixels of a block side
@@ -618,7 +644,7 @@ ReadSOF:
 	move.l	g_JOutW(a4),d0
 	move.l	g_JOutH(a4),d1
 	jsr	PicNew
-	beq	.no
+	beq	.less
 	; each component's blocks, coefficients and samples
 	lea	g_JComp(a4),a3
 	move.l	g_JNf(a4),d5
@@ -649,6 +675,16 @@ ReadSOF:
 	move.l	g_JShift(a4),d0
 	sub.l	d1,d0
 	move.b	d0,jc_Sh(a3)
+	move.w	#128,d1			; a block's bytes: compact when
+	tst.l	g_JProg(a4)		; progressive and at 1/4 or 1/8
+	beq.s	.st1
+	cmp.b	#2,d0
+	blo.s	.st1
+	moveq	#KEEP2_SIZE,d1
+	cmp.b	#2,d0
+	beq.s	.st1
+	moveq	#KEEP3_SIZE,d1
+.st1:	move.w	d1,jc_Stride(a3)
 	move.l	g_JMcuX(a4),d0
 	mulu.w	d2,d0
 	move.l	d0,jc_BW(a3)
@@ -677,10 +713,12 @@ ReadSOF:
 	mulu.l	jc_BH(a3),d0
 	bra.s	.ca
 .cv:	mulu.l	d3,d0
-.ca:	lsl.l	#7,d0			; 64 words a block
+.ca:	moveq	#0,d1
+	move.w	jc_Stride(a3),d1
+	mulu.l	d1,d0
 	jsr	PicAlloc
 	move.l	d0,jc_Coef(a3)
-	beq	.no
+	beq	.less
 	moveq	#0,d1			; samples: an MCU row
 	move.b	jc_Sh(a3),d1
 	moveq	#8,d4
@@ -692,12 +730,20 @@ ReadSOF:
 	mulu.l	d4,d0
 	jsr	PicAlloc
 	move.l	d0,jc_Plane(a3)
-	beq	.no
+	beq	.less
 	lea	JC_SIZEOF(a3),a3
 	dbf	d5,.cm
 	moveq	#1,d0
 	move.l	d0,g_JFrame(a4)
 	bra.s	.x
+.less:	bsr	FreeComps		; no memory: smaller, if it can be
+	move.l	g_JShift(a4),d0
+	addq.l	#1,d0
+	cmp.l	#3,d0
+	bhi.s	.no
+	move.l	g_JHmax(a4),d6
+	move.l	g_JVmax(a4),d7
+	bra	.sc
 .no:	moveq	#0,d0
 .x:	movem.l	(sp)+,d2-d7/a2-a3
 	rts
@@ -825,10 +871,26 @@ Scan:
 	bra.s	.dec
 .ac:	cmp.l	#1,g_JNs(a4)		; AC scans: one component
 	bne	.bad
+	move.l	g_JScanC(a4),a1		; its blocks compact?
+	cmp.w	#128,jc_Stride(a1)
+	bne.s	.acc
 	lea	DecACFirst(pc),a0
 	tst.l	g_JAh(a4)
 	beq.s	.dec
 	lea	DecACRefine(pc),a0
+	bra.s	.dec
+.acc:	lea	Keep2(pc),a0		; (KEEP2_SIZE or KEEP3_SIZE)
+	moveq	#KEEP2_MASK,d0
+	cmp.w	#KEEP2_SIZE,jc_Stride(a1)
+	beq.s	.k2
+	lea	Keep3(pc),a0
+	moveq	#KEEP3_MASK,d0
+.k2:	move.l	a0,g_JKeepT(a4)
+	move.l	d0,g_JMaskO(a4)
+	lea	DecACFirstK(pc),a0
+	tst.l	g_JAh(a4)
+	beq.s	.dec
+	lea	DecACRefineK(pc),a0
 .dec:	move.l	a0,g_JDec(a4)
 	cmp.l	#1,g_JNs(a4)
 	bne	.mcus
@@ -850,7 +912,9 @@ Scan:
 	moveq	#0,d1			; (streamed: one row kept)
 .b1:	mulu.l	d0,d1
 	add.l	d4,d1
-	lsl.l	#7,d1
+	moveq	#0,d0			; times the block's bytes
+	move.w	jc_Stride(a0),d0
+	mulu.l	d0,d1
 	move.l	jc_Coef(a0),a3
 	add.l	d1,a3
 	move.l	g_JDec(a4),a1
@@ -902,7 +966,9 @@ Scan:
 	add.l	d7,d0			; y
 	mulu.l	jc_BW(a1),d0
 	add.l	d1,d0
-	lsl.l	#7,d0
+	moveq	#0,d1			; times the block's bytes
+	move.w	jc_Stride(a1),d1
+	mulu.l	d1,d0
 	move.l	jc_Coef(a1),a3
 	add.l	d0,a3
 	move.l	a1,a0
@@ -1297,6 +1363,178 @@ DecACRefine:
 .x:	movem.l	(sp)+,d4-d7
 	rts
 
+; DecACFirstK, DecACRefineK - DecACFirst and DecACRefine for a compact
+; block (a progressive image shown at 1/4 or 1/8): a coefficient is
+; kept only if the inverse DCT reads it (g_JKeepT: by zigzag k its
+; offset in the block, or -1), and the block's mask (at g_JMaskO) has
+; a bit set for each nonzero one, which is all that refining it needs
+DecACFirstK:
+	movem.l	d4-d6,-(sp)
+	tst.l	g_JEob(a4)		; in a run of empty blocks
+	beq.s	.go
+	subq.l	#1,g_JEob(a4)
+	bra.s	.x
+.go:	HuffAC	a0
+	move.l	a1,d5
+	move.l	g_JSs(a4),d4		; d4 = k
+.ac:	cmp.l	g_JSe(a4),d4
+	bhi.s	.x
+	move.l	d5,a1
+	bsr	Huff
+	moveq	#15,d1
+	and.l	d0,d1
+	lsr.l	#4,d0
+	tst.l	d1
+	beq.s	.zs
+	add.l	d0,d4
+	move.l	d1,d0
+	bsr	Extend
+	move.l	g_JAl(a4),d1
+	lsl.l	d1,d0
+	cmp.l	#63,d4			; (past the block: damaged)
+	bhi.s	.n
+	move.l	g_JMaskO(a4),d1		; nonzero
+	bfset	(a3,d1.l){d4:1}
+	move.l	g_JKeepT(a4),a0		; kept?
+	move.b	(a0,d4.l),d1
+	bmi.s	.n
+	ext.w	d1
+	move.w	d0,(a3,d1.w)
+.n:	addq.l	#1,d4
+	bra.s	.ac
+.zs:	cmp.l	#15,d0
+	bne.s	.eob
+	add.l	#16,d4
+	bra.s	.ac
+.eob:	moveq	#1,d6			; a run of 2^r (+ r bits) blocks
+	lsl.l	d0,d6
+	tst.l	d0
+	beq.s	.e
+	bsr	Get
+	add.l	d0,d6
+.e:	subq.l	#1,d6			; (this one)
+	move.l	d6,g_JEob(a4)
+.x:	movem.l	(sp)+,d4-d6
+	rts
+
+DecACRefineK:
+	movem.l	d4-d7,-(sp)
+	move.l	g_JSs(a4),d4		; d4 = k
+	moveq	#1,d6
+	move.l	g_JAl(a4),d0
+	lsl.l	d0,d6			; d6 = p1 (m1 = -p1)
+	tst.l	g_JEob(a4)
+	bne	.run
+	HuffAC	a0
+	move.l	a1,g_JAcTab(a4)
+.ac:	cmp.l	g_JSe(a4),d4
+	bhi	.x
+	move.l	g_JAcTab(a4),a1
+	bsr	Huff
+	moveq	#15,d7
+	and.l	d0,d7			; d7 = s (0 or 1)
+	lsr.l	#4,d0
+	move.l	d0,d5			; d5 = r
+	tst.l	d7
+	beq.s	.zs
+	tst.l	d3			; new: +p1 or -p1 (a bit, as Get
+	bgt.s	.b			; reads it)
+	bsr	Fill
+.b:	subq.l	#1,d3
+	move.l	d6,d7
+	add.l	d2,d2
+	bcs.s	.adv
+	neg.l	d7
+	bra.s	.adv
+.zs:	cmp.l	#15,d5
+	beq.s	.adv
+	moveq	#1,d0			; a run of empty blocks
+	lsl.l	d5,d0
+	move.l	d0,g_JEob(a4)
+	tst.l	d5
+	beq.s	.run
+	move.l	d5,d0
+	bsr	Get
+	add.l	d0,g_JEob(a4)
+	bra.s	.run
+.adv:	; past nonzero coefficients (refining them) and r zeros
+	cmp.l	g_JSe(a4),d4
+	bhi.s	.set
+	bsr	RefineK			; d0 = 1 if it was zero
+	beq.s	.nz
+	subq.l	#1,d5
+	bmi.s	.set
+.nz:	addq.l	#1,d4
+	bra.s	.adv
+.set:	tst.l	d7
+	beq.s	.nn
+	cmp.l	#63,d4
+	bhi.s	.nn
+	move.l	g_JMaskO(a4),d0		; nonzero
+	bfset	(a3,d0.l){d4:1}
+	move.l	g_JKeepT(a4),a0		; kept?
+	move.b	(a0,d4.l),d0
+	bmi.s	.nn
+	ext.w	d0
+	move.w	d7,(a3,d0.w)
+.nn:	addq.l	#1,d4
+	bra.s	.ac
+.run:	; the rest of a block in a run: refine its nonzero coefficients
+	cmp.l	g_JSe(a4),d4
+	bhi.s	.rx
+	bsr	RefineK
+	addq.l	#1,d4
+	bra.s	.run
+.rx:	subq.l	#1,g_JEob(a4)
+.x:	movem.l	(sp)+,d4-d7
+	rts
+
+; RefineK - Refine for a compact block: nonzero by its mask, the bit
+; read and the coefficient corrected if it is kept
+; Out: d0 = 1 if it was zero (CCR set)
+RefineK:
+	move.l	g_JMaskO(a4),d0
+	bftst	(a3,d0.l){d4:1}
+	beq.s	.zero
+	tst.l	d3			; a bit, as Get reads it
+	bgt.s	.b
+	bsr	Fill
+.b:	subq.l	#1,d3
+	add.l	d2,d2
+	bcc.s	.done			; 0: as it is
+	move.l	g_JKeepT(a4),a0
+	move.b	(a0,d4.l),d0
+	bmi.s	.done			; (not kept)
+	ext.w	d0
+	lea	(a3,d0.w),a0
+	move.w	(a0),d0
+	move.w	d0,d1
+	and.w	d6,d1
+	bne.s	.done			; (that bit is set already)
+	tst.w	d0
+	bmi.s	.neg
+	add.w	d6,(a0)
+	bra.s	.done
+.neg:	sub.w	d6,(a0)
+.done:	moveq	#0,d0
+	rts
+.zero:	moveq	#1,d0
+	rts
+
+; the compact blocks' coefficients: by zigzag k, the offset of those
+; kept (or -1): 1/4 (Idct2 reads rows and columns 0, 1, 3, 5, 7), 1/8
+; (the DC); Spread2: their offsets in a whole block, in order
+Keep2:	dc.b	0,2,10,-1,12,-1,4,-1,-1,20,-1,22,-1,14,-1,6
+		dc.b	-1,-1,-1,-1,30,-1,32,-1,24,-1,16,-1,8,-1,-1,-1
+		dc.b	-1,-1,-1,40,42,-1,34,-1,26,-1,18,-1,-1,-1,-1,-1
+		dc.b	-1,44,-1,36,-1,28,-1,-1,-1,-1,46,-1,38,-1,-1,48
+Keep3:	dc.b	0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+		dc.b	-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+		dc.b	-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+		dc.b	-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+Spread2:	dc.b	0,2,6,10,14,16,18,22,26,30,48,50,54,58,62,80,82,86,90,94,112,114,118,122,126
+	even
+
 ; Refine - coefficient k (d4) of block a3: if nonzero, read a bit and
 ; correct it (d6 = p1)
 ; Out: d0 = 1 if it was zero (CCR set)
@@ -1347,7 +1585,9 @@ OutputRow:
 	move.l	jc_BW(a5),d0
 	mulu.l	d5,d0
 	mulu.l	d7,d0
-	lsl.l	#7,d0
+	moveq	#0,d1
+	move.w	jc_Stride(a5),d1
+	mulu.l	d1,d0
 	add.l	d0,a3
 .c0:	moveq	#0,d4			; v
 .v:	cmp.l	d5,d4
@@ -1364,18 +1604,41 @@ OutputRow:
 .b:	cmp.l	jc_BW(a5),d3
 	bhs.s	.vn
 	move.l	a3,a0
+	cmp.w	#KEEP2_SIZE,jc_Stride(a5)	; compact at 1/4: whole for
+	bne.s	.id			; Idct2 (at 1/8 it reads the DC alone)
+	lea	jw_Blk(a6),a0
+	lea	Spread2(pc),a1
 	moveq	#0,d0
+	moveq	#0,d2
+	moveq	#25-1,d1
+.sp:	move.b	(a1)+,d0
+	move.w	(a3,d2.l),(a0,d0.l)
+	addq.l	#2,d2
+	dbf	d1,.sp
+.id:	moveq	#0,d0
 	move.b	jc_Tq(a5),d0
 	move.l	jc_PW(a5),d1
 	moveq	#0,d2
 	move.b	jc_Sh(a5),d2
 	bsr	Idct
-	moveq	#0,d1			; + bs: the next block
+	cmp.w	#KEEP2_SIZE,jc_Stride(a5)	; (jw_Blk zero again)
+	bne.s	.nz
+	move.l	g_JWork(a4),a0
+	lea	jw_Blk(a0),a0
+	lea	Spread2(pc),a1
+	moveq	#0,d0
+	moveq	#25-1,d1
+.z:	move.b	(a1)+,d0
+	clr.w	(a0,d0.l)
+	dbf	d1,.z
+.nz:	moveq	#0,d1			; + bs: the next block
 	move.b	jc_Sh(a5),d1
 	moveq	#8,d0
 	lsr.l	d1,d0
 	add.l	d0,a2
-	lea	128(a3),a3
+	moveq	#0,d0
+	move.w	jc_Stride(a5),d0
+	add.l	d0,a3
 	addq.l	#1,d3
 	bra.s	.b
 .vn:	addq.l	#1,d4

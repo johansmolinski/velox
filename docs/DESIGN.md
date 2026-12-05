@@ -616,6 +616,14 @@ them cut and damaged files).
   libjpeg-turbo. At these scales the output matches `djpeg -scale`
   exactly, except 4:2:0 chroma at 1/2, which uses the fast 8x8 inverse
   DCT.
+- A progressive JPEG keeps every block's coefficients until its last
+  scan: 128 bytes a block, 18 MB for a 3000x2000 photo. At 1/4 and 1/8
+  a block keeps only what its inverse DCT reads (25 coefficients, or
+  the DC) and a bit for each of the 64 saying it is nonzero, which is
+  all the refining scans need: 58 or 10 bytes. If the memory is not
+  there even so, the image is decoded at the next smaller scale and
+  enlarged when shown, not left out (an image opened on its own was a
+  blank page).
 - WebP follows libwebp step by step, including its "fancy" chroma
   upsampling. The headless tests check that lossy WebP comes out with
   exactly libwebp's pixels, and that PNG, GIF and lossless WebP come out

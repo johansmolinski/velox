@@ -780,8 +780,9 @@ with `WritePixelArray`, with no colour cube and no dithering.
   - ChaCha20-Poly1305 first, then AES-128-GCM (TLS 1.3 and 1.2): twice
     as fast as AES without AES instructions; SHA-256 rather than SHA-384;
   - RSA signatures first (cheap to verify; a server with both kinds of
-    certificate uses its RSA one), key exchange X25519/P-256 only
-    (OpenSSL 4's default post-quantum hybrid is far slower);
+    certificate uses its RSA one), key exchange X25519, P-256, then
+    P-384 (OpenSSL 4's default post-quantum hybrid is far slower; some
+    servers, as files.scene.org, take P-384 only);
   - a session of each of the last 4 servers is kept and resumed (no
     certificate sent or checked). It is copied (`SSL_SESSION_dup`) at
     the first data: OpenSSL marks the connection's own session not

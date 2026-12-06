@@ -13,11 +13,13 @@ def out(n):
     return open(os.path.join(d, "tls-%s.out" % n), "rb").read()
 
 
-for name, rc in (("hello", 0), ("chunked", 0), ("big", 0), ("redirect", 0), ("tls13", 0), ("known", 0), ("wronghost", 20)):
+for name, rc in (("hello", 0), ("chunked", 0), ("big", 0), ("redirect", 0), ("tls13", 0), ("p384", 0), ("known", 0), ("wronghost", 20)):
     if "%s rc=%d" % (name, rc) not in res:
         fail.append("%s: expected rc=%d (%s)" % (name, rc, out(name)[:100]))
 if out("hello") != b"Hello from the Velox test server\n":
     fail.append("hello: %r" % out("hello")[:80])
+if out("p384") != b"Hello from the Velox test server\n":
+    fail.append("p384: %r" % out("p384")[:80])
 if out("tls13") != b"Hello from the Velox test server\n":
     fail.append("tls13: %r" % out("tls13")[:80])
 log13 = open(os.path.join(d, "tls13.log"), "rb").read().decode("latin-1")

@@ -581,7 +581,8 @@ TlsGetVar:
 
 AMISSL_API	equ	47		; AMISSL_V41x: AmiSSL 6
 MasterName:	dc.b	"amisslmaster.library",0
-TlsGroups:	dc.b	"X25519:P-256",0
+TlsGroups:	dc.b	"X25519:P-256:P-384",0	; (P-384: servers that take
+						;  nothing else, files.scene.org)
 VarCiphers:	dc.b	"Velox/TlsCiphers",0
 VarTls13:	dc.b	"Velox/Tls13",0
 VarDelay:	dc.b	"Velox/TlsDelay",0

@@ -11,6 +11,9 @@ Echo >>VELOX:r/tls.txt "redirect rc=$RC"
 ; a server that speaks only TLS 1.3 (Velox asks for 1.2, then 1.3)
 VELOX:velox https://127.0.0.1:8444/hello DUMP LOG=VELOX:r/tls13.log >VELOX:r/tls-tls13.out
 Echo >>VELOX:r/tls.txt "tls13 rc=$RC"
+; a server whose key exchange is P-384 only (files.scene.org)
+VELOX:velox https://127.0.0.1:8445/hello DUMP >VELOX:r/tls-p384.out
+Echo >>VELOX:r/tls.txt "p384 rc=$RC"
 ; a certificate checked before is known (the disk cache keeps it)
 VELOX:velox https://127.0.0.1:8443/hello DUMP LOG=VELOX:r/tlscert1.log >NIL:
 VELOX:velox https://127.0.0.1:8443/hello DUMP LOG=VELOX:r/tlscert2.log >VELOX:r/tls-known.out

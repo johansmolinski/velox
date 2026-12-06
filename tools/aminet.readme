@@ -99,8 +99,9 @@ or other programs have taken the pens): each pixel takes the nearest
 colour. DITHERING=img (Velox/Dithering) dithers images instead,
 DITHERING=all background images too. The right button on the page
 opens a context menu: links and pictures opened in a new tab, saved or
-their addresses copied, background pictures opened, the page saved (as
-the server sends it) or its address copied. A Copy button copies the
+their addresses copied, links bookmarked, background pictures opened,
+the page saved (as the server sends it), its address copied or found
+in. A Copy button copies the
 page's address; on the home page a click into the address field
 empties it. Should Velox crash, it adds a report to Velox.crash in its
 drawer first (the error, where in its code and through which calls,

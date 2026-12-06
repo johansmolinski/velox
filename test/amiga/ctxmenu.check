@@ -1,4 +1,9 @@
 #!/bin/sh
 d=$(dirname "$1")
 sed 's/^/driver: /' "$d/ctxmenu.driver"
-grep -qx ok "$d/ctxmenu.driver"
+grep -qx ok "$d/ctxmenu.driver" || exit 1
+want='<li><a href="http://127.0.0.1:8080/second.html">The second page, a link</a>'
+grep -qF "$want" "$d/ctxbm.html" 2>/dev/null && exit 0
+echo "the bookmark: not $want"
+cat "$d/ctxbm.html" 2>/dev/null
+exit 1

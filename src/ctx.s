@@ -15,8 +15,10 @@
 ; (either button; the left one
 ; on the menu's window activates it, the click comes to it).  Up, Down,
 ; Return and Esc work too; a click elsewhere closes it.  What it is for
-; is kept as URLs when it opens (g_CtxLink ...): the page may change
-; meanwhile.
+; is kept as URLs when it opens (g_CtxLink ..., and the link's text for
+; a bookmark): the page may change meanwhile.  A new line under the
+; pointer repaints only it and the one before, each pixel once
+; (DrawLine): repainting the menu made it flicker.
 ;
 
 	include	"velox.i"
@@ -33,6 +35,7 @@ RAW_ESC		equ	$45
 	xref	TabNew,NavGo,NavBack,NavForward,NavReload,ViewSource
 	xref	SaveUrl,SavePage,ClipUrl,CopyPageAddr,DropHide
 	xref	RunCount,LogEvent,StrCopyN,StrIPrefix
+	xref	BookmarkTo,FindStart,WalkText
 
 ; what a line does (g_CtxAct); 0: a line between groups
 CX_SEP		equ	0
@@ -50,6 +53,8 @@ CX_RELOAD	equ	11
 CX_PAGESAVE	equ	12
 CX_PAGECOPY	equ	13
 CX_SOURCE	equ	14
+CX_LINKBM	equ	15
+CX_FIND		equ	16
 
 SEP_H		equ	6		; a line between groups: its height
 CTX_SLACK	equ	4		; pixels the pointer may move meanwhile
@@ -130,9 +135,12 @@ CtxOpen:
 	lea	g_LinkUrl(a4),a0
 	lea	g_CtxLink(a4),a1
 	bsr	CopyU
+	move.l	a2,a0
+	bsr	LinkText
 	move.b	#CX_LINKTAB,(a3)+
 	move.b	#CX_LINKSAVE,(a3)+
 	move.b	#CX_LINKCOPY,(a3)+
+	move.b	#CX_LINKBM,(a3)+
 	move.b	#CX_SEP,(a3)+
 .nolink:
 	; a picture
@@ -248,7 +256,7 @@ CtxOpen:
 
 ; the page's lines (after what is under the pointer)
 PageLines:	dc.b	CX_BACK,CX_FWD,CX_RELOAD,CX_SEP
-		dc.b	CX_PAGESAVE,CX_PAGECOPY,CX_SOURCE
+		dc.b	CX_PAGESAVE,CX_PAGECOPY,CX_FIND,CX_SOURCE
 PAGE_LINES	equ	*-PageLines
 JsScheme:	dc.b	"javascript:",0
 DataScheme:	dc.b	"data:",0
@@ -257,6 +265,43 @@ DataScheme:	dc.b	"data:",0
 ; CopyU - URL a0 into a1 (URL_MAX)
 CopyU:	move.l	#URL_MAX-1,d0
 	jmp	StrCopyN
+
+; LinkText - the text of the link a0 (its words, blanks between them
+; made one space) into g_CtxTitle: its bookmark's title
+LinkText:
+	movem.l	d2/a2,-(sp)
+	lea	g_CtxTitle(a4),a2
+	move.l	#CTX_TITLE-1,d2		; (room)
+	lea	.copy(pc),a1
+	jsr	WalkText
+	lea	g_CtxTitle(a4),a0	; (no blank at the end)
+	cmp.l	a0,a2
+	beq.s	.e
+	cmp.b	#' ',-1(a2)
+	bne.s	.e
+	subq.l	#1,a2
+.e:	clr.b	(a2)
+	movem.l	(sp)+,d2/a2
+	rts
+.copy:	move.l	n_Data(a0),a1		; a text node a0: d2 bytes still fit
+	move.l	n_Data2(a0),d0		; at a2
+	bra.s	.ce
+.cl:	move.b	(a1)+,d1
+	cmp.b	#' ',d1
+	bhi.s	.ch
+	moveq	#' ',d1			; a blank: none at the start, none
+	lea	g_CtxTitle(a4),a0	; after another
+	cmp.l	a0,a2
+	beq.s	.ce
+	cmp.b	-1(a2),d1
+	beq.s	.ce
+.ch:	tst.l	d2
+	beq.s	.cx
+	subq.l	#1,d2
+	move.b	d1,(a2)+
+.ce:	subq.l	#1,d0
+	bpl.s	.cl
+.cx:	rts
 
 ; RunAt - the last run of type d2 under d5/d6 (window) on the view in
 ; G (RT_RECT: those with a background picture)
@@ -366,6 +411,8 @@ Labels:	dc.b	"Open link in new tab",0
 	dc.b	"Save page as...",0
 	dc.b	"Copy page address",0
 	dc.b	"View source",0
+	dc.b	"Add link to bookmarks",0
+	dc.b	"Find in page",0
 	even
 
 ;--------------------------------------------------------------------
@@ -373,20 +420,8 @@ Labels:	dc.b	"Open link in new tab",0
 ;--------------------------------------------------------------------
 CtxDraw:
 	movem.l	d2-d7/a2-a3,-(sp)
-	move.l	g_CtxWin(a4),d0
+	bsr	Prep
 	beq	.x
-	move.l	d0,a0
-	move.l	wd_RPort(a0),a3		; a3 = its RastPort
-	moveq	#0,d6
-	move.w	wd_Width(a0),d6		; d6 = width
-	moveq	#0,d7
-	move.w	wd_Height(a0),d7	; d7 = height
-	move.l	a3,a1
-	move.l	g_ScreenFont(a4),a0
-	GFX	SetFont
-	move.l	a3,a1
-	moveq	#RP_JAM1,d0
-	GFX	SetDrMd
 	move.l	#$ffffff,d0		; white, a black edge
 	bsr	Pen
 	moveq	#0,d0
@@ -423,9 +458,8 @@ CtxDraw:
 	moveq	#2,d5			; d5 = its y
 	lea	g_CtxAct(a4),a2
 .l:	cmp.l	g_CtxN(a4),d4
-	bhs	.x
-	moveq	#0,d0
-	move.b	(a2,d4.l),d0
+	bhs.s	.x
+	tst.b	(a2,d4.l)
 	bne.s	.it
 	move.l	#$a0a0a0,d0		; between groups: a grey line
 	bsr	Pen
@@ -441,42 +475,135 @@ CtxDraw:
 	bsr	.dr
 	addq.l	#SEP_H,d5
 	bra.s	.n
-.it:	move.l	#$000000,d2		; (its text's colour)
-	cmp.l	g_CtxSel(a4),d4
-	bne.s	.t
-	move.l	#$3b67a2,d0		; under the pointer: blue, white text
+.it:	bsr	DrawLine
+	add.l	g_CtxLineH(a4),d5
+.n:	addq.l	#1,d4
+	bra.s	.l
+.x:	movem.l	(sp)+,d2-d7/a2-a3
+	rts
+.dr:	move.l	a3,a1
+	GFX	Draw
+	rts
+
+; Prep - the menu's window to draw in
+; Out: d0 = 0 if none (CCR set); else a3 = its RastPort (the screen's
+; font, JAM1), d6 = width, d7 = height
+Prep:	move.l	g_CtxWin(a4),d0
+	beq.s	.x
+	move.l	d0,a0
+	move.l	wd_RPort(a0),a3
+	moveq	#0,d6
+	move.w	wd_Width(a0),d6
+	moveq	#0,d7
+	move.w	wd_Height(a0),d7
+	move.l	a3,a1
+	move.l	g_ScreenFont(a4),a0
+	GFX	SetFont
+	move.l	a3,a1
+	moveq	#RP_JAM1,d0
+	GFX	SetDrMd
+	moveq	#1,d0
+.x:	rts
+
+; DrawLine - the item line d4 at y d5 (a3 = the RastPort, d6 = the
+; width), white or (under the pointer) blue.  Each pixel is painted
+; once, in its colour: the space around the text filled, the text
+; drawn with its background (JAM2).  (Filled first and the text drawn
+; on it, as the whole menu was, the lines flickered while the pointer
+; moved over them.)
+DrawLine:
+	movem.l	d2-d7/a2,-(sp)
+	lea	g_CtxAct(a4),a0
+	moveq	#0,d0
+	move.b	(a0,d4.l),d0
+	bsr	Label
+	move.l	a0,a2			; a2 = the text
+	move.l	d0,d7			; d7 = its length
+	bsr	.bg
 	bsr	Pen
 	move.l	a3,a1
-	moveq	#2,d0
+	move.l	a2,a0
+	move.l	d7,d0
+	GFX	TextLength
+	ext.l	d0			; right of the text
+	add.l	#10,d0
 	move.l	d5,d1
+	addq.l	#2,d1
 	move.l	d6,d2
 	subq.l	#3,d2
 	move.l	d5,d3
 	add.l	g_CtxLineH(a4),d3
-	subq.l	#1,d3
-	GFX	RectFill
-	move.l	#$ffffff,d2
-.t:	move.l	d2,d0
-	bsr	Pen
+	subq.l	#3,d3
+	bsr	.rf
+	moveq	#2,d0			; left of it
+	move.l	d5,d1
+	addq.l	#2,d1
+	moveq	#9,d2
+	bsr	.rf
+	moveq	#2,d0			; above
+	move.l	d5,d1
+	move.l	d6,d2
+	subq.l	#3,d2
+	move.l	d5,d3
+	addq.l	#1,d3
+	bsr	.rf
+	moveq	#2,d0			; below
+	move.l	d5,d1
+	add.l	g_CtxLineH(a4),d1
+	subq.l	#2,d1
+	move.l	d1,d3
+	addq.l	#1,d3
+	bsr	.rf
+	bsr	.bg			; the text, on its background
+	jsr	GetPen
+	move.l	a3,a1
+	GFX	SetBPen
+	moveq	#0,d0
+	cmp.l	g_CtxSel(a4),d4
+	bne.s	.fg
+	move.l	#$ffffff,d0
+.fg:	bsr	Pen
+	move.l	a3,a1
+	moveq	#RP_JAM2,d0
+	GFX	SetDrMd
 	move.l	a3,a1
 	moveq	#10,d0
 	move.l	d5,d1
 	addq.l	#2,d1
 	add.w	rp_TxBaseline(a3),d1
 	GFX	Move
-	moveq	#0,d0
-	move.b	(a2,d4.l),d0
-	bsr	Label
 	move.l	a3,a1
+	move.l	a2,a0
+	move.l	d7,d0
 	GFX	Text
-	add.l	g_CtxLineH(a4),d5
-.n:	addq.l	#1,d4
-	bra	.l
-.x:	movem.l	(sp)+,d2-d7/a2-a3
+	move.l	a3,a1
+	moveq	#RP_JAM1,d0
+	GFX	SetDrMd
+	movem.l	(sp)+,d2-d7/a2
 	rts
-.dr:	move.l	a3,a1
-	GFX	Draw
+.rf:	move.l	a3,a1
+	GFX	RectFill
 	rts
+.bg:	move.l	#$ffffff,d0		; d0 = the background
+	cmp.l	g_CtxSel(a4),d4
+	bne.s	.b
+	move.l	#$3b67a2,d0
+.b:	rts
+
+; LineY - Out: d5 = the y of line d4
+LineY:	moveq	#2,d5
+	moveq	#0,d0
+	lea	g_CtxAct(a4),a0
+.l:	cmp.l	d4,d0
+	beq.s	.x
+	tst.b	(a0,d0.l)
+	bne.s	.it
+	addq.l	#SEP_H,d5
+	bra.s	.n
+.it:	add.l	g_CtxLineH(a4),d5
+.n:	addq.l	#1,d0
+	bra.s	.l
+.x:	rts
 
 ; Pen - d0 = $RRGGBB as the RastPort a3's pen
 Pen:	jsr	GetPen
@@ -658,15 +785,27 @@ CtxMain:
 .yes:	moveq	#1,d0
 	rts
 
-; Select - the line under the pointer is d1 (-1: none): drawn so
+; Select - the line under the pointer is d1 (-1: none): that one and
+; the one before drawn again (only they)
 ; (a0 kept)
 Select:	cmp.l	g_CtxSel(a4),d1
 	beq.s	.x
+	movem.l	d2-d7/a0/a3,-(sp)
+	move.l	g_CtxSel(a4),d2
 	move.l	d1,g_CtxSel(a4)
-	move.l	a0,-(sp)
-	bsr	CtxDraw
-	move.l	(sp)+,a0
+	bsr	Prep
+	beq.s	.d
+	move.l	d2,d4
+	bsr.s	.one
+	move.l	g_CtxSel(a4),d4
+	bsr.s	.one
+.d:	movem.l	(sp)+,d2-d7/a0/a3
 .x:	rts
+.one:	tst.l	d4
+	bmi.s	.r
+	bsr	LineY
+	bra	DrawLine
+.r:	rts
 
 ; Do - what line d0 (CX_xxx) says
 Do:	movem.l	d2,-(sp)
@@ -685,6 +824,7 @@ Does:	dc.w	LinkTab-Does,LinkSave-Does,LinkCopy-Does
 	dc.w	BgTab-Does
 	dc.w	Back-Does,Fwd-Does,Reload-Does
 	dc.w	PageSave-Does,PageCopy-Does,Source-Does
+	dc.w	LinkBm-Does,Find-Does
 
 LinkTab:	lea	g_CtxLink(a4),a0
 NewTab:		suba.l	a1,a1		; a tab of its own, behind (as the
@@ -711,6 +851,13 @@ Reload:		jmp	NavReload
 PageSave:	jmp	SavePage
 PageCopy:	jmp	CopyPageAddr
 Source:		jmp	ViewSource
+LinkBm:		lea	g_CtxLink(a4),a0	; (no text: the URL its title)
+		lea	g_CtxTitle(a4),a1
+		tst.b	(a1)
+		bne.s	.t
+		move.l	a0,a1
+.t:		jmp	BookmarkTo
+Find:		jmp	FindStart
 
 ;--------------------------------------------------------------------
 ; CtxClose - the menu's window closed (its messages taken back from

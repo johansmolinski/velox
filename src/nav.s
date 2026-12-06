@@ -6,7 +6,7 @@
 	include	"lvo/asl_lib.i"
 
 	xdef	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,NavExit,NavPost,NavStop
-	xdef	SaveDownload,BookmarkAdd,BookmarksShow,AslName,MsgNoAsl
+	xdef	SaveDownload,BookmarkAdd,BookmarkTo,BookmarksShow,AslName,MsgNoAsl
 	xdef	SaveUrl,SavePage,ClipUrl,ResolveTo,CopyPageAddr,LinkTarget
 	xref	HttpGet,UrlResolve,PageNew,BufReserve,BufAppendStr
 	xref	BufAppendByte,BufClear,CharsetDetect,DecodeCharset,HtmlParse
@@ -1644,9 +1644,18 @@ STxt:		dc.b	".txt",0
 ; Bookmarks: an HTML file, ENVARC:Velox/Bookmarks.html
 ;--------------------------------------------------------------------
 BookmarkAdd:
-	movem.l	d2-d4,-(sp)
 	tst.l	g_Doc(a4)
-	beq	.x
+	beq.s	BmNone
+	lea	g_PageUrl(a4),a0
+	lea	g_TitleText(a4),a1
+
+;--------------------------------------------------------------------
+; BookmarkTo - a bookmark added: URL a0, its title a1
+;--------------------------------------------------------------------
+BookmarkTo:
+	movem.l	d2-d4/a2-a3,-(sp)
+	move.l	a0,a2
+	move.l	a1,a3
 	lea	BmDir(pc),a0		; ENVARC:Velox may not exist yet
 	move.l	a0,d1
 	DOS	CreateDir
@@ -1673,11 +1682,11 @@ BookmarkAdd:
 	bsr.s	PutD4
 .old:	lea	BmLi(pc),a0
 	bsr.s	PutD4
-	lea	g_PageUrl(a4),a0
+	move.l	a2,a0
 	bsr.s	PutEsc
 	lea	BmMid(pc),a0
 	bsr.s	PutD4
-	lea	g_TitleText(a4),a0
+	move.l	a3,a0
 	bsr.s	PutEsc
 	lea	BmEnd(pc),a0
 	bsr.s	PutD4
@@ -1688,8 +1697,8 @@ BookmarkAdd:
 	bra.s	.x
 .err:	lea	MsgBmErr(pc),a0
 	jsr	GuiStatus
-.x:	movem.l	(sp)+,d2-d4
-	rts
+.x:	movem.l	(sp)+,d2-d4/a2-a3
+BmNone:	rts
 
 ; PutEsc - write a0 HTML-escaped to the file d4
 PutEsc:

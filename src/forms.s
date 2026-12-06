@@ -12,7 +12,7 @@
 
 	xdef	FormStateOf,FormControlSize,FormIsControl,FormActivate
 	xdef	FormEditKey,FormSubmit,FormLeave,FormFocus
-	xdef	KeyToChars
+	xdef	KeyToChars,WalkText
 	xref	PageAlloc,DomGetAttr,StrIPrefix,ParseDec,Measure
 	xref	BufAppendByte,BufAppendStr,BufClear,UrlResolve
 	xref	FrameNav,NavTarget,BufFree

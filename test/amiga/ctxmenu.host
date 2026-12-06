@@ -87,14 +87,14 @@ try:
     x = int([l for l in lines() if l.startswith("pagex ")][-1].split()[1])
     y = int([l for l in lines() if l.startswith("pagey ")][-1].split()[1])
     time.sleep(2)
-    page = [9, 10, 11, 12, 13, 14]
+    page = [9, 10, 11, 12, 13, 16, 14]
     # a link: its lines and the page's; Esc closes the menu
     acts = menu_at(x + 20, y + 8)
-    if acts != [1, 2, 3] + page:
+    if acts != [1, 2, 3, 15] + page:
         raise AssertionError("on a link: %r" % acts)
     a.shot(os.path.join(r, "ctxmenu-link.png"))
     esc()
-    step("a link: open in a new tab, save, copy; the page's lines")
+    step("a link: open in a new tab, save, copy, bookmark; the page's lines")
     # the link's address copied, chosen with keys
     acts = menu_at(x + 20, y + 8)
     n = count("copied ")
@@ -105,6 +105,18 @@ try:
     if c != "copied " + U + "second.html":
         raise AssertionError(c)
     step("Copy link address: " + c)
+    # Add link to bookmarks (the file checked by ctxmenu.check); a line
+    # highlighted, then the next, as the keys move: shown as they should
+    acts = menu_at(x + 20, y + 8)
+    for k in ("Down", "Down", "Down"):
+        a.key(k)
+    time.sleep(1)
+    a.shot(os.path.join(r, "ctxmenu-sel.png"))
+    n = count("ctxdo 15")
+    for k in ("Down", "Return"):
+        a.key(k)
+    wait_log(log, "ctxdo 15", n + 1, timeout=30)
+    step("Add link to bookmarks: chosen")
     # Save link as: asked for (the file requester), then saved
     acts = menu_at(x + 20, y + 8)
     for k in ("Down", "Down", "Return"):
@@ -167,7 +179,21 @@ try:
     c = [l for l in lines() if l.startswith("copied ")][-1]
     if c != "copied " + U + "second.html":
         raise AssertionError(c)
-    step("the page: back, forward, reload, save, copy (%s), source" % c)
+    step("the page: back, forward, reload, save, copy (%s), find, source"
+         % c)
+    # Find in page: then typed, found
+    acts = menu_at(x + 500, y + 150)
+    for k in ("Down",) * 6 + ("Return",):
+        a.key(k)
+    wait_log(log, "ctxdo 16", timeout=30)
+    n = count("find ")
+    a.type("amiga")
+    wait_log(log, "find ", n + 5, timeout=30)
+    f = [l for l in lines() if l.startswith("find ")][-1]
+    if f == "find -1":
+        raise AssertionError("Find in page: not found")
+    a.key("Escape")
+    step("Find in page: started, 'amiga' found (%s)" % f)
     # the Copy button at the right of the toolbar
     n = count("copied ")
     mouse(x + 605, y - 32, "DOWN")

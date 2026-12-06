@@ -1383,7 +1383,8 @@ g_DropShut	rs.b	1		; ... closed by Esc,
 g_DropTask	rs.l	1		; ... the task UrlHook signals,
 g_DropSigBit	rs.l	1		; ... with this signal
 g_DropSigMask	rs.l	1
-CTX_MAX		equ	20		; the context menu's lines at most
+CTX_MAX		equ	24		; the context menu's lines at most
+CTX_TITLE	equ	128		; ... a link's text (its bookmark's title)
 g_CtxWin	rs.l	1		; ctx.s: the context menu's window, or 0,
 g_CtxN		rs.l	1		; ... its lines,
 g_CtxSel	rs.l	1		; ... the one under the pointer, -1: none,
@@ -1396,7 +1397,8 @@ g_CtxTrap	rs.l	1		; the window's RMBTRAP is on (over the page)
 g_CtxAct	rs.b	CTX_MAX		; ... each line's action (CX_...),
 g_CtxLink	rs.b	URL_MAX		; ... the link's URL,
 g_CtxImg	rs.b	URL_MAX		; ... the picture's,
-g_CtxBg		rs.b	URL_MAX		; ... the background picture's
+g_CtxBg		rs.b	URL_MAX		; ... the background picture's,
+g_CtxTitle	rs.b	CTX_TITLE	; ... the link's text
 	RSALIGN
 g_FieldDrag	rs.l	1		; gui.s: the field the mouse selects in,
 g_FieldRun	rs.l	1		; ... its run (index)

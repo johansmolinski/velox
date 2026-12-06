@@ -1,10 +1,11 @@
 ; ctxmenu: the right button's context menu on a link, a picture, a
-; background picture and the page; the address field emptied on the
+; background picture and the page (a link bookmarked); the address field emptied on the
 ; home page; the Copy button (test/amiga/ctxmenu.host drives it: each
 ; mouse command it writes is run here, not through Execute, which can
 ; leave the Shell's window active)
 Echo >VELOX:r/ctxmenu.txt "ctxmenu"
-Delete >NIL: VELOX:r/ctxmenu.m VELOX:r/ctxmenu.end VELOX:r/second.html
+Delete >NIL: VELOX:r/ctxmenu.m VELOX:r/ctxmenu.end VELOX:r/second.html VELOX:r/ctxbm.html
+Delete >NIL: ENVARC:Velox/Bookmarks.html
 SetEnv Velox/DownloadDir VELOX:r
 Echo >VELOX:r/ctxmenu.start ""
 Run >NIL: VELOX:velox http://127.0.0.1:8080/ctx.html LOG=VELOX:r/ctxmenu.log
@@ -26,6 +27,8 @@ Status >ENV:vpid COMMAND=VELOX:velox
 Break $vpid C
 Wait 2
 Delete >NIL: ENV:vpid
+Copy >NIL: ENVARC:Velox/Bookmarks.html VELOX:r/ctxbm.html
+Delete >NIL: ENVARC:Velox/Bookmarks.html
 UnSetEnv ctxm
 UnSetEnv Velox/DownloadDir
 Echo >>VELOX:r/ctxmenu.txt "done"

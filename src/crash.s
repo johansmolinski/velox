@@ -8,8 +8,12 @@
 ; offset into Velox's code (as `vlink -M` maps it), the registers, the
 ; values on the stack that point into the code (the calls it was in),
 ; and the page.  Then it shows the usual Suspend/Reboot requester, with
-; where the report went.  A crash while reporting one goes to what the
-; process had (DOS's requester).
+; where the report went and the gist of it (to be copied down if no
+; file could be written).  The report is made in steps (CrashStage): a
+; crash in one (memory already broken, as the crash may have left it)
+; is noted and the next step is done (CrashResume); a third crash goes
+; to what the process had (DOS's requester).  The main process has it
+; from its first instruction to its last (Start).
 ;
 
 	include	"velox.i"
@@ -18,23 +22,22 @@
 	include	"dos/datetime.i"
 	include	"exec/tasks.i"
 
-	xdef	CrashInit,CrashExit,CrashHere,CrashBye
+	xdef	CrashInit,CrashDir,CrashExit,CrashHere,CrashBye,CrashTestN
 	xref	G
 
 CRASH_SLOTS	equ	4		; processes: main, decoder, TLS, spare
 CRASH_STACK	equ	4096
 CRASH_TEXT	equ	3072
 CRASH_SCAN	equ	256		; stack longs looked through for calls
+REQ_CALLS	equ	64		; the calls in the requester: bytes
 
 	section	code,code
 
 ;--------------------------------------------------------------------
-; CrashInit - (Main, the libraries open) where reports go (Velox's
-; drawer, else RAM:), Velox's code (a0 = its start), and this process
-; reporting
+; CrashInit - (Start, first) Velox's code (a0 = its start), reports to
+; RAM: until CrashDir, and this process reporting
 ;--------------------------------------------------------------------
 CrashInit:
-	movem.l	d2-d3/a2,-(sp)
 	move.l	a0,CrashCode
 	move.l	-8(a0),d0		; (the segment's length, its 8 bytes in)
 	subq.l	#8,d0
@@ -42,9 +45,25 @@ CrashInit:
 	bls.s	.cs
 	moveq	#0,d0
 .cs:	move.l	d0,CrashSize
+	bsr.s	RamPath
+	bra.s	CrashHere
+
+; RamPath - reports to RAM:Velox.crash
+RamPath:
+	lea	CrashRam(pc),a0
+	lea	CrashPath,a1
+.c:	move.b	(a0)+,(a1)+
+	bne.s	.c
+	rts
+
+;--------------------------------------------------------------------
+; CrashDir - (Main, DOS open) reports to Velox's drawer
+;--------------------------------------------------------------------
+CrashDir:
+	movem.l	d2-d3,-(sp)
 	DOS	GetProgramDir
 	move.l	d0,d1
-	beq.s	.ram
+	beq.s	.x
 	move.l	#CrashPath,d2
 	move.l	#200,d3
 	DOS	NameFromLock
@@ -55,13 +74,9 @@ CrashInit:
 	move.l	#256,d3
 	DOS	AddPart
 	tst.l	d0
-	bne.s	.in
-.ram:	lea	CrashRam(pc),a0
-	lea	CrashPath,a1
-.rc:	move.b	(a0)+,(a1)+
-	bne.s	.rc
-.in:	bsr.s	CrashHere
-	movem.l	(sp)+,d2-d3/a2
+	bne.s	.x
+.ram:	bsr.s	RamPath
+.x:	movem.l	(sp)+,d2-d3
 	rts
 
 ;--------------------------------------------------------------------
@@ -113,11 +128,12 @@ CrashBye:
 ; CrashTrap - (supervisor mode, from Exec: the trap number on the
 ; stack, then the exception frame) the registers, PC, SR and the fault
 ; address kept; the frame replaced by one that goes on in CrashReport
-; in user mode
+; in user mode.  A crash in the report: noted, the frame replaced by
+; one that goes on in CrashResume
 ;--------------------------------------------------------------------
 CrashTrap:
 	tst.b	CrashBusy
-	bne.s	.chain
+	bne.s	.again
 	st	CrashBusy
 	movem.l	d0-d7/a0-a6,CrashRegs
 	move.l	usp,a0
@@ -135,16 +151,28 @@ CrashTrap:
 	beq.s	.nf
 	ext.w	d1
 	move.l	(sp,d1.w),CrashFault
-.nf:	moveq	#0,d1
+.nf:	lea	CrashReport(pc),a0
+.out:	moveq	#0,d1
 	move.b	FrameSize(pc,d0.w),d1
 	add.l	d1,sp			; the frame gone
-	clr.w	-(sp)			; format 0: to CrashReport, user mode
-	pea	CrashReport(pc)
+	clr.w	-(sp)			; format 0: to a0, user mode
+	move.l	a0,-(sp)
 	clr.w	-(sp)
 	rte
-.chain:	subq.l	#4,sp			; (a crash while reporting one: the
-	movem.l	d0-d1/a0,-(sp)		;  process's own handler, as Exec
-	move.l	4.w,a0			;  calls it)
+.again:	cmp.b	#2,CrashNest		; a crash in the report (two at most)
+	bhs.s	.chain
+	addq.b	#1,CrashNest
+	move.l	(sp)+,CrashNestNo
+	move.l	2(sp),CrashNestPC
+	moveq	#0,d0
+	move.w	6(sp),d0
+	lsr.w	#8,d0
+	lsr.w	#4,d0
+	lea	CrashResume(pc),a0
+	bra.s	.out
+.chain:	subq.l	#4,sp			; (more: the process's own handler,
+	movem.l	d0-d1/a0,-(sp)		;  as Exec calls it)
+	move.l	4.w,a0
 	move.l	ThisTask(a0),d0
 	lea	CrashSlots,a0
 	moveq	#CRASH_SLOTS-1,d1
@@ -164,56 +192,40 @@ FaultAt:	dc.b	0,0,8,0,8,0,0,20,0,0,16,16,0,0,0,0
 
 ;--------------------------------------------------------------------
 ; CrashReport - (user mode, in the process that crashed, on its own
-; stack) the report into Velox.crash, then the requester: Suspend
-; waits for ever, Reboot reboots
+; stack) the report, in steps (CrashStage): 1 made in memory, 2 the
+; time, 3 added to Velox.crash, 4 the requester (Suspend waits for
+; ever, Reboot reboots)
 ;--------------------------------------------------------------------
 CrashReport:
 	lea	CrashStack+CRASH_STACK,sp
-	lea	G,a4
 	move.l	4.w,a6
 	suba.l	a1,a1
 	jsr	_LVOFindTask(a6)
-	move.l	d0,a2			; a2 = the task
-	move.l	TC_SPUPPER(a2),CrashTop	; (the stack it had)
-	lea	CrashStack,a0		; this stack is its now (Exec checks)
-	move.l	a0,TC_SPLOWER(a2)
-	lea	CRASH_STACK(a0),a0
-	move.l	a0,TC_SPUPPER(a2)
+	move.l	d0,a0
+	move.l	TC_SPUPPER(a0),CrashTop	; (the stack it had)
+	move.l	TC_SPLOWER(a0),CrashLow
+	bsr	OwnStack
 	lea	CrashText,a0
 	move.l	a0,CrashEnd
-	; the time
-	lea	CrashDT,a0
-	move.l	a0,d1
-	move.l	CrashDos,d0		; (DOS opened for this: its base in G
-	bne.s	.dos			;  may be what is broken)
-	lea	DosName(pc),a1
-	moveq	#36,d0
-	jsr	_LVOOpenLibrary(a6)
-	move.l	d0,CrashDos
-	beq	.req
-.dos:	move.l	d0,a5			; a5 = DOS
-	lea	CrashDT,a0
-	move.l	a0,d1
-	jsr	_LVODateStamp(a5)
-	lea	CrashDT,a0
-	clr.b	dat_Format(a0)		; FORMAT_DOS
-	lea	CrashDay,a1
-	move.l	a1,dat_StrDay(a0)
-	lea	CrashDate,a1
-	move.l	a1,dat_StrDate(a0)
-	lea	CrashTime,a1
-	move.l	a1,dat_StrTime(a0)
-	move.l	a0,d1
-	jsr	_LVODateToStr(a5)
-	lea	CrashArgs,a0		; heading
-	move.l	#BUILD_ID,(a0)+
-	lea	CrashDate,a1
-	move.l	a1,(a0)+
-	lea	CrashTime,a1
-	move.l	a1,(a0)+
-	move.l	LN_NAME(a2),(a0)+
+	move.b	#1,CrashStage		; 1: in memory (no DOS)
+	lea	CrashArgs,a1		; heading
+	move.l	#BUILD_ID,(a1)
 	lea	FmtHead(pc),a0
-	lea	CrashArgs,a1
+	bsr	Fmt
+	move.l	LN_NAME(a2),d0		; the process: its command's name if
+	lea	FmtName(pc),a0		; it has one (as DOS's requester)
+	cmp.b	#NT_PROCESS,LN_TYPE(a2)
+	bne.s	.hn
+	move.l	pr_CLI(a2),d1
+	beq.s	.hn
+	lsl.l	#2,d1
+	move.l	d1,a1
+	move.l	cli_CommandName(a1),d1
+	beq.s	.hn
+	move.l	d1,d0
+	lea	FmtNameB(pc),a0
+.hn:	lea	CrashArgs,a1
+	move.l	d0,(a1)
 	bsr	Fmt
 	; the error
 	move.l	CrashTrapNo,d0
@@ -259,16 +271,14 @@ CrashReport:
 	lea	FmtCode(pc),a0
 	lea	CrashArgs,a1
 	bsr	Fmt
-	; the calls it was in: the stack's values in Velox's code
+	; the calls it was in: the stack's values in Velox's code (as far
+	; as there is memory)
 	lea	FmtCalls(pc),a0
 	bsr	Fmt
+	move.l	CrashEnd,CrashCallsAt
 	move.l	CrashRegs+15*4,d2	; d2 = the stack
 	btst	#0,d2
 	bne.s	.sd
-	move.l	d2,a1
-	jsr	_LVOTypeOfMem(a6)
-	tst.l	d0
-	beq.s	.sd
 	move.l	CrashTop,d3		; to its top, CRASH_SCAN longs at most
 	sub.l	d2,d3
 	bls.s	.sd
@@ -278,10 +288,20 @@ CrashReport:
 .sl:	lsr.l	#2,d3
 	move.l	d2,a3
 	bra.s	.se
-.sc:	move.l	(a3)+,d0
+.sc:	move.l	a3,a1
+	jsr	_LVOTypeOfMem(a6)
+	tst.l	d0
+	beq.s	.sd
+	move.l	(a3)+,d0
 	bsr	InCode
 .se:	dbf	d3,.sc
-.sd:	lea	FmtNL(pc),a0
+.sd:	move.l	CrashCallsAt,a0		; (the first of them: the requester's)
+	lea	CrashReqCalls,a1
+	moveq	#REQ_CALLS-2,d0
+.cc:	move.b	(a0)+,(a1)+
+	dbeq	d0,.cc
+	clr.b	(a1)
+	lea	FmtNL(pc),a0
 	bsr	Fmt
 	; the code at the PC
 	move.l	CrashPC,d0
@@ -307,20 +327,61 @@ CrashReport:
 	move.l	a0,(a1)
 	lea	FmtPage(pc),a0
 	bsr	Fmt
-	; into the file (added at its end)
+	cmp.b	#2,CrashTestN		; (tests: a crash here)
+	bne.s	Step2
+	illegal
+
+; 2: the time
+Step2:	move.b	#2,CrashStage
+	move.l	CrashDos,d0		; (DOS opened for this: its base in G
+	bne.s	.dos			;  may be what is broken)
+	lea	DosName(pc),a1
+	moveq	#36,d0
+	jsr	_LVOOpenLibrary(a6)
+	move.l	d0,CrashDos
+	beq.s	Step3
+.dos:	move.l	d0,a5
+	lea	CrashDT,a0
+	move.l	a0,d1
+	jsr	_LVODateStamp(a5)
+	lea	CrashDT,a0
+	clr.b	dat_Format(a0)		; FORMAT_DOS
+	clr.b	dat_Flags(a0)
+	lea	CrashDate,a1
+	move.l	a1,dat_StrDate(a0)
+	lea	CrashTime,a1
+	move.l	a1,dat_StrTime(a0)
+	clr.l	dat_StrDay(a0)
+	move.l	a0,d1
+	jsr	_LVODateToStr(a5)
+	lea	CrashArgs,a0
+	lea	CrashDate,a1
+	move.l	a1,(a0)+
+	lea	CrashTime,a1
+	move.l	a1,(a0)+
+	lea	FmtWhen(pc),a0
+	lea	CrashArgs,a1
+	bsr	Fmt
+
+; 3: added to the file
+Step3:	move.b	#3,CrashStage
+	cmp.b	#3,CrashTestN		; (tests: a crash here)
+	bne.s	.t
+	illegal
+.t:	move.l	CrashDos,d0
+	beq.s	Step4
+	move.l	d0,a5
 	move.l	#CrashPath,d1
 	move.l	#MODE_READWRITE,d2
 	jsr	_LVOOpen(a5)
 	move.l	d0,d4
 	bne.s	.op
-	lea	CrashRam(pc),a0		; (not there: RAM:)
-	lea	CrashPath,a1
-.rc:	move.b	(a0)+,(a1)+
-	bne.s	.rc
+	bsr	RamPath			; (not there: RAM:)
 	move.l	#CrashPath,d1
+	move.l	#MODE_READWRITE,d2
 	jsr	_LVOOpen(a5)
 	move.l	d0,d4
-	beq.s	.req
+	beq.s	Step4
 .op:	move.l	d4,d1
 	moveq	#0,d2
 	moveq	#OFFSET_END,d3
@@ -330,16 +391,24 @@ CrashReport:
 	move.l	CrashEnd,d3
 	sub.l	d2,d3
 	jsr	_LVOWrite(a5)
-	move.l	d4,d1
+	cmp.l	d3,d0
+	bne.s	.cl
+	st	CrashSaved
+.cl:	move.l	d4,d1
 	jsr	_LVOClose(a5)
-	; the requester: Suspend or Reboot
-.req:	lea	IntName(pc),a1
+
+; 4: the requester: Suspend or Reboot
+Step4:	move.b	#4,CrashStage
+	lea	IntName(pc),a1
 	moveq	#36,d0
 	jsr	_LVOOpenLibrary(a6)
 	tst.l	d0
-	beq.s	.wait
+	beq.s	StepWait
 	move.l	d0,a6
-	lea	CrashArgs,a1
+	tst.b	CrashSaved		; (no file: the requester has it all)
+	bne.s	.sv
+	move.l	#EsTextNo,CrashES+12	; (es_TextFormat)
+.sv:	lea	CrashArgs,a1
 	move.l	CrashTrapNo,d0
 	bset	#31,d0
 	move.l	d0,(a1)+
@@ -347,20 +416,100 @@ CrashReport:
 	sub.l	CrashCode,d0
 	move.l	d0,(a1)+
 	move.l	#BUILD_ID,(a1)+
+	move.l	#CrashReqCalls,(a1)+
 	move.l	#CrashPath,(a1)+
 	suba.l	a0,a0
 	lea	CrashES,a1
 	suba.l	a2,a2
 	lea	CrashArgs,a3
+	tst.b	CrashTestN
+	bne.s	TestReq
 	jsr	_LVOEasyRequestArgs(a6)
 	move.l	4.w,a6
 	tst.l	d0
-	bne.s	.wait
+	bne.s	StepWait
 	jsr	_LVOColdReboot(a6)
-.wait:	move.l	4.w,a6
+StepWait:
+	move.l	4.w,a6
 	moveq	#0,d0
 	jsr	_LVOWait(a6)
-	bra.s	.wait
+	bra.s	StepWait
+
+;--------------------------------------------------------------------
+; CrashResume - (user mode, after a crash in the report) that noted,
+; the next step done; after one in the requester, Exec's alert
+;--------------------------------------------------------------------
+CrashResume:
+	lea	CrashStack+CRASH_STACK,sp
+	bsr.s	OwnStack
+	lea	CrashArgs,a1
+	move.l	CrashNestNo,d0
+	bset	#31,d0
+	move.l	d0,(a1)+
+	move.l	CrashNestPC,(a1)+
+	moveq	#0,d0
+	move.b	CrashStage,d0
+	move.l	d0,(a1)+
+	lea	FmtNest(pc),a0
+	lea	CrashArgs,a1
+	bsr	Fmt
+	move.b	CrashStage,d0
+	cmp.b	#2,d0
+	blo	Step2
+	beq	Step3
+	cmp.b	#3,d0
+	beq	Step4
+	move.l	CrashTrapNo,d7		; (recoverable: it returns)
+	jsr	_LVOAlert(a6)
+	bra.s	StepWait
+
+; TestReq - (tests, Velox/CrashTest: intuition in a6, the requester's
+; arguments set) the requester shown 10 s, then the process goes on
+; after its crash (TestGoOn), so no crashed Velox is left
+TestReq:
+	moveq	#0,d0
+	jsr	_LVOBuildEasyRequestArgs(a6)
+	move.l	d0,d7
+	move.l	CrashDos,d0
+	beq.s	.d
+	move.l	d0,a5
+	move.l	#10*50,d1
+	jsr	_LVODelay(a5)
+.d:	cmp.l	#1,d7
+	bls.s	TestGoOn
+	move.l	d7,a0
+	jsr	_LVOFreeSysRequest(a6)
+; TestGoOn - the process's stack, registers and flags back: on after the
+; (illegal) instruction it crashed on
+TestGoOn:
+	move.l	4.w,a6
+	suba.l	a1,a1
+	jsr	_LVOFindTask(a6)
+	move.l	d0,a0
+	move.l	CrashLow,TC_SPLOWER(a0)
+	move.l	CrashTop,TC_SPUPPER(a0)
+	clr.b	CrashBusy
+	clr.b	CrashNest
+	lea	CrashRegs,a0
+	movem.l	(a0),d0-d7/a0-a6
+	move.l	CrashRegs+15*4,sp
+	move.l	CrashPC,-(sp)
+	addq.l	#2,(sp)
+	rts
+
+; OwnStack - a4 = G, a6 = Exec, a2 = this task, its stack CrashStack
+; (Exec checks the bounds)
+OwnStack:
+	lea	G,a4
+	move.l	4.w,a6
+	suba.l	a1,a1
+	jsr	_LVOFindTask(a6)
+	move.l	d0,a2
+	lea	CrashStack,a0
+	move.l	a0,TC_SPLOWER(a2)
+	lea	CRASH_STACK(a0),a0
+	move.l	a0,TC_SPUPPER(a2)
+	rts
 
 ; Fmt - (CrashReport) RawDoFmt of a0 with the arguments a1, at the end
 ; of the report
@@ -414,7 +563,9 @@ FmtHead:	dc.b	10,"Velox "
 		VERSION_STR
 		dc.b	" ("
 		VERSION_DATE
-		dc.b	", build %08lx) crashed on %s at %s, process %s",10,0
+		dc.b	", build %08lx) crashed, process ",0
+FmtName:	dc.b	"%s",10,0
+FmtNameB:	dc.b	"%b",10,0
 FmtErr:		dc.b	"Error #%08lx (%s)",10,0
 FmtPC:		dc.b	"PC %08lx",0
 FmtSR:		dc.b	"  SR %04lx  frame %04lx  fault address %08lx",10,0
@@ -426,6 +577,8 @@ FmtOff:		dc.b	" +$%lx",0
 FmtNL:		dc.b	10,0
 FmtOp:		dc.b	"At the PC: %04lx %04lx %04lx %04lx",10,0
 FmtPage:	dc.b	"Page: %s",10,0
+FmtWhen:	dc.b	"At %s %s",10,0
+FmtNest:	dc.b	"(The report crashed too: error #%08lx at %08lx, step %ld)",10,0
 DosName:	dc.b	"dos.library",0
 IntName:	dc.b	"intuition.library",0
 CrashName:	dc.b	"Velox.crash",0
@@ -433,7 +586,12 @@ CrashRam:	dc.b	"RAM:Velox.crash",0
 EsTitle:	dc.b	"Velox",0
 EsText:		dc.b	"Velox has crashed (error #%08lx at +$%lx,",10
 		dc.b	"build %08lx).",10
+		dc.b	"Calls:%s",10
 		dc.b	"A report was added to",10,"%s",0
+EsTextNo:	dc.b	"Velox has crashed (error #%08lx at +$%lx,",10
+		dc.b	"build %08lx).",10
+		dc.b	"Calls:%s",10
+		dc.b	"No report could be written: please note these.",0
 EsGads:		dc.b	"Suspend|Reboot",0
 	even
 
@@ -443,6 +601,10 @@ CrashES:	dc.l	EasyStruct_SIZEOF,0,EsTitle,EsText,EsGads
 	section	bss,bss
 CrashSlots:	ds.l	2*CRASH_SLOTS	; task, its own handler
 CrashBusy:	ds.b	1
+CrashNest:	ds.b	1		; crashes in the report
+CrashStage:	ds.b	1		; its step
+CrashSaved:	ds.b	1		; the file written
+CrashTestN:	ds.b	1		; (tests: Velox/CrashTest)
 	even
 CrashCode:	ds.l	1		; Velox's code: start, bytes
 CrashSize:	ds.l	1
@@ -452,7 +614,12 @@ CrashTrapNo:	ds.l	1
 CrashPC:	ds.l	1
 CrashFault:	ds.l	1
 CrashTop:	ds.l	1		; the top of the stack it had
+CrashLow:	ds.l	1		; ... its bottom
 CrashEnd:	ds.l	1		; the report's end
+CrashCallsAt:	ds.l	1		; its calls
+CrashNestNo:	ds.l	1		; a crash in the report: its error,
+CrashNestPC:	ds.l	1		; ... where
+CrashReqCalls:	ds.b	REQ_CALLS	; the calls, for the requester
 CrashArgs:	ds.l	12
 CrashSR:	ds.w	1
 CrashFmt:	ds.w	1

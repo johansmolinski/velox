@@ -148,7 +148,9 @@ saved in `ENVARC:Velox/Cookies`; delete that file to forget them.
 Should Velox crash (a "Software Failure"), it first adds a report to
 `Velox.crash` in its drawer (or `RAM:Velox.crash`): the error, where in
 Velox's code it happened and through which calls, the registers and the
-page. Please send that file with a bug report.
+page. Please send that file with a bug report. If no file could be
+written, the requester shows the error, the place and the calls: please
+note those.
 
 ## Keys
 

@@ -15,7 +15,7 @@
 	xref	GuiOpen,GuiClose,GuiEventLoop,NavGo,NavExit,StrIPrefix,ParseDec
 	xref	StrCopyN,CacheInit,CookiesLoad,CookiesSave,TaskInit,TaskExit,DcInit
 	xref	TabInit,TabTemplate,TabExit,VisitsLoad,VisitsSave
-	xref	CrashInit,CrashExit
+	xref	CrashInit,CrashDir,CrashExit,CrashTestN
 
 STACK_SIZE	equ	65536
 
@@ -28,6 +28,8 @@ Start:
 	lea	G,a4
 	move.l	4.w,a6
 	move.l	a6,g_SysBase(a4)
+	lea	Start(pc),a0		; crashes reported (Velox.crash), from
+	jsr	CrashInit		; here to the end
 
 	; Started from Workbench?  Then we must collect the WBStartup
 	; message before doing anything else and reply it on exit.
@@ -65,6 +67,7 @@ Start:
 .nostack:
 	moveq	#RC_FAIL,d2
 .done:
+	jsr	CrashExit
 	tst.l	g_WBMsg(a4)
 	beq.s	.exit
 	EXEC	Forbid			; stay forbidden until we are gone,
@@ -105,8 +108,9 @@ Main:
 	moveq	#RC_FAIL,d2
 	bsr	OpenLibs
 	beq	.cleanup
-	lea	Start(pc),a0		; crashes reported (Velox.crash)
-	jsr	CrashInit
+	jsr	CrashDir		; (reports in Velox's drawer)
+	bsr	CrashTest
+	bne	.cleanup
 	jsr	MemInit
 	beq	.cleanup
 	jsr	CacheInit
@@ -200,7 +204,6 @@ Main:
 	jsr	VisitsSave
 .nock:	jsr	NetExit
 	jsr	MemExit
-	jsr	CrashExit
 	bsr	CloseLibs
 	move.l	d2,d0
 	movem.l	(sp)+,d2-d3
@@ -308,6 +311,29 @@ GetEnvN:
 	tst.l	d0
 	rts
 
+; CrashTest - Velox/CrashTest (tests): 1 crashes here, 2 in the report's
+; first step too, 3 in writing it too (CrashTestN); then Velox ends
+; Out: d0 = 1 if so (CCR set)
+CrashTest:
+	movem.l	d2-d4,-(sp)
+	subq.l	#8,sp
+	lea	VarCrash(pc),a0
+	move.l	sp,a1
+	moveq	#7,d3
+	bsr.s	GetEnvN
+	ble.s	.x
+	move.b	(sp),d0
+	sub.b	#'0',d0
+	move.b	d0,CrashTestN
+	illegal				; (the report goes on here)
+	moveq	#1,d0
+	bra.s	.r
+.x:	moveq	#0,d0
+.r:	addq.l	#8,sp
+	movem.l	(sp)+,d2-d4
+	rts
+
+VarCrash:	dc.b	"Velox/CrashTest",0
 VarProxy:	dc.b	"Velox/Proxy",0
 VarInsecure:	dc.b	"Velox/InsecureTLS",0
 VarKeep:	dc.b	"Velox/KeepPages",0

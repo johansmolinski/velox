@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""checks for crash.script"""
+import os
+import re
+import sys
+
+d = os.path.dirname(sys.argv[1])
+fail = []
+
+
+def read(n):
+    p = os.path.join(d, n)
+    return open(p, "rb").read().decode("latin-1") if os.path.exists(p) else ""
+
+
+r1, r2, r3 = read("crash1.txt"), read("crash2.txt"), read("crash3.txt")
+print(r2, end="")
+heads = len(re.findall(r"^Velox \S+ \(.*build [0-9A-F]{8}\) crashed, process \S*velox$", r2, re.M))
+if heads != 2:
+    fail.append("expected 2 reports after the second crash, got %d" % heads)
+for want in ("Error #80000004 (illegal instruction)", "PC ", "D0-D7 ",
+             "A0-A7 ", "In the code on the stack (calls): +$", "At ",
+             "At the PC: 4AFC"):
+    if want not in r1:
+        fail.append("report 1 lacks %r" % want)
+if not re.search(r"\(The report crashed too: error #80000004 at [0-9A-F]{8}, step 1\)\nAt ", r2):
+    fail.append("report 2: the crash in it not noted, or not finished")
+if r3 != r2:
+    fail.append("the third crash (in writing the file) wrote to it")
+res = read("crash.txt").splitlines()
+mem = dict(l.split() for l in res if l.startswith("mem_"))
+lost = int(mem["mem_before"]) - int(mem["mem_after"]) if len(mem) == 2 else None
+print("  memory: before=%s after=%s" % (mem.get("mem_before"), mem.get("mem_after")))
+if lost is None or lost > 1024:
+    fail.append("a crashed Velox (test mode) left memory behind: %r" % lost)
+for f in fail:
+    print("FAIL:", f)
+sys.exit(1 if fail else 0)

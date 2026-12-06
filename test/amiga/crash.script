@@ -1,0 +1,31 @@
+; crash: Velox crashes on purpose (Velox/CrashTest): the report added to
+; Velox.crash in its drawer; a crash in the report noted and the report
+; finished; a crash in writing it: the requester says so (screenshot).
+; (In this test the requester stays 10 s, then Velox ends.)
+Echo >VELOX:r/crash.txt "crash"
+Delete >NIL: VELOX:Velox.crash RAM:Velox.crash
+SetEnv Velox/CrashTest 1
+VELOX:velox
+Copy >NIL: VELOX:Velox.crash VELOX:r/crash1.txt
+SetEnv Velox/CrashTest 2
+VELOX:velox
+Copy >NIL: VELOX:Velox.crash VELOX:r/crash2.txt
+SetEnv Velox/CrashTest 3
+Run >NIL: VELOX:velox
+Wait 4
+Echo >VELOX:shot.req ""
+Wait 10
+Copy >NIL: VELOX:Velox.crash VELOX:r/crash3.txt
+UnSetEnv Velox/CrashTest
+Delete >NIL: VELOX:Velox.crash
+Avail >NIL: FLUSH
+Echo >>VELOX:r/crash.txt "mem_before " NOLINE
+Avail >>VELOX:r/crash.txt TOTAL
+SetEnv Velox/CrashTest 1
+VELOX:velox
+UnSetEnv Velox/CrashTest
+Delete >NIL: VELOX:Velox.crash
+Avail >NIL: FLUSH
+Echo >>VELOX:r/crash.txt "mem_after " NOLINE
+Avail >>VELOX:r/crash.txt TOTAL
+Echo >>VELOX:r/crash.txt "done"

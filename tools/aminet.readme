@@ -64,9 +64,17 @@ whole repository, with the test suites and the graphics, is at
 https://github.com/johansmolinski/velox (this version: tag v@VERSION@)
 
 Changes in @VERSION@
-----------------
+-----------------
 
-Since 0.1.6: thumbnail galleries that a script lays out (the tiles
+Since 0.1.5: bot checks that ask for a proof of work (Anubis, in front
+of many forums and code forges, and sites' own such checks) are passed:
+Velox finds the hash itself, in 68k code, counting in the status line.
+Images with loading="lazy" are fetched when the page is scrolled near
+them. The Refresh header is followed as a meta refresh is. Cookies
+with an Expires date last as long as the site means (the date was
+compared in GMT with the Amiga's local clock). A site's icon stays
+16x16 in its tab, and CSS meant only for old Internet Explorer is
+ignored. Thumbnail galleries that a script lays out (the tiles
 positioned, hidden with opacity: 0 until the script fades them in) are
 shown, side by side as a grid. Images sized in percent (width: 100%,
 max-width: 100%) take their column's width, not the page's, and are
@@ -87,22 +95,25 @@ deletes what came; quitting while one goes on asks first. JSON and XML
 are shown as text. Large progressive JPEGs (photos of several
 megapixels) take a fraction of the memory they took when shown
 smaller, and when the memory is short they are shown at a lower
-resolution rather than not at all. Faster: images (lossy WebP 20%, GIF
-30%, PNG 15%, JPEG 10-20%, SVG about twice as fast), switching between
-loading tabs, find in page and page reading. Pages are laid out 20%
-faster, and data received is taken in larger parts: downloads are much
-faster on a fast network. On screens of 64 to 256 colours, images no
-longer show some pens in wrong colours. On screens of 256 colours or
-fewer, images use all the colours on the screen that can be shared,
-not only a colour cube (which no longer fits when a backdrop picture
-or other programs have taken the pens): each pixel takes the nearest
-colour. DITHERING=img (Velox/Dithering) dithers images instead,
-DITHERING=all background images too. The right button on the page
-opens a context menu: links and pictures opened in a new tab, saved or
-their addresses copied, links bookmarked, background pictures opened,
-the page saved (as the server sends it), its address copied or found
-in. A Copy button copies the
-page's address; on the home page a click into the address field
-empties it. Should Velox crash, it adds a report to Velox.crash in its
-drawer first (the error, where in its code and through which calls,
-the registers, the page), for a bug report.
+resolution rather than not at all (a photo opened on its own was a
+blank page). Faster: images (lossy WebP 20%, GIF 30%, PNG 15%, JPEG
+10-20%, SVG about twice as fast), switching between loading tabs, find
+in page and page reading. Pages are laid out 20% faster, and data
+received is taken in larger parts: downloads are much faster on a fast
+network. On screens of 64 to 256 colours, images no longer show some
+pens in wrong colours. On screens of 256 colours or fewer, images use
+all the colours on the screen that can be shared, not only a colour
+cube (which no longer fits when a backdrop picture or other programs
+have taken the pens): each pixel takes the nearest colour.
+DITHERING=img (Velox/Dithering) dithers images instead, DITHERING=all
+background images too. The right button on the page opens a context
+menu: links and pictures opened in a new tab, saved or their addresses
+copied, links bookmarked, background pictures opened, the page saved
+(as the server sends it), its address copied or found in. A Copy
+button copies the page's address; on the home page a click into the
+address field empties it. Secure sites that take only the P-384 curve
+for the key exchange (such as files.scene.org) now connect. Should
+Velox crash, it adds a report to Velox.crash in its drawer first (the
+error, where in its code and through which calls, the registers, the
+page), for a bug report, and its requester shows the gist of it (to be
+noted if no file could be written).

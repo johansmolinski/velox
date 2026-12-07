@@ -18,7 +18,32 @@ def step(msg):
     out.flush()
 
 
+def warmup():
+    """A short driven session first (browsew.log): what the OS sets up
+    once on the first keys, the address field and the clipboard (120
+    bytes on 3.2) stays out of the measured session."""
+    wlog = os.path.join(r, "browsew.log")
+    a = Amiga()
+    wait_log(wlog, "page " + U + "index.html")
+    a.key("Down", 3)
+    a.key("Tab")
+    wait_log(wlog, "focus second.html")
+    a.key("Return")
+    wait_log(wlog, "page " + U + "second.html")
+    a.key("ctrl+l"); a.key("amiga+x")
+    a.type("127.0.0.1:8080/third.html")
+    a.key("Return")
+    wait_log(wlog, "page " + U + "third.html")
+    a.key("BackSpace")
+    wait_log(wlog, "page " + U + "second.html", 2)
+    a.key("ctrl+q")
+    step("warm-up done")
+    while not os.path.exists(os.path.join(r, "browse.start2")):
+        time.sleep(0.5)
+
+
 try:
+    warmup()
     a = Amiga()
     wait_log(log, "page " + U + "index.html")
     time.sleep(1)

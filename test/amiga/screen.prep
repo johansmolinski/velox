@@ -1,0 +1,46 @@
+#!/bin/sh
+# screen: the ARexx script (in VELOX:t) that drives Velox on its own
+# screen, restarts it on Workbench, and checks the tabs came back
+cat > "$1/screen.rexx" <<'REXX'
+/* screen.script: Velox's own screen, then a restart on Workbench */
+OPTIONS RESULTS
+CALL ADDLIB('rexxsupport.library', 0, -30, 0)
+CALL OPEN('out', 'VELOX:r/screen.out', 'W')
+ADDRESS COMMAND 'SYS:Rexxc/WaitForPort VELOX'
+ADDRESS 'VELOX'
+CALL Idle
+'NEWTAB http://127.0.0.1:8080/second.html'
+CALL Idle
+'GETTITLE'
+CALL WRITELN('out', 'own' RESULT)
+ADDRESS COMMAND 'Echo >VELOX:shot.req ""'
+CALL DELAY 150
+ADDRESS COMMAND 'Delete >NIL: ENV:Velox/ScreenMode'
+'RESTART'
+CALL WRITELN('out', 'restart' RC)
+CALL DELAY 150
+ADDRESS COMMAND 'SYS:Rexxc/WaitForPort VELOX'
+ADDRESS 'VELOX'
+CALL Idle
+'GETTITLE'
+CALL WRITELN('out', 'wb' RESULT)
+'CLOSETAB'
+CALL WRITELN('out', 'closetab' RC)
+CALL Idle
+'GETURL'
+CALL WRITELN('out', 'first' RESULT)
+'QUIT'
+CALL WRITELN('out', 'done')
+CALL CLOSE('out')
+EXIT
+
+Idle:
+  CALL DELAY 25
+  DO 240
+    'GETSTATUS'
+    IF RESULT = 'IDLE' THEN RETURN
+    CALL DELAY 25
+  END
+  SAY 'timeout'
+  RETURN
+REXX

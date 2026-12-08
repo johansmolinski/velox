@@ -475,6 +475,36 @@ second time. This fits the JavaScript
 plan: a script that changes the DOM triggers a relayout, then
 `GuiRefresh`.
 
+### Screens and restarting
+
+Velox opens on Workbench, on the public screen of PUBSCREEN, or on a
+screen of its own when `Velox/ScreenMode` names a mode ("ID W H D
+OSCAN AUTOSCROLL", the ID in hex, as Project › Screen mode... writes it
+from the ASL screen mode requester; it wins over PUBSCREEN). Its own
+screen (screen.s `ScreenOpen`) is public as "Velox", with
+`SA_SharePens` (so `PalInit` gets every pen for its colour cube: 216
+colours at 8 planes) and the system font; the window is a backdrop,
+borderless, on all of it below the bar (`OwnTags`), and the status line
+goes to the screen's title (`SetWindowTitles` with -1 for the window's).
+It is not interleaved (picbm.s writes planes itself). If it does not
+open, Velox uses Workbench and says why (`ScreenFailed`). Before Velox
+ends, other programs' windows on it must go (`ScreenQuitOk`: psn_
+VisitorCount); then it is made private and closed.
+
+A new mode applies when Velox starts again, and it restarts in place:
+the menu (or ARexx RESTART) asks for a quit with `g_RestartReq`; before
+the tabs close, `RestartNote` (tabs.s) notes each tab's address and the
+shown one in a block outside the pools (`g_Restart`); `Main` ends as on
+Quit (everything freed: the tests check that no memory is lost), and
+`Start` calls it again after `Renew` has cleared G but for what lasts
+(`Lasts`: the system, the Workbench message, the arguments, the stack
+of `StackSwap`, the event log, that block). `Main` opens the tabs again
+from it (`RestartTabs`), from the disk cache's page files where they
+have them. Data outside G that the code writes is only tag lists filled
+in before each use and the crash handler's state (set once in `Start`),
+so a second `Main` finds nothing used. No new process: the ARexx port's
+name, the Workbench message and the arguments stay as they are.
+
 ## Keeping the door open for JavaScript
 
 JS is not on the roadmap yet, but it must stay possible to add. That means:
@@ -575,6 +605,7 @@ JS is not on the roadmap yet, but it must stay possible to add. That means:
 | ico.s       | ICO images (favicons)                                           |
 | picbm.s     | decoded images to bitmaps: colour cube or the screen's colours, dither, mask |
 | gui.s       | window, gadgets, menus, painting, events                        |
+| screen.s    | Velox's own screen: opening, closing, the Screen mode menu, restarting |
 | find.s      | find in page                                                    |
 | sel.s       | selecting text with the mouse                                   |
 | clip.s      | clipboard                                                       |

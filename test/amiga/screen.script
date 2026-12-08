@@ -1,0 +1,26 @@
+; screen: Velox on its own screen (Velox/ScreenMode: high-res laced,
+; 8 planes, so the whole colour cube; screenshot), then restarted on
+; Workbench (RESTART) with its two tabs, the one shown still shown.
+; No memory may be lost.
+Echo >VELOX:r/screen.txt "screen"
+Run >NIL: SYS:System/RexxMast
+SetEnv Velox/ScreenMode "00008004 640 512 8 1 1"
+; warm-up run (one-time OS allocations: fonts, the mode, ...)
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html
+Wait 5
+Status >ENV:vpid COMMAND=VELOX:velox
+Break $vpid C
+Wait 3
+Delete >NIL: ENV:vpid
+Avail >NIL: FLUSH
+Echo >>VELOX:r/screen.txt "mem_before " NOLINE
+Avail >>VELOX:r/screen.txt TOTAL
+Run >NIL: SYS:Rexxc/RX VELOX:t/screen.rexx
+VELOX:velox http://127.0.0.1:8080/images.html LOG=VELOX:r/screen.log
+Echo >>VELOX:r/screen.txt "exit rc=$RC"
+Wait 2
+Avail >NIL: FLUSH
+Echo >>VELOX:r/screen.txt "mem_after " NOLINE
+Avail >>VELOX:r/screen.txt TOTAL
+Delete >NIL: ENV:Velox/ScreenMode
+Echo >>VELOX:r/screen.txt "done"

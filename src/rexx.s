@@ -10,6 +10,8 @@
 ;   CLOSETAB           the shown tab closed (not the last)
 ;   BACK, FORWARD, RELOAD, STOP, HOME
 ;   QUIT               Velox ends
+;   RESTART            Velox starts again (in the same process), its
+;                      tabs opened again (a new Velox/ScreenMode)
 ;   GETURL             the page's address
 ;   GETTITLE           its title (else its address)
 ;   GETSTATUS          LOADING or IDLE
@@ -239,6 +241,7 @@ Commands:
 	CMD	CmStop,"stop"
 	CMD	CmHome,"home"
 	CMD	CmQuit,"quit"
+	CMD	CmRestart,"restart"
 	CMD	CmGetUrl,"geturl"
 	CMD	CmGetTitle,"gettitle"
 	CMD	CmGetStatus,"getstatus"
@@ -301,6 +304,12 @@ CmStop:	jsr	NavStop
 CmHome:	jsr	NavHome
 	bra	Ok
 CmQuit:	moveq	#2,d0			; (2: no questions, dl.s)
+	move.l	d0,g_Quit(a4)
+	bra	Ok
+CmRestart:
+	moveq	#1,d0
+	move.l	d0,g_RestartReq(a4)
+	moveq	#2,d0
 	move.l	d0,g_Quit(a4)
 	bra	Ok
 CmGetUrl:

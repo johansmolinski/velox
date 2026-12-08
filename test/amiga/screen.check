@@ -1,0 +1,26 @@
+#!/bin/sh
+# checks for screen.script: its own screen (640 wide, 8 planes) with
+# the whole colour cube; RESTART: on Workbench, both tabs back, the
+# one shown before shown; Velox ends well, no memory lost
+d=$(dirname "$1"); fail=0; log="$d/screen.log"; out="$d/screen.out"
+cat "$1" "$out"
+grep '^screen\|^palette\|^palcube\|^screenfail\|^visitors' "$log"
+grep -q '^own Second page$' "$out" || { echo "no second tab on its own screen"; fail=1; }
+grep -q '^restart 0$' "$out" || { echo "RESTART"; fail=1; }
+grep -q '^wb Second page$' "$out" || { echo "after the restart: not the tab shown before"; fail=1; }
+grep -q '^closetab 0$' "$out" &&
+grep -q '^first http://127.0.0.1:8080/images.html$' "$out" || { echo "after the restart: not both tabs"; fail=1; }
+grep -q '^done$' "$out" || { echo "the ARexx script did not end"; fail=1; }
+grep -q '^timeout' "$out" && { echo "a page never ended loading"; fail=1; }
+first=$(grep -n '^screen ' "$log" | head -1)
+case "$first" in *"screen own 640") ;; *) echo "not on its own screen first: $first"; fail=1;; esac
+grep -q '^screendepth 8$' "$log" || { echo "its screen is not 8 planes"; fail=1; }
+n=$(sed -n 's/^palette //p' "$log" | head -1)
+[ -n "$n" ] && [ "$n" -ge 200 ] || { echo "the colour cube on its own screen: $n colours"; fail=1; }
+grep -q '^screen wb ' "$log" || { echo "not on Workbench after the restart"; fail=1; }
+grep -q '^exit rc=0' "$1" || { echo "velox exit code: $(grep exit "$1")"; fail=1; }
+before=$(sed -n 's/^mem_before *//p' "$1" | tr -dc 0-9)
+after=$(sed -n 's/^mem_after *//p' "$1" | tr -dc 0-9)
+echo "memory: before=$before after=$after"
+[ -n "$before" ] && [ -n "$after" ] && [ $((before - after)) -le 64 ] || { echo "memory lost"; fail=1; }
+exit $fail

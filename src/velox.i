@@ -908,6 +908,20 @@ g_DcTrimming	rs.l	1		; DcTrimOld under way (in a tab's loader)
 g_DcDir		rs.b	DCPATH_MAX	; the directory
 g_DcPath	rs.b	DCPATH_MAX	; an entry's path
 g_StackSwap	rs.l	3		; StackSwapStruct
+; restarting (main.s): what lasts over it (Lasts), what it hands on
+g_Restart	rs.l	1		; the tabs to open again (RestartNote)
+g_RestartIn	rs.l	1		; ... those of the run before, being opened
+g_RestartReq	rs.l	1		; 1: the quit asked for is a restart
+; the screen (Velox/ScreenMode: its own, else Workbench or PUBSCREEN)
+g_ScrMode	rs.l	1		; mode ID (g_ScrWant 1)
+g_ScrW		rs.l	1		; width, height, depth
+g_ScrH		rs.l	1
+g_ScrD		rs.l	1
+g_ScrOscan	rs.l	1		; overscan type, autoscroll
+g_ScrAuto	rs.l	1
+g_ScrWant	rs.l	1		; 1: its own screen wanted
+g_ScrOwn	rs.l	1		; 1: g_Screen is Velox's own
+g_ScrErr	rs.l	1		; OpenScreen's error (SA_ErrorCode)
 ; GUI
 g_GadToolsBase	rs.l	1
 g_LayersBase	rs.l	1

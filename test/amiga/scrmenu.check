@@ -1,0 +1,17 @@
+#!/bin/sh
+# checks for scrmenu.script: Workbench, then its own screen (the mode
+# chosen: 640 wide, 8 planes, the whole colour cube), then Workbench
+# again; the setting was saved, then deleted
+d=$(dirname "$1"); fail=0; log="$d/scrmenu.log"
+cat "$1"
+grep '^screen\|^palette\|^screenfail' "$log"
+grep -q '^envarc 00029004 640 512 8 ' "$1" || { echo "the mode was not saved"; fail=1; }
+grep -q '^envarc still there' "$1" && { echo "Workbench screen did not delete it"; fail=1; }
+seq=$(grep '^screen ' "$log" | awk '{print $2}' | tr '\n' ' ')
+[ "$seq" = "wb own wb " ] || { echo "screens: $seq (wb own wb wanted)"; fail=1; }
+grep -q '^screen own 640$' "$log" || { echo "its own screen not 640 wide"; fail=1; }
+grep -q '^screendepth 8$' "$log" || { echo "its own screen not 8 planes"; fail=1; }
+n=$(sed -n 's/^palette //p' "$log" | sort -n | tail -1)
+[ -n "$n" ] && [ "$n" -ge 200 ] || { echo "the colour cube on its own screen: $n colours"; fail=1; }
+grep -q '^done' "$1" || fail=1
+exit $fail

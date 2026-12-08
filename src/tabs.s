@@ -16,6 +16,7 @@
 	xdef	TabSave,TabLoad,TabInit,TabSelect,TabRec,TabBase
 	xdef	TabTemplate,TabExit,TabNew,TabClose,TabShow,TabByName,TabQuit
 	xdef	TabCaption,TabNext,TabHistBase,TabLoader,TabSlot,TabDrop
+	xdef	RestartNote,RestartTabs
 	xref	TaskExit,TaskAbort,NavGo,NavTabFree,LogEvent,GuiStatus
 	xref	GuiTabShown,GuiStripSync
 
@@ -669,6 +670,80 @@ TabQuit:
 	bra.s	.l
 .x:	move.l	g_TabFront(a4),d0
 	bra	TabSelect
+
+;--------------------------------------------------------------------
+; RestartNote - (the end, before TabQuit: a restart) the tabs for the
+; next run (g_Restart, outside the pools): how many, the shown one,
+; then each one's address (the page shown, else the one loading; ""
+; for an empty tab).  No memory: no restart (Velox just ends).
+;--------------------------------------------------------------------
+RestartNote:
+	movem.l	d2/a2,-(sp)
+	move.l	g_TabN(a4),d0
+	mulu.l	#URL_MAX,d0
+	addq.l	#8,d0
+	moveq	#MEMF_ANY,d1
+	EXEC	AllocVec
+	move.l	d0,g_Restart(a4)
+	beq.s	.x
+	move.l	d0,a2
+	move.l	g_TabN(a4),(a2)+
+	move.l	g_TabFront(a4),(a2)+
+	moveq	#0,d2
+.t:	cmp.l	g_TabN(a4),d2
+	bhs.s	.x
+	move.l	d2,d0
+	bsr	TabSelect		; (no memory to: the one in G again)
+	lea	g_PageUrl(a4),a0
+	tst.b	(a0)
+	bne.s	.c
+	lea	g_NavUrl(a4),a0
+.c:	move.b	(a0)+,(a2)+
+	bne.s	.c
+	addq.l	#1,d2
+	bra.s	.t
+.x:	movem.l	(sp)+,d2/a2
+	rts
+
+;--------------------------------------------------------------------
+; RestartTabs - (the start of a restart) the tabs of the run before
+; (g_RestartIn, then freed): the first in the tab there is, the others
+; behind it, each loading; then the one shown before is shown
+;--------------------------------------------------------------------
+RestartTabs:
+	movem.l	d2-d3/a2,-(sp)
+	move.l	g_RestartIn(a4),a2
+	move.l	(a2)+,d2		; d2 = tabs
+	move.l	(a2)+,d3		; d3 = the one shown
+	tst.b	(a2)			; the first
+	beq.s	.n
+	move.l	a2,a0
+	moveq	#1,d0
+	jsr	NavGo
+	bra.s	.n
+.t:	move.l	a2,a0			; the others
+	tst.b	(a0)
+	bne.s	.u
+	suba.l	a0,a0			; (an empty one)
+.u:	suba.l	a1,a1
+	moveq	#0,d0
+	bsr	TabNew
+	bmi.s	.sh			; (no more)
+.n:	tst.b	(a2)+			; past this one's address
+	bne.s	.n
+	subq.l	#1,d2
+	bgt.s	.t
+.sh:	move.l	g_RestartIn(a4),a1
+	clr.l	g_RestartIn(a4)
+	EXEC	FreeVec
+	tst.l	d3
+	beq.s	.x
+	cmp.l	g_TabN(a4),d3
+	bhs.s	.x
+	move.l	d3,d0
+	bsr	TabShow
+.x:	movem.l	(sp)+,d2-d3/a2
+	rts
 
 ; TabDrop - tab d0 goes: its load stops, it is freed, its record taken
 ; out; nothing is in G after (g_TabIn = -1), g_TabFront is the tab to

@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Host side of scrfail.script: the requester about the screen that did
+not open (screenshot, answered), then the page on Workbench; quit."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "scrfail.log")
+out = open(os.path.join(r, "scrfail.driver"), "w")
+try:
+    a = Amiga()
+    wait_log(log, "screenfail", timeout=60)
+    time.sleep(2)
+    a.shot(os.path.join(r, "scrfail.png"))
+    a.key("lamiga+v")                   # the requester's OK
+    wait_log(log, "title Second page", timeout=60)
+    out.write("page shown after the requester\n")
+    out.write("ok\n")
+except Exception as e:
+    out.write("FAIL %r\n" % e)
+time.sleep(1)
+Amiga().key("ctrl+q")

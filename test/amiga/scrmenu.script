@@ -1,0 +1,52 @@
+; scrmenu: the menus, with the mouse (VELOX:mouse; the positions are
+; those of the test system's Topaz 8 menus and requesters): Screen
+; mode... (ASL: PAL 640 x 512 interlaced, 256 colours), Restart now:
+; Velox on its own screen (screenshot); there Workbench screen, Restart
+; now: on Workbench again.  The setting is saved (ENVARC) and deleted.
+Echo >VELOX:r/scrmenu.txt "scrmenu"
+Delete >NIL: ENV:Velox/ScreenMode ENVARC:Velox/ScreenMode
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/scrmenu.log
+Wait 6
+; Project / Screen mode...
+VELOX:mouse 20 4 DOWN RIGHT
+VELOX:mouse 40 114 DRAG RIGHT
+VELOX:mouse 40 114 UP RIGHT
+Wait 3
+; PAL:640 x 512 Interlaced, Colors all the way, OK
+VELOX:mouse 129 95 DOWN
+VELOX:mouse 129 95 UP
+Wait 1
+VELOX:mouse 235 166 DOWN
+VELOX:mouse 280 166 DRAG
+VELOX:mouse 330 166 DRAG
+VELOX:mouse 330 166 UP
+Wait 1
+VELOX:mouse 65 200 DOWN
+VELOX:mouse 65 200 UP
+Wait 2
+Echo >>VELOX:r/scrmenu.txt "envarc " NOLINE
+Type ENVARC:Velox/ScreenMode >>VELOX:r/scrmenu.txt
+Echo >>VELOX:r/scrmenu.txt ""
+; Restart now
+VELOX:mouse 61 54 DOWN
+VELOX:mouse 61 54 UP
+Wait 8
+Echo >VELOX:shot.req ""
+Wait 3
+; Project / Workbench screen, Restart now (the screen is interlaced:
+; the pointer's Y counts lines of a non-interlaced one, half as many)
+VELOX:mouse 20 2 DOWN RIGHT
+VELOX:mouse 40 62 DRAG RIGHT
+VELOX:mouse 40 62 UP RIGHT
+Wait 2
+VELOX:mouse 61 27 DOWN
+VELOX:mouse 61 27 UP
+Wait 8
+If EXISTS ENVARC:Velox/ScreenMode
+  Echo >>VELOX:r/scrmenu.txt "envarc still there"
+EndIf
+Status >ENV:vpid COMMAND=VELOX:velox
+Break $vpid C
+Wait 3
+Delete >NIL: ENV:vpid ENV:Velox/ScreenMode ENVARC:Velox/ScreenMode
+Echo >>VELOX:r/scrmenu.txt "done"

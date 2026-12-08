@@ -1,0 +1,10 @@
+; scrfail: a Velox/ScreenMode that does not open (no such mode): Velox
+; opens on Workbench and says why in a requester (test/amiga/scrfail.host
+; answers it), then works as usual
+Echo >VELOX:r/scrfail.txt "scrfail"
+SetEnv Velox/ScreenMode "7fff1234 640 480 8"
+Echo >VELOX:r/scrfail.start ""
+VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/scrfail.log
+Echo >>VELOX:r/scrfail.txt "exit rc=$RC"
+Delete >NIL: ENV:Velox/ScreenMode
+Echo >>VELOX:r/scrfail.txt "done"

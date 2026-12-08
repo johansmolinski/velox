@@ -131,6 +131,7 @@ parentheses to enable one) or environment variables
 | `DOWNLOADDIR=drawer` | `Velox/DownloadDir` | where downloads go (default `RAM:`) |
 | `NOIMAGES`           | `Velox/NoImages`    | do not load images                  |
 | `PUBSCREEN=name`     | `Velox/PubScreen`   | open on that public screen          |
+|                      | `Velox/ScreenMode`  | open on a screen of its own (set by Project › Screen mode...; it wins over `PUBSCREEN`) |
 | `DITHERING=img`      | `Velox/Dithering`   | on screens of 256 colours or fewer: `off` the nearest colour (default), `img` dithers images, `all` background images too |
 |                      | `Velox/Language`    | the languages asked for (`Accept-Language`, default `en`; e.g. `sv,en;q=0.8`) |
 |                      | `Velox/CacheDir`    | disk cache drawer (default `PROGDIR:Cache`) |
@@ -141,6 +142,21 @@ parentheses to enable one) or environment variables
 |                      | `Velox/InsecureTLS` | skip certificate checks (testing)   |
 
 The window opens where it was last closed (`Velox/Window`).
+
+### A screen of its own
+
+Velox opens on Workbench, or on its own screen: Project › Screen
+mode... chooses the mode, size and colours (the ASL requester), and
+Velox restarts on it at once if you want, with its tabs (the pages come
+back from the disk cache). On its own screen Velox fills it (a backdrop
+window, the status in the screen's title bar) and has all the colours
+for images: at 256 colours a full 6x6x6 colour cube, not what
+Workbench's pens leave over. The screen is public, named `Velox`, so
+other programs can open their windows on it (they must close before
+Velox can end). Project › Workbench screen goes back. If the mode
+cannot be opened (the hardware changed), Velox says so and opens on
+Workbench. Without a graphics card the screen takes chip memory (640 x
+512 with 256 colours: 320 KB) besides Workbench's.
 Bookmarks are kept in `ENVARC:Velox/Bookmarks.html`, an ordinary page
 you can edit. The pages visited (the last 500, for completing
 addresses) are kept in `ENVARC:Velox/Visited`. Cookies that a site wants kept (with an expiry date) are
@@ -205,7 +221,8 @@ dragging selects.
 
 Velox has an ARexx port, `VELOX` (`VELOX.2` ... if more run): `OPEN url`,
 `NEWTAB [url]`, `CLOSETAB`, `BACK`, `FORWARD`, `RELOAD`, `STOP`, `HOME`,
-`QUIT`, `GETURL`, `GETTITLE`, `GETSTATUS` (`LOADING`/`IDLE`), and for
+`QUIT`, `RESTART` (Velox starts again with its tabs, e.g. on the screen
+`Velox/ScreenMode` names now), `GETURL`, `GETTITLE`, `GETSTATUS` (`LOADING`/`IDLE`), and for
 password managers `GETFIELDS` (the text and password fields' names and
 types, never their values), `SETFIELD name text` and `SUBMIT [name]`.
 Return codes: 0 done, 5 nothing done, 10 not understood. Scripts in

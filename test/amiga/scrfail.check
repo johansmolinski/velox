@@ -1,0 +1,11 @@
+#!/bin/sh
+# checks for scrfail.script: the screen did not open (screenfail), so
+# Velox is on Workbench, the page came after the requester, it ended well
+d=$(dirname "$1"); fail=0; log="$d/scrfail.log"
+sed 's/^/driver: /' "$d/scrfail.driver"
+grep '^screen\|^screenfail' "$log"
+grep -q '^ok$' "$d/scrfail.driver" || fail=1
+grep -q '^screenfail [1-9]' "$log" || { echo "no screenfail"; fail=1; }
+grep -q '^screen wb ' "$log" || { echo "not on Workbench"; fail=1; }
+grep -q '^exit rc=0' "$1" || { echo "velox exit code: $(grep exit "$1")"; fail=1; }
+exit $fail

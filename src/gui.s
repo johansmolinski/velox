@@ -33,6 +33,8 @@
 	xref	FormEditKey,FormLeave,FormFocus,StrIPrefix,BookmarkAdd,BookmarksShow
 	xref	PalFree,ImagesFree,ImagePaint
 	xref	KeepFreeAll
+	xref	ScreenOpen,ScreenClose,ScreenQuitOk,ScreenFailed,ScreenMenu,ScreenWbMenu
+	xref	RestartNote
 	xref	TaskResume,TaskLoopWait,TaskBusy,TaskAbort,NavStop,ImagesReap,ImagesReapNow,ImagesQuit,FragCheck,TaskNow
 	xref	AnimOpen,AnimClose,AnimCheck,AnimKick,RexxOpen,RexxClose,RexxCheck
 	xref	RexxMenus,RexxRun,RexxMenuFree
@@ -88,7 +90,11 @@ GuiOpen:
 	movem.l	d2/a2,-(sp)
 	jsr	AnimOpen		; (the clock of blink and marquees)
 	jsr	RexxOpen		; (the ARexx port)
-	lea	g_PubScreen(a4),a0	; a named public screen, or the
+	tst.l	g_ScrWant(a4)		; its own screen (else Workbench, if
+	beq.s	.pub			; it does not open: ScreenFailed)
+	jsr	ScreenOpen
+	bne.s	.scr
+.pub:	lea	g_PubScreen(a4),a0	; a named public screen, or the
 	tst.b	(a0)			; default one
 	beq.s	.def
 	INTUI	LockPubScreen
@@ -127,7 +133,23 @@ GuiOpen:
 	move.l	#$ffffff,g_PageBg(a4)
 	move.l	#$0000cc,g_LinkColor(a4)
 
-	; window size: 640x400, or the screen if smaller
+	tst.l	g_ScrOwn(a4)		; its own screen: a backdrop on all
+	beq.s	.wbw			; of it below the screen's bar
+	move.l	g_Screen(a4),a0
+	move.l	a0,OwnTagScr+4
+	moveq	#0,d1
+	move.b	sc_BarHeight(a0),d1
+	addq.l	#1,d1
+	move.l	d1,OwnTagT+4
+	moveq	#0,d0
+	move.w	sc_Width(a0),d0
+	move.l	d0,OwnTagW+4
+	move.w	sc_Height(a0),d0
+	sub.l	d1,d0
+	move.l	d0,OwnTagH+4
+	lea	OwnTags,a1
+	bra.s	.open
+.wbw:	; window size: 640x400, or the screen if smaller
 	move.l	g_Screen(a4),a0
 	moveq	#0,d0
 	move.w	sc_Width(a0),d0
@@ -148,8 +170,8 @@ GuiOpen:
 	move.l	d1,WinTagT+4
 	bsr	WinGeometry		; as it was last time
 	move.l	g_Screen(a4),WinTagScr+4
-	suba.l	a0,a0
 	lea	WinTags,a1
+.open:	suba.l	a0,a0
 	INTUI	OpenWindowTagList
 	move.l	d0,g_Window(a4)
 	beq.s	.fail
@@ -177,6 +199,8 @@ GuiOpen:
 	bsr	LogNum
 	bsr	CreateMenus		; (no menus is not fatal)
 	jsr	DropInit		; (the list under the address field)
+	bsr	ScreenLog
+	jsr	ScreenFailed		; (its own screen did not open: said)
 	moveq	#1,d0
 	bra.s	.x
 .fail:	moveq	#0,d0
@@ -204,6 +228,30 @@ CreateMenus:
 
 MenuTags:	dc.l	GTMN_NewLookMenus,1,TAG_DONE
 
+; ScreenLog - (tests) the screen: "screen own|wb WIDTH", its depth
+ScreenLog:
+	move.l	g_Screen(a4),a0
+	moveq	#0,d0
+	move.w	sc_Width(a0),d0
+	lea	SWb(pc),a1
+	tst.l	g_ScrOwn(a4)
+	beq.s	.l
+	lea	SOwn(pc),a1
+.l:	lea	LogScreen(pc),a0
+	jsr	LogEvent
+	move.l	g_Screen(a4),a0
+	move.l	sc_RastPort+rp_BitMap(a0),a0
+	move.l	#BMA_DEPTH,d1
+	GFX	GetBitMapAttr
+	lea	LogScrDepth(pc),a0
+	bra	LogNum
+
+LogScreen:	dc.b	"screen",0
+LogScrDepth:	dc.b	"screendepth",0
+SOwn:		dc.b	"own",0
+SWb:		dc.b	"wb",0
+	even
+
 ;--------------------------------------------------------------------
 ; GuiClose - close everything GuiOpen opened (safe on partial opens)
 ;--------------------------------------------------------------------
@@ -227,8 +275,10 @@ GuiClose:
 	move.l	d0,a1
 	moveq	#-1,d0
 	INTUI	RemoveGList
-.nogl:	bsr	SaveGeometry
-	move.l	g_Window(a4),a0
+.nogl:	tst.l	g_ScrOwn(a4)		; (a backdrop: no geometry)
+	bne.s	.nogeo
+	bsr	SaveGeometry
+.nogeo:	move.l	g_Window(a4),a0
 	clr.l	g_Window(a4)
 	INTUI	CloseWindow
 .nowin:	move.l	g_Menu(a4),a0
@@ -252,7 +302,10 @@ GuiClose:
 	move.l	g_VisualInfo(a4),a0
 	clr.l	g_VisualInfo(a4)
 	GT	FreeVisualInfo
-	move.l	g_Screen(a4),d0
+	tst.l	g_ScrOwn(a4)		; its own screen: closed
+	beq.s	.pub
+	jmp	ScreenClose
+.pub:	move.l	g_Screen(a4),d0
 	beq.s	.x
 	clr.l	g_Screen(a4)
 	move.l	d0,a1
@@ -4001,7 +4054,12 @@ GuiSetTitle:
 	move.l	g_Window(a4),a0
 	move.l	a2,-(sp)
 	lea	ScreenTitle(pc),a2
-	INTUI	SetWindowTitles
+	tst.l	g_ScrOwn(a4)		; its own screen: a backdrop without
+	beq.s	.t			; a title bar; the screen's shows it
+	move.l	a1,a2
+	moveq	#-1,d0
+	move.l	d0,a1
+.t:	INTUI	SetWindowTitles
 	move.l	(sp)+,a2
 .x:	rts
 
@@ -4122,11 +4180,18 @@ GuiEventLoop:
 	bra	.loop
 .stop:	jsr	NavStop
 	bra	.loop
-.x:	jsr	DlQuitOk		; downloads going on: quit all the same?
+.x:	jsr	ScreenQuitOk		; other programs' windows on its screen?
+	beq.s	.cancel
+	jsr	DlQuitOk		; downloads going on: quit all the same?
 	bne.s	.quit
+.cancel:
 	clr.l	g_Quit(a4)
+	clr.l	g_RestartReq(a4)
 	bra	.loop
-.quit:	jsr	DlStopAll		; (their files deleted)
+.quit:	tst.l	g_RestartReq(a4)	; a restart: the tabs noted for it
+	beq.s	.nrs
+	jsr	RestartNote
+.nrs:	jsr	DlStopAll		; (their files deleted)
 	jsr	TabQuit			; (each tab's load unwinds:
 	jsr	TaskAbort		;  connections close)
 	jsr	ImagesQuit		; (and its decoder ends)
@@ -5229,6 +5294,8 @@ MA_CLOSETAB	equ	14
 MA_NEXTTAB	equ	15
 MA_PREVTAB	equ	16
 MA_STOPDL	equ	17
+MA_SCREEN	equ	18
+MA_WBSCREEN	equ	19
 MenuActions:
 	dc.w	ActivateUrl-MenuActions,MenuSave-MenuActions
 	dc.w	GuiAbout-MenuActions,MenuQuit-MenuActions
@@ -5240,9 +5307,12 @@ MenuActions:
 	dc.w	MenuNewTab-MenuActions,MenuCloseTab-MenuActions
 	dc.w	MenuNextTab-MenuActions,MenuPrevTab-MenuActions
 	dc.w	MenuStopDl-MenuActions
+	dc.w	MenuScreen-MenuActions,MenuWbScreen-MenuActions
 
 MenuSave:	jmp	SavePage
 MenuStopDl:	jmp	DlStopAll
+MenuScreen:	jmp	ScreenMenu
+MenuWbScreen:	jmp	ScreenWbMenu
 MenuAddBm:	jmp	BookmarkAdd
 MenuBookmarks:	jmp	BookmarksShow
 MenuFind:	jmp	FindStart
@@ -5799,12 +5869,25 @@ WinTagScr:
 	dc.l	WA_CloseGadget,1
 	dc.l	WA_SizeGadget,1
 	dc.l	WA_SizeBBottom,1
+WinTagsAll:				; (both windows)
 	dc.l	WA_SmartRefresh,1
 	dc.l	WA_Activate,1
 	dc.l	WA_ReportMouse,1
 	dc.l	WA_NewLookMenus,1
 	dc.l	WA_IDCMP,IDCMP_CLOSEWINDOW|IDCMP_NEWSIZE|IDCMP_REFRESHWINDOW|IDCMP_GADGETUP|IDCMP_GADGETDOWN|IDCMP_MOUSEMOVE|IDCMP_MOUSEBUTTONS|IDCMP_RAWKEY|IDCMP_INTUITICKS|IDCMP_MENUPICK|IDCMP_INACTIVEWINDOW
 	dc.l	TAG_DONE
+
+; OwnTags - the window on Velox's own screen (ScreenOpen)
+OwnTags:
+	dc.l	WA_Left,0
+OwnTagT:	dc.l	WA_Top,0
+OwnTagW:	dc.l	WA_Width,640
+OwnTagH:	dc.l	WA_Height,400
+OwnTagScr:	dc.l	WA_CustomScreen,0
+	dc.l	WA_Backdrop,1
+	dc.l	WA_Borderless,1
+	dc.l	WA_ScreenTitle,WinTitle
+	dc.l	TAG_MORE,WinTagsAll
 
 UrlTags:
 	dc.l	GA_Immediate,1		; (clicked: GADGETDOWN, UrlClicked)
@@ -5856,6 +5939,9 @@ NewMenus:
 	NM	NM_ITEM,MNextTab,KeyDot,MA_NEXTTAB
 	NM	NM_ITEM,MPrevTab,KeyComma,MA_PREVTAB
 	NM	NM_ITEM,NM_BARLABEL,0,0
+	NM	NM_ITEM,MScreen,0,MA_SCREEN
+	NM	NM_ITEM,MWbScreen,0,MA_WBSCREEN
+	NM	NM_ITEM,NM_BARLABEL,0,0
 	NM	NM_ITEM,MAbout,KeyA,MA_ABOUT
 	NM	NM_ITEM,NM_BARLABEL,0,0
 	NM	NM_ITEM,MQuit,KeyQ,MA_QUIT
@@ -5874,6 +5960,8 @@ MOpen:		dc.b	"Open location",0
 MSave:		dc.b	"Save file...",0
 MStopDl:	dc.b	"Stop downloads",0
 MAbout:		dc.b	"About...",0
+MScreen:	dc.b	"Screen mode...",0
+MWbScreen:	dc.b	"Workbench screen",0
 MQuit:		dc.b	"Quit",0
 MNavigate:	dc.b	"Navigate",0
 MBack:		dc.b	"Back",0

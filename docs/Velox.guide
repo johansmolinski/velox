@@ -109,6 +109,8 @@ A setting is a tool type in Velox's icon or an environment variable, set with Se
   DOWNLOADDIR=drawer  Velox/DownloadDir  where downloads go (RAM:)
   NOIMAGES            Velox/NoImages     load no images
   PUBSCREEN=name      Velox/PubScreen    open on that public screen
+                      Velox/ScreenMode   a screen of its own (Project/
+                                         Screen mode...; wins over PUBSCREEN)
   DITHERING=img       Velox/Dithering    off: no dithering (default),
                                          img: images, all: backgrounds too
                       Velox/Language     languages asked for (en; sv,en;q=0.8)
@@ -138,6 +140,10 @@ The @{b}tab strip@{ub} lies below it: each tab's page icon (the site's favicon) 
 The @{b}page@{ub} fills the rest, with its scroller at the right. A page of frames shows its frames side by side or stacked, each scrolling on its own, with a scrollbar of its own where it needs one.
 
 At the bottom, the @{b}status line@{ub}: the address of the link under the mouse, what loads and how far it has come, and a progress bar at the right.
+
+@{b}A screen of its own@{ub}
+
+Velox opens on Workbench, or on a screen of its own: Project/Screen mode... chooses the mode, size and colours, and Velox restarts on it at once if you want, with its tabs (their pages come back from the disk cache). There Velox fills the screen (the status is in the screen's title bar too) and has all the colours for images: at 256 colours a full 6x6x6 colour cube, not what Workbench's pens leave over. The screen is public, named Velox: other programs can open windows on it, and they must close before Velox can end. Project/Workbench screen goes back. If the mode cannot be opened, Velox says so and opens on Workbench. Without a graphics card the screen takes chip memory (640 x 512 with 256 colours: 320 KB) besides Workbench's.
 
 @endnode
 
@@ -281,6 +287,8 @@ Velox has an ARexx port named VELOX (VELOX.2 and so on if more than one runs). C
   NEWTAB [url]       a new tab, shown
   CLOSETAB           close the shown tab
   BACK, FORWARD, RELOAD, STOP, HOME, QUIT
+  RESTART            Velox starts again, its tabs open again (a new
+                     screen mode applies)
   GETURL             the page's address
   GETTITLE           its title
   GETSTATUS          LOADING or IDLE

@@ -14,6 +14,7 @@
 	xref	PutStr,PutBuf,PutNum,PutNL,FlushOut,ErrorText
 	xref	GuiOpen,GuiClose,GuiEventLoop,NavGo,NavExit,StrIPrefix,ParseDec
 	xref	StrCopyN,CacheInit,CookiesLoad,CookiesSave,TaskInit,TaskExit,DcInit
+	xref	RestartTabs,ParseHex
 	xref	TabInit,TabTemplate,TabExit,VisitsLoad,VisitsSave
 	xref	CrashInit,CrashDir,CrashExit,CrashTestN
 
@@ -56,8 +57,13 @@ Start:
 	move.l	d0,4(a0)		; stk_Upper
 	move.l	d0,8(a0)		; stk_Pointer
 	jsr	_LVOStackSwap(a6)
-	bsr.s	Main
+.main:	bsr	Main
 	move.l	d0,d2
+	tst.l	g_Restart(a4)		; a restart (a new screen): Main again,
+	beq.s	.end			; on this stack, in this process
+	bsr	Renew
+	bra.s	.main
+.end:
 	lea	g_StackSwap(a4),a0
 	EXEC	StackSwap
 	move.l	d3,a1
@@ -97,6 +103,8 @@ ARG_PROXY	equ	16
 
 Main:
 	movem.l	d2-d3,-(sp)
+	move.l	g_Restart(a4),g_RestartIn(a4)	; (the tabs handed on: opened
+	clr.l	g_Restart(a4)			;  below; a new one at the end)
 	moveq	#-1,d0
 	move.l	d0,g_HistPos(a4)
 	move.l	d0,g_WantScroll(a4)
@@ -125,6 +133,8 @@ Main:
 .notwb:
 	DOS	Output
 	move.l	d0,g_StdOut(a4)
+	tst.l	g_RDArgs(a4)		; (a restart: as read the first time)
+	bne.s	.args
 	lea	ArgTemplate(pc),a0
 	move.l	a0,d1
 	lea	g_ArgArray(a4),a0
@@ -162,7 +172,11 @@ Main:
 	jsr	GuiOpen
 	beq.s	.closegui
 	jsr	TabTemplate		; (what a new tab begins with)
-	move.l	g_ArgArray+ARG_URL(a4),d0	; URL argument, URL tooltype,
+	tst.l	g_RestartIn(a4)		; a restart: the tabs as they were
+	beq.s	.first
+	jsr	RestartTabs
+	bra.s	.loop
+.first:	move.l	g_ArgArray+ARG_URL(a4),d0	; URL argument, URL tooltype,
 	bne.s	.arg				; home page, the start page
 	lea	g_StartUrl(a4),a0
 	tst.b	(a0)
@@ -179,7 +193,7 @@ Main:
 	lea	g_UrlTmp2(a4),a0
 .start:	moveq	#1,d0
 	jsr	NavGo
-	jsr	GuiEventLoop
+.loop:	jsr	GuiEventLoop
 	moveq	#RC_OK,d2
 .closegui:
 	jsr	GuiClose
@@ -187,6 +201,13 @@ Main:
 	jsr	TaskExit
 	jsr	TabExit
 .cleanup:
+	move.l	g_RestartIn(a4),d0	; (not opened: freed)
+	beq.s	.nori
+	clr.l	g_RestartIn(a4)
+	move.l	d0,a1
+	EXEC	FreeVec
+.nori:	tst.l	g_Restart(a4)		; restarting: the log and the
+	bne.s	.noargs			; arguments last (Lasts)
 	move.l	g_LogFH(a4),d1
 	beq.s	.nologf
 	clr.l	g_LogFH(a4)
@@ -215,10 +236,105 @@ StartUrl:	dc.b	"about:velox",0
 	even
 
 ;--------------------------------------------------------------------
+; Renew - (Start, restarting) G as when Velox started, but for what
+; lasts (Lasts): the system, the Workbench message, the arguments, the
+; stack, the event log, the tabs handed on
+;--------------------------------------------------------------------
+LASTS_MAX	equ	16		; longs
+	IFNE	g_ArgArray-g_RDArgs-4
+	FAIL	"Renew: g_RDArgs, g_ArgArray must stay together (Lasts)"
+	ENDC
+	IFNE	g_SIZEOF&3
+	FAIL	"Renew: G is cleared in longs"
+	ENDC
+Renew:
+	movem.l	d2/a2,-(sp)
+	lea	-LASTS_MAX*4(sp),sp
+	move.l	sp,a1			; kept on the stack
+	lea	Lasts(pc),a2
+.s:	move.l	(a2)+,d0
+	bmi.s	.clr
+	move.l	(a2)+,d1
+	lea	(a4,d0.l),a0
+	subq.l	#1,d1
+.sl:	move.l	(a0)+,(a1)+
+	dbf	d1,.sl
+	bra.s	.s
+.clr:	move.l	a4,a0			; G cleared
+	move.l	#g_SIZEOF/4,d2
+.z:	clr.l	(a0)+
+	subq.l	#1,d2
+	bne.s	.z
+	move.l	sp,a1			; and what lasts back
+	lea	Lasts(pc),a2
+.r:	move.l	(a2)+,d0
+	bmi.s	.x
+	move.l	(a2)+,d1
+	lea	(a4,d0.l),a0
+	subq.l	#1,d1
+.rl:	move.l	(a1)+,(a0)+
+	dbf	d1,.rl
+	bra.s	.r
+.x:	lea	LASTS_MAX*4(sp),sp
+	movem.l	(sp)+,d2/a2
+	rts
+
+; Lasts - G offset, longs; -1
+Lasts:	dc.l	g_SysBase,1,g_WBMsg,1,g_RDArgs,9,g_StackSwap,3
+	dc.l	g_LogFH,1,g_Restart,1,-1
+	IFGT	1+1+9+3+1+1-LASTS_MAX
+	FAIL	"Renew: Lasts holds more than LASTS_MAX longs"
+	ENDC
+
+;--------------------------------------------------------------------
+; SetScreenMode - Velox's own screen from a setting: "ID W H D [OSCAN
+; [AUTOSCROLL]]", the ID in hex (as the Screen mode menu writes it)
+; In: a0 = text (else nothing changes)
+;--------------------------------------------------------------------
+SetScreenMode:
+	movem.l	d2-d3/a2,-(sp)
+	jsr	ParseHex
+	tst.l	d1
+	beq.s	.x
+	move.l	d0,d2			; d2 = the mode ID
+	lea	g_ScrW(a4),a2		; width, height, depth: needed
+	moveq	#3-1,d3
+.n:	bsr.s	.num
+	beq.s	.x
+	move.l	d0,(a2)+
+	dbf	d3,.n
+	moveq	#OSCAN_TEXT,d0		; overscan, autoscroll: optional
+	move.l	d0,g_ScrOscan(a4)
+	moveq	#1,d0
+	move.l	d0,g_ScrAuto(a4)
+	bsr.s	.num
+	beq.s	.ok
+	move.l	d0,g_ScrOscan(a4)
+	bsr.s	.num
+	beq.s	.ok
+	move.l	d0,g_ScrAuto(a4)
+.ok:	move.l	d2,g_ScrMode(a4)
+	moveq	#1,d0
+	move.l	d0,g_ScrWant(a4)
+.x:	movem.l	(sp)+,d2-d3/a2
+	rts
+; .num - a decimal number after blanks; Out: d0, Z set if none (d1 =
+; its digits)
+.num:	cmp.b	#' ',(a0)
+	bne.s	.d
+	addq.l	#1,a0
+	bra.s	.num
+.d:	jsr	ParseDec
+	tst.l	d1
+	rts
+
+;--------------------------------------------------------------------
 ; OpenLog - the event log of LOG= (tests), if given
 ;--------------------------------------------------------------------
 OpenLog:
 	move.l	d2,-(sp)
+	tst.l	g_LogFH(a4)		; (a restart: still open)
+	bne.s	.x
 	move.l	g_ArgArray+ARG_LOG(a4),d1
 	beq.s	.x
 	move.l	#MODE_NEWFILE,d2
@@ -251,7 +367,13 @@ LoadSettings:
 	bsr	GetEnvS
 	bgt.s	.ps
 	clr.b	g_PubScreen(a4)
-.ps:	lea	VarHome(pc),a0		; Velox/Home: the home page
+.ps:	lea	VarScrMode(pc),a0	; Velox/ScreenMode: its own screen
+	lea	g_VarBuf(a4),a1
+	bsr	GetEnvS
+	ble.s	.nsm
+	lea	g_VarBuf(a4),a0
+	bsr	SetScreenMode
+.nsm:	lea	VarHome(pc),a0		; Velox/Home: the home page
 	lea	g_HomeUrl(a4),a1
 	bsr	GetEnv
 	bgt.s	.home
@@ -342,6 +464,7 @@ VarNoImg:	dc.b	"Velox/NoImages",0
 VarDither:	dc.b	"Velox/Dithering",0
 VarHome:	dc.b	"Velox/Home",0
 VarPubScr:	dc.b	"Velox/PubScreen",0
+VarScrMode:	dc.b	"Velox/ScreenMode",0
 VarLang:	dc.b	"Velox/Language",0
 SRam:		dc.b	"RAM:",0
 	even

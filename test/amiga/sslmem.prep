@@ -1,0 +1,38 @@
+#!/bin/sh
+# sslmem: the ARexx script that browses (in VELOX:t), and the script
+# that ends the other program (hold) halfway
+cat > "$1/sslmem.rexx" <<'REXX'
+/* sslmem.script: pages kept, https without the memory, then with it */
+OPTIONS RESULTS
+CALL ADDLIB('rexxsupport.library', 0, -30, 0)
+ADDRESS 'VELOX'
+DO i = 1 TO 2
+  'OPEN http://127.0.0.1:8080/big.html?'i
+  CALL Idle
+  'GETTITLE'
+  SAY 'page' i RESULT
+END
+'OPEN https://127.0.0.1:8443/second.html'
+CALL Idle
+'GETTITLE'
+SAY 'https1' RESULT
+ADDRESS COMMAND 'Execute VELOX:t/sslmem.free'
+'OPEN https://127.0.0.1:8443/second.html?2'
+CALL Idle
+'GETTITLE'
+SAY 'https2' RESULT
+'QUIT'
+SAY 'done'
+EXIT
+
+Idle:
+  CALL DELAY 25
+  DO 480
+    'GETSTATUS'
+    IF RESULT = 'IDLE' THEN RETURN
+    CALL DELAY 25
+  END
+  SAY 'timeout'
+  RETURN
+REXX
+printf 'Break $hpid C\nWait 2\n' > "$1/sslmem.free"

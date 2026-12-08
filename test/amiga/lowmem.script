@@ -1,0 +1,18 @@
+; lowmem: with little fast memory left (eatmem), pages with photos
+; and a big one load one after another, and Back works: kept pages
+; give their memory up, and Velox's memory does not go to chip memory
+Echo >VELOX:r/lowmem.txt "lowmem"
+Run >NIL: SYS:System/RexxMast
+Echo >>VELOX:r/lowmem.txt "chip_before " NOLINE
+Avail >>VELOX:r/lowmem.txt CHIP
+Run >NIL: VELOX:eatmem 2500
+Wait 2
+Status >ENV:epid COMMAND=VELOX:eatmem
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/lowmem.log
+SYS:Rexxc/WaitForPort VELOX
+Wait 4
+SYS:Rexxc/RX VELOX:t/lowmem.rexx >>VELOX:r/lowmem.txt
+Wait 3
+Break $epid C
+Delete >NIL: ENV:epid
+Echo >>VELOX:r/lowmem.txt "done"

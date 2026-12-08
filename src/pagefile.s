@@ -590,6 +590,16 @@ PfBuild:
 	move.l	d4,d0
 	add.l	d6,d0
 	add.l	g_PfSize(a4),d0		; all
+	move.l	d0,-(sp)		; only with memory to spare: a page
+	move.l	g_MemFast(a4),d1	; file is not worth what pages need
+	or.l	#MEMF_LARGEST,d1	; (it is as big as the page, and the
+	EXEC	AvailMem		;  page is there; kept ones stay)
+	move.l	(sp)+,d1
+	sub.l	#KEEP_FREE,d0
+	bcs.s	.nomem
+	cmp.l	d1,d0
+	blo.s	.nomem
+	move.l	d1,d0
 	moveq	#MEMF_ANY,d1
 	EXEC	AllocVec
 	move.l	d0,d7

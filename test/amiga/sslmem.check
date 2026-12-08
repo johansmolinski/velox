@@ -1,0 +1,17 @@
+#!/bin/sh
+# checks for sslmem.script: the first https page says AmiSSL could not
+# be loaded (ERR_SSLMEM, 18), after one more try with the kept pages'
+# memory; the second, with the memory back, comes
+d=$(dirname "$1"); fail=0; log="$d/sslmem.log"
+cat "$1"
+grep '^amisslretry\|^kept\|^dropped\|^error' "$log"
+for i in 1 2; do
+	grep -q "^page $i Big page\$" "$1" || { echo "page $i did not come"; fail=1; }
+done
+grep -q '^https1 Error$' "$1" && grep -q '^error 18$' "$log" ||
+	{ echo "no 'AmiSSL 6 could not be loaded' error page"; fail=1; }
+grep -q '^amisslretry [1-9]' "$log" || { echo "the kept pages did not give way"; fail=1; }
+grep -q '^https2 Second page$' "$1" || { echo "the https page did not come with the memory back"; fail=1; }
+grep -q '^timeout' "$1" && { echo "a page never ended loading"; fail=1; }
+grep -q '^done' "$1" || { echo "the script did not end"; fail=1; }
+exit $fail

@@ -1,0 +1,19 @@
+; sslmem: another program (hold) leaves too little memory for AmiSSL 6
+; (its code is one piece of 3.7 MB): an https page says so, after the
+; pages kept for Back gave their memory up for one more try.  When that
+; program ends, the next https page works.
+Echo >VELOX:r/sslmem.txt "sslmem"
+Run >NIL: SYS:System/RexxMast
+Copy VELOX:eatmem TO VELOX:t/hold QUIET
+Avail >NIL: FLUSH			; (AmiSSL 6 not left in memory by
+					;  earlier tests)
+Run >NIL: VELOX:t/hold 3000
+Wait 2
+Status >ENV:hpid COMMAND=VELOX:t/hold
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/sslmem.log
+SYS:Rexxc/WaitForPort VELOX
+Wait 4
+SYS:Rexxc/RX VELOX:t/sslmem.rexx >>VELOX:r/sslmem.txt
+Wait 3
+Delete >NIL: ENV:hpid
+Echo >>VELOX:r/sslmem.txt "done"

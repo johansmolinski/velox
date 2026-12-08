@@ -32,7 +32,7 @@ VTEST   := build/vtest
 
 .PHONY: aminet all clean size test dist lint release
 
-all: $(TARGET) build/wbrun build/mouse build/deployed
+all: $(TARGET) build/wbrun build/mouse build/eatmem build/deployed
 
 # DEPLOY=HOST:DIR: each new build/velox is copied there (scp), e.g. to
 # a host that serves it by FTP for a real Amiga to fetch.  Set it in
@@ -76,6 +76,11 @@ build/wbrun: test/wbrun.s | build
 build/mouse: test/mouse.s | build
 	$(VASM) $(ASFLAGS) -o build/mouse.o $<
 	$(VLINK) $(LDFLAGS) -o $@ build/mouse.o
+
+# eatmem: takes fast memory away (the 'lowmem' emulator test)
+build/eatmem: test/eatmem.s | build
+	$(VASM) $(ASFLAGS) -o build/eatmem.o $<
+	$(VLINK) $(LDFLAGS) -o $@ build/eatmem.o
 
 build/vtest.o: test/vtest.s $(INCS) | build
 	$(VASM) $(ASFLAGS) -o $@ $<

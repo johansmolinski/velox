@@ -394,10 +394,16 @@ loads, or at the latest when a newer page pushes it out of memory
 
 Only complete pages are kept, not error pages, and not a page replaced
 by itself (Reload, a newer version of a cached copy). At most
-`Velox/KeepPages` (default 4) are kept, and only while 384 KB stay
-free; the kept page farthest from the current entry goes first, also
-when a page allocation or an image's chip memory would fail otherwise.
-Like other browsers, Back does not check the server; Reload does.
+`Velox/KeepPages` (default 4) are kept, and only while 1 MB of fast
+memory stays free; the kept page farthest from the current entry goes
+first, also when any allocation of Velox's task (`Alloc`, the page's
+arena, `MemVec`), an image's chip memory or the room for an image to be
+decoded (`DecRoom`: the decoder's process cannot free kept pages
+itself) would fail otherwise. With fast memory, Velox's memory comes
+from it: chip memory is used only when no kept page is left to free,
+and only while `CHIP_RESERVE` (200 KB) of it stays free for the screen,
+the bitmaps and other programs (mem.s). Like other browsers, Back does
+not check the server; Reload does.
 
 ### Tabs
 
@@ -772,8 +778,16 @@ with `WritePixelArray`, with no colour cube and no dithering.
   handshake 6.2 s (mostly the X25519 key exchange and checking the
   certificate), a resumed one 3.1 s, and data goes at 28 KB/s with
   ChaCha20-Poly1305 (13 KB/s with AES-256-GCM). What Velox does about it:
-  - the SSL context is made by the TLS process as soon as the network
-    is first used (`TlsPrepare`), so the window never waits for it and
+  - AmiSSL is opened as soon as the network is first used
+    (`TlsPrepare`). Its code is one hunk of 3.7 MB: if no free block
+    is that large, an https page drops the pages kept for Back and
+    tries once more, then says that AmiSSL 6 could not be loaded
+    (`ERR_SSLMEM`, when its library is there), and the next https page
+    tries again (another program using AmiSSL 5 may have ended).
+    An `amisslmaster.library` older than AmiSSL 6 (AmiSSL 5 installed
+    after it) has its own message (`ERR_OLDSSL`);
+  - the SSL context is made by the TLS process as soon as AmiSSL is
+    opened, so the window never waits for it and
     it is usually ready by the first https page; the process then does
     all the crypto, so the window answers during handshakes and
     downloads (it only takes longer);

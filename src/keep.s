@@ -191,8 +191,8 @@ PageKeep:
 	bsr	KeepEvict
 	bne.s	.n
 	bra	.no
-.mem:	move.l	#MEMF_ANY,d1		; memory left after it?
-	EXEC	AvailMem
+.mem:	move.l	g_MemFast(a4),d1	; memory left after it? (fast
+	EXEC	AvailMem		;  memory, if there is)
 	cmp.l	#KEEP_FREE,d0
 	bhs.s	.alloc
 	bsr	KeepEvict

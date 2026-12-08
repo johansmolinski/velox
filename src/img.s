@@ -42,7 +42,7 @@ bmh_Height		equ	2
 	xdef	ImgSrc
 	xdef	ImgListFree,ImagesAgain,ImagesLazy,ImgIsLazy,ImgNoteBasis
 	xref	DomAddAttr,AtLayW,UrlHash
-	xref	KeepEvict,DcPeek,CrashHere,CrashBye
+	xref	MemRoom,PicFormat,DcPeek,CrashHere,CrashBye
 	xref	PageAlloc,DomGetAttr,UrlResolve,HttpGetCached,ParseDec,BufFree
 	xref	GuiProgSet,GuiBgCame
 	xref	G,BusyEvents,PicInfo,PicDecode,PicFree,PalInit,PicToBitMap,PicAlloc,BufAppend,BufClear,GuiStatus,GuiRelayout,GuiRefresh,GuiPageWidth,GuiPaintImage
@@ -53,7 +53,6 @@ bmh_Height		equ	2
 
 MAX_IMAGES	equ	32767		; <img>s a page (PfWalk counts with dbf)
 MAX_IMAGE	equ	2*1024*1024	; bytes of an image file for a datatype
-CHIP_RESERVE	equ	200*1024	; keep this much chip memory free
 RELAYOUT_EVERY	equ	4
 MY_BMF_CLEAR	equ	1
 
@@ -191,19 +190,8 @@ ChipFor:
 	lsl.l	#3,d0			; up to 8 planes
 	add.l	#CHIP_RESERVE,d0
 ChipRoom:
-	move.l	d2,-(sp)
-	move.l	d0,d2
-.l:	move.l	#MEMF_CHIP|MEMF_LARGEST,d1
-	EXEC	AvailMem
-	cmp.l	d2,d0
-	bhs.s	.y
-	jsr	KeepEvict
-	bne.s	.l
-	moveq	#0,d0
-	bra.s	.x
-.y:	moveq	#1,d0
-.x:	movem.l	(sp)+,d2
-	rts
+	moveq	#MEMF_CHIP,d1
+	jmp	MemRoom
 
 ;--------------------------------------------------------------------
 ; ImagesStop - load no more images of this page (Esc)
@@ -1449,6 +1437,45 @@ DecodeWork:
 	rts
 
 ;--------------------------------------------------------------------
+; DecRoom - (DecodeOwn) memory for the decoded pixels (4 bytes each,
+; and 64 KB more): pages kept for Back give theirs up for it, as the
+; decoder's process cannot make room itself.  A JPEG is decoded at
+; 1/2, 1/4 or 1/8 if that is still as wide as wanted (g_DecWant).
+; In:  d2/d3 = the natural size
+;--------------------------------------------------------------------
+DecRoom:
+	movem.l	d2-d3,-(sp)
+	tst.l	g_DcImg(a4)		; (its pixels from the disk cache)
+	bne.s	.x
+	move.l	g_Resp+r_Body+buf_Data(a4),a0
+	move.l	g_Resp+r_Body+buf_Len(a4),d0
+	jsr	PicFormat
+	cmp.l	#PF_JPEG,d0
+	bne.s	.n
+	move.l	g_DecWant(a4),d1
+	beq.s	.n
+	moveq	#3-1,d0
+.h:	move.l	d2,d1
+	lsr.l	#1,d1
+	cmp.l	g_DecWant(a4),d1
+	blo.s	.n
+	move.l	d1,d2
+	lsr.l	#1,d3
+	dbf	d0,.h
+.n:	cmp.l	#PIC_MAXSIDE,d2		; (larger: not decoded)
+	bhi.s	.x
+	cmp.l	#PIC_MAXSIDE,d3
+	bhi.s	.x
+	mulu.l	d3,d2
+	lsl.l	#2,d2
+	add.l	#65536,d2
+	move.l	d2,d0
+	move.l	g_MemFast(a4),d1
+	jsr	MemRoom
+.x:	movem.l	(sp)+,d2-d3
+	rts
+
+;--------------------------------------------------------------------
 ; DecodeOwn - make the image of <img> a5 from the body (g_Resp) with
 ; Velox's decoders
 ; In:  d0/d1 = its natural size (PicInfo)
@@ -1473,6 +1500,7 @@ DecodeOwn:
 	bls.s	.ww
 	move.l	d0,d1
 .ww:	move.l	d1,g_DecWant(a4)
+	bsr	DecRoom
 	bsr	Ticks			; (the time it takes: logged for tests)
 	move.l	d0,g_DecT0(a4)
 	move.l	g_DcOn(a4),g_PbmKeep(a4)	; (the pixels: for the disk cache)

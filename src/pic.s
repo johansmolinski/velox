@@ -12,12 +12,12 @@
 
 	include	"velox.i"
 
-	xdef	PicInfo,PicDecode,PicFree,PicAlloc,PicFreeMem,PicNew
+	xdef	PicFormat,PicInfo,PicDecode,PicFree,PicAlloc,PicFreeMem,PicNew
 	IFD	PROFILE
 	xref	ProfRead
 	ENDC
 	xref	GifInfo,GifDecode,PngInfo,PngDecode,JpegInfo,JpegDecode,WebpInfo,WebpDecode
-	xref	SvgIs,SvgInfo,SvgDecode,IcoIs,IcoInfo,IcoDecode
+	xref	SvgIs,SvgInfo,SvgDecode,IcoIs,IcoInfo,IcoDecode,MemVec
 
 	section	code,code
 
@@ -76,12 +76,6 @@ NoDecode:
 
 ; PicFormat - In: a0 = data, d0 = length
 ; Out: d0 = PF_GIF, PF_PNG, PF_JPEG, PF_WEBP, PF_SVG, PF_ICO or 0 (CCR set)
-PF_GIF	equ	1
-PF_PNG	equ	2
-PF_JPEG	equ	3
-PF_WEBP	equ	4
-PF_SVG	equ	5
-PF_ICO	equ	6
 PicFormat:
 	cmp.l	#16,d0
 	blo.s	.svg
@@ -141,8 +135,8 @@ PicNew:
 	cmp.l	#PIC_MAXPIX,d0
 	bhi.s	.no
 	lsl.l	#2,d0
-	move.l	#MEMF_ANY|MEMF_CLEAR,d1
-	EXEC	AllocVec
+	move.l	#MEMF_CLEAR,d1
+	jsr	MemVec
 	move.l	d0,g_PicData(a4)
 	rts
 .no:	clr.l	g_PicW(a4)
@@ -166,10 +160,8 @@ PicFree:
 ; In:  d0 = size; Out: d0 = memory (cleared) or 0 (CCR set)
 ;--------------------------------------------------------------------
 PicAlloc:
-	move.l	#MEMF_ANY|MEMF_CLEAR,d1
-	EXEC	AllocVec
-	tst.l	d0
-	rts
+	move.l	#MEMF_CLEAR,d1
+	jmp	MemVec
 
 ;--------------------------------------------------------------------
 ; PicFreeMem - free PicAlloc memory

@@ -1,0 +1,29 @@
+#!/bin/sh
+# checks for lowmem.script: with 2.5 MB of fast memory left, every page
+# came, with all its images, and Back too; kept pages gave their memory
+# up; Velox's memory stayed out of chip memory (before mem.s kept it in
+# fast memory, page memory took 1.3 MB of chip here)
+d=$(dirname "$1"); fail=0; log="$d/lowmem.log"
+cat "$1"
+for i in 1 3 5 7; do
+	grep -q "^page $i Big page\$" "$1" || { echo "page $i did not come"; fail=1; }
+	grep -q "^page $((i + 1)) Low memory\$" "$1" || { echo "page $((i + 1)) did not come"; fail=1; }
+done
+grep -q '^back 1 http://127.0.0.1:8080/big.html?4$' "$1" &&
+grep -q '^back 2 http://127.0.0.1:8080/lowmem.html?3$' "$1" &&
+grep -q '^back 3 http://127.0.0.1:8080/big.html?3$' "$1" || { echo "Back"; fail=1; }
+grep -q '^timeout' "$1" && { echo "a page never ended loading"; fail=1; }
+grep -q '^done' "$1" || { echo "the script did not end"; fail=1; }
+n=$(grep -c '^images 4$' "$log")
+echo "pages with all 4 images: $n"
+[ "$n" -ge 4 ] || { echo "images missing"; fail=1; }
+grep '^images [123]$' "$log" && { echo "images missing"; fail=1; }
+dropped=$(grep -c '^dropped' "$log")
+echo "kept pages dropped: $dropped"
+[ "$dropped" -ge 1 ] || { echo "no kept page gave way (the test needs less memory)"; fail=1; }
+before=$(sed -n 's/^chip_before *//p' "$1" | tr -dc 0-9)
+after=$(awk '$1 == "chip" { print $2 }' "$d/lowmem.avail" 2>/dev/null)
+echo "chip memory: free before=$before, at the end=$after"
+[ -n "$before" ] && [ -n "$after" ] && [ $((before - after)) -le 524288 ] ||
+	{ echo "Velox took more than 512 KB of chip memory"; fail=1; }
+exit $fail

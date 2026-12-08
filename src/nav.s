@@ -921,6 +921,7 @@ LogGo:		dc.b	"go",0
 LogStop:	dc.b	"stopped",0
 MsgStopped:	dc.b	"Stopped",0
 LogPage:	dc.b	"page",0
+LogErr:		dc.b	"error",0
 LogTitle:	dc.b	"title",0
 LogTop:		dc.b	"top",0
 MsgLoading:	dc.b	"Loading ",0
@@ -1170,6 +1171,10 @@ GenEnd:
 
 ; ErrorPage - page explaining g_Error for g_NavUrl
 ErrorPage:
+	lea	LogErr(pc),a0		; (for tests: which error)
+	suba.l	a1,a1
+	move.l	g_Error(a4),d0
+	jsr	LogEvent
 	bsr	GenStart
 	lea	PgErr1(pc),a1
 	bsr	Gen

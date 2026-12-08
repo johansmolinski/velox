@@ -19,7 +19,7 @@
 
 	xdef	DcInit,DcLoad,DcStore,DcFresh,DcLoadImg,DcStoreImg,DcImgFree,DcCond,DcHash
 	xdef	DcPathOf,DcAdded,DcPeek,DcNow,DcTouch
-	xref	StrCopyN,StrLen,StrIPrefix,BufClear,BufReserve,ParseDec,TaskPoll
+	xref	StrCopyN,StrLen,StrIPrefix,BufClear,BufReserve,ParseDec,TaskPoll,MemVec
 
 DC_MAGIC	equ	'VXC1'
 DC_DEFKB	equ	16384
@@ -676,8 +676,8 @@ DcLoadImg:
 	move.l	g_DcHdr+dh_Len(a4),d0
 	add.l	g_DcHdr+dh_Mask(a4),d0
 	beq.s	.bad
-	move.l	#MEMF_ANY,d1
-	EXEC	AllocVec
+	moveq	#MEMF_ANY,d1
+	jsr	MemVec
 	move.l	d0,g_DcImg(a4)
 	beq.s	.bad
 	move.l	d4,d1

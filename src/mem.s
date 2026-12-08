@@ -4,10 +4,15 @@
 ; Alloc/Free use the application pool (exec v39 pools).  Every block
 ; remembers its size, so Free needs only the pointer.  Memory is cleared.
 ;
+; With fast memory, Velox's memory comes from it: when there is none
+; left, pages kept for Back give theirs up (KeepEvict), and only then is
+; chip memory used, and only while CHIP_RESERVE of it stays free (the
+; screen, the images' bitmaps and other programs need it).
+;
 
 	include	"velox.i"
 
-	xdef	MemInit,MemExit,Alloc,Free,PageNew,PageFree,PageAlloc,ArenaFree,ArenaBlock,ArenaBlockRaw
+	xdef	MemInit,MemExit,Alloc,Free,MemVec,MemRoom,PageNew,PageFree,PageAlloc,ArenaFree,ArenaBlock,ArenaBlockRaw
 	xdef	BufReserve,BufAppend,BufAppendByte,BufAppendStr,BufClear,BufFree
 	xref	FramesFree,EdForget
 	xref	PageLeave,KeepEvict
@@ -20,7 +25,16 @@
 ;--------------------------------------------------------------------
 MemInit:
 	move.l	d2,-(sp)
-	move.l	#MEMF_ANY|MEMF_CLEAR,d0
+	suba.l	a1,a1
+	EXEC	FindTask
+	move.l	d0,g_MainTask(a4)
+	move.l	#MEMF_FAST|MEMF_TOTAL,d1	; fast memory?
+	EXEC	AvailMem
+	tst.l	d0
+	beq.s	.nf
+	moveq	#MEMF_FAST,d0
+.nf:	move.l	d0,g_MemFast(a4)
+	or.l	#MEMF_CLEAR,d0
 	move.l	#16384,d1		; puddle size
 	move.l	#4096,d2		; larger blocks get their own puddle
 	EXEC	CreatePool
@@ -42,23 +56,32 @@ MemExit:
 .x:	rts
 
 ;--------------------------------------------------------------------
-; Alloc - allocate cleared memory
+; Alloc - allocate cleared memory: from the pool, or else (no fast
+; memory left, nothing kept to free) a block of its own (MemVec), its
+; size marked with bit 31
 ; In:  d0 = size
 ; Out: d0 = pointer or 0 (g_Error = ERR_NOMEM)
 ;--------------------------------------------------------------------
 Alloc:
 	addq.l	#4,d0
 	move.l	d0,-(sp)
+.a:	move.l	(sp),d0
 	move.l	g_AppPool(a4),a0
 	EXEC	AllocPooled
-	movem.l	(sp)+,d1
 	tst.l	d0
+	bne.s	.ok
+	bsr.s	MemEvict		; pages kept for Back give way
+	bne.s	.a
+	move.l	(sp),d0
+	move.l	#MEMF_CLEAR,d1
+	bsr.s	MemVec
 	beq.s	.fail
-	move.l	d0,a0
-	move.l	d1,(a0)+
+	bset	#7,(sp)
+.ok:	move.l	d0,a0
+	move.l	(sp)+,(a0)+
 	move.l	a0,d0
 	rts
-.fail:
+.fail:	addq.l	#4,sp
 	SETERR	ERR_NOMEM
 	moveq	#0,d0
 	rts
@@ -71,9 +94,83 @@ Free:
 	move.l	a1,d0
 	beq.s	.x
 	move.l	-(a1),d0
+	bmi.s	.vec
 	move.l	g_AppPool(a4),a0
 	EXEC	FreePooled
 .x:	rts
+.vec:	EXEC	FreeVec
+	rts
+
+;--------------------------------------------------------------------
+; MemEvict - (Velox's task only: not the decoder or TLS process) free
+; the page kept for Back farthest from the current entry
+; Out: d0 = 1 if there was one (CCR set)
+;--------------------------------------------------------------------
+MemEvict:
+	suba.l	a1,a1
+	EXEC	FindTask
+	cmp.l	g_MainTask(a4),d0
+	bne.s	.no
+	jmp	KeepEvict
+.no:	moveq	#0,d0
+	rts
+
+;--------------------------------------------------------------------
+; MemVec - AllocVec, fast memory first (see above; any task may call
+; it, only Velox's frees kept pages for it)
+; In:  d0 = size, d1 = MEMF_ANY or MEMF_CLEAR
+; Out: d0 = memory or 0 (CCR set)
+;--------------------------------------------------------------------
+MemVec:
+	movem.l	d2-d3,-(sp)
+	move.l	d0,d2
+	move.l	d1,d3
+	tst.l	g_MemFast(a4)
+	beq.s	.any			; (no fast memory: any)
+.f:	move.l	d2,d0
+	move.l	d3,d1
+	or.l	#MEMF_FAST,d1
+	EXEC	AllocVec
+	tst.l	d0
+	bne.s	.x
+	bsr.s	MemEvict
+	bne.s	.f
+	moveq	#MEMF_CHIP,d1		; chip: if enough stays free (all
+	EXEC	AvailMem		;  of it: one piece of it need not)
+	move.l	d2,d1
+	add.l	#CHIP_RESERVE+8,d1
+	cmp.l	d1,d0
+	blo.s	.no
+.any:	move.l	d2,d0
+	move.l	d3,d1
+	EXEC	AllocVec
+	tst.l	d0
+.x:	movem.l	(sp)+,d2-d3
+	rts
+.no:	moveq	#0,d0
+	bra.s	.x
+
+;--------------------------------------------------------------------
+; MemRoom - (Velox's task) is there a free block of d0 bytes of memory
+; of type d1?  Pages kept for Back give theirs up for it.
+; Out: d0 = 1 if so (CCR set)
+;--------------------------------------------------------------------
+MemRoom:
+	movem.l	d2-d3,-(sp)
+	move.l	d0,d2
+	move.l	d1,d3
+	or.l	#MEMF_LARGEST,d3
+.l:	move.l	d3,d1
+	EXEC	AvailMem
+	cmp.l	d2,d0
+	bhs.s	.y
+	jsr	KeepEvict
+	bne.s	.l
+	moveq	#0,d0
+	bra.s	.x
+.y:	moveq	#1,d0
+.x:	movem.l	(sp)+,d2-d3
+	rts
 
 ;--------------------------------------------------------------------
 ; The page's memory: an arena of blocks (AllocVec, cleared), handed out
@@ -119,7 +216,7 @@ ArenaBlockRaw:
 ArenaAlloc:
 	move.l	d0,-(sp)
 	add.l	#AB_SIZEOF,d0
-	EXEC	AllocVec
+	bsr	MemVec			; (kept pages give way)
 	move.l	(sp)+,d1
 	tst.l	d0
 	beq.s	.x
@@ -193,17 +290,17 @@ PageAlloc:
 	cmp.l	#ARENA_BIG,d2
 	bhs.s	.big
 	move.l	#ARENA_CHUNK,d0		; a new block, used from now on
-	bsr	ArenaBlock
-	beq.s	.evict
+	bsr	ArenaBlock		; (kept pages give way)
+	beq.s	.nomem
 	move.l	d0,a0
 	move.l	a2,ab_Next(a0)
 	move.l	a0,g_PagePool(a4)
-.again:	move.l	d2,d0
+	move.l	d2,d0
 	movem.l	(sp)+,d2/a2
 	bra.s	PageAlloc		; (it fits now)
 .big:	move.l	d2,d0			; a block of its own, after it
 	bsr	ArenaBlock
-	beq.s	.evict
+	beq.s	.nomem
 	move.l	d0,a0
 	move.l	d2,ab_Used(a0)
 	move.l	ab_Next(a2),ab_Next(a0)
@@ -211,9 +308,7 @@ PageAlloc:
 	lea	AB_SIZEOF(a0),a0
 	move.l	a0,d0
 	bra.s	.x
-.evict:	jsr	KeepEvict		; pages kept for Back give way
-	bne.s	.again
-	movem.l	(sp)+,d2/a2
+.nomem:	movem.l	(sp)+,d2/a2
 .fail:	SETERR	ERR_NOMEM
 	moveq	#0,d0			; (Z set again after SETERR)
 	rts

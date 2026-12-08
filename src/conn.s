@@ -25,7 +25,7 @@
 	IFD	PROFILE
 	xref	ProfRead
 	ENDC
-	xref	Alloc,Free,HttpCloseKept,LogEvent,G,TaskWaitSig,GuiBusy,StrCopyN,FtpExit
+	xref	Alloc,Free,HttpCloseKept,LogEvent,KeepEvict,G,TaskWaitSig,GuiBusy,StrCopyN,FtpExit
 
 AmiSSL_SocketBase	equ	TAG_USER+$01
 AmiSSL_ErrNoPtr		equ	TAG_USER+$0b
@@ -128,6 +128,7 @@ ConnOpen:
 	bne.s	.tls
 	tst.l	g_Window(a4)		; (the window: TLS ready by the time
 	beq.s	.plain			;  it is used; not for a CLI fetch)
+	moveq	#0,d0			; (kept pages stay)
 	bsr	TlsPrepare
 	bra.s	.plain
 .tls:	bsr	TlsInit			; AmiSSL needs the socket library
@@ -252,20 +253,34 @@ ConnOpen:
 ; process (TlsChild), which first makes the SSL context: SSL_CTX_new
 ; takes 6.6 s on a stock A1200, and nothing waits for it unless a TLS
 ; connection needs it first (TlsInit)
-; g_SslState: 0 not yet, 2 being made, 1 ready, -1 no AmiSSL
+; g_SslState: 0 not yet, 2 being made, 1 ready, -1 no AmiSSL, -2 its
+; amisslmaster.library older than AmiSSL 6 (AmiSSL 5 installed after it:
+; that master does not know AmiSSL 6), -3 AmiSSL 6's library there but
+; not loaded (it takes about 4 MB: another program's AmiSSL 5 may have
+; that memory).  When it does not load, the pages kept for Back give
+; their memory up, and it is tried once more (if a TLS connection needs
+; it now: d0 = 1).  TlsInit tries again after -3.
+; In:  d0 = 1 to free kept pages for it, if need be
 ;--------------------------------------------------------------------
 TlsPrepare:
 	tst.l	g_SslState(a4)
 	bne	.x			; (done or under way)
 	movem.l	d2/a2,-(sp)
-	moveq	#-1,d0			; until proven otherwise
-	move.l	d0,g_SslState(a4)
+	move.l	d0,a2			; a2 = 1: may try again
+	moveq	#-1,d2			; d2 = the state if it fails
+	move.l	d2,g_SslState(a4)	; (until proven otherwise)
 	lea	MasterName(pc),a1
 	moveq	#5,d0
 	EXEC	OpenLibrary
 	move.l	d0,g_AmiSSLMasterBase(a4)
 	beq.s	.fail
-	lea	g_AmiSSLBase(a4),a0	; OpenAmiSSLTagList(API, tags)
+	move.l	d0,a0
+	cmp.w	#6,LIB_VERSION(a0)
+	bhs.s	.new
+	moveq	#-2,d2
+	bra.s	.fail
+.new:
+.open:	lea	g_AmiSSLBase(a4),a0	; OpenAmiSSLTagList(API, tags)
 	move.l	a0,TlsTagBase+4
 	move.l	g_SocketBase(a4),TlsTagSock+4
 	lea	g_Errno(a4),a0
@@ -277,9 +292,39 @@ TlsPrepare:
 	move.l	g_AmiSSLMasterBase(a4),a6
 	jsr	_LVOOpenAmiSSLTagList(a6)
 	tst.l	d0
-	bne.s	.fail
+	bne.s	.nossl
 	tst.l	g_AmiSSLBase(a4)
+	bne.s	.opened
+.nossl:	move.l	g_AmiSSLBase(a4),d0	; (half opened: closed)
+	beq.s	.nb
+	clr.l	g_AmiSSLBase(a4)
+	move.l	g_AmiSSLMasterBase(a4),a6
+	jsr	_LVOCloseAmiSSL(a6)
+.nb:	lea	SslLibName(pc),a0	; the library there?  (then memory,
+	move.l	a0,d1			;  likely)
+	moveq	#ACCESS_READ,d2
+	DOS	Lock
+	moveq	#-1,d2
+	tst.l	d0
 	beq.s	.fail
+	move.l	d0,d1
+	DOS	UnLock
+	moveq	#-3,d2
+	move.l	a2,d0
+	beq.s	.fail
+	suba.l	a2,a2			; once more, with the memory of the
+	moveq	#0,d2			; pages kept for Back (d2 = how many)
+.ev:	jsr	KeepEvict
+	beq.s	.evd
+	addq.l	#1,d2
+	bra.s	.ev
+.evd:	lea	LogSslRetry(pc),a0	; (for tests)
+	suba.l	a1,a1
+	move.l	d2,d0
+	jsr	LogEvent
+	moveq	#-1,d2
+	bra	.open
+.opened:
 	moveq	#2,d0			; the context: being made
 	move.l	d0,g_SslState(a4)
 	moveq	#-1,d0
@@ -301,8 +346,7 @@ TlsPrepare:
 	bsr	TlsMade
 	bra.s	.xx
 .fail:	bsr	TlsExit
-	moveq	#-1,d0
-	move.l	d0,g_SslState(a4)
+	move.l	d2,g_SslState(a4)
 .xx:	movem.l	(sp)+,d2/a2
 .x:	rts
 
@@ -471,6 +515,10 @@ TwQuit:
 ; Out: d0 = 0 if there is no AmiSSL or it was stopped (g_Error)
 ;--------------------------------------------------------------------
 TlsInit:
+	cmp.l	#-3,g_SslState(a4)	; not loaded before: memory may be
+	bne.s	.p			; there now
+	clr.l	g_SslState(a4)
+.p:	moveq	#1,d0
 	bsr	TlsPrepare
 	move.l	g_SslState(a4),d0
 	cmp.l	#2,d0
@@ -493,7 +541,17 @@ TlsInit:
 	move.l	g_SslState(a4),d0
 .st:	tst.l	d0
 	bgt.s	.ok
+	addq.l	#2,d0
+	beq.s	.old
+	addq.l	#1,d0
+	beq.s	.mem
 	SETERR	ERR_NOAMISSL
+	moveq	#0,d0
+	rts
+.old:	SETERR	ERR_OLDSSL
+	moveq	#0,d0
+	rts
+.mem:	SETERR	ERR_SSLMEM
 	moveq	#0,d0
 	rts
 .ok:	moveq	#1,d0
@@ -581,6 +639,8 @@ TlsGetVar:
 
 AMISSL_API	equ	47		; AMISSL_V41x: AmiSSL 6
 MasterName:	dc.b	"amisslmaster.library",0
+SslLibName:	dc.b	"LIBS:AmiSSL/amissl_v41x.library",0	; (API 47's)
+LogSslRetry:	dc.b	"amisslretry",0
 TlsGroups:	dc.b	"X25519:P-256:P-384",0	; (P-384: servers that take
 						;  nothing else, files.scene.org)
 VarCiphers:	dc.b	"Velox/TlsCiphers",0

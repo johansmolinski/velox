@@ -85,7 +85,9 @@ PROF_SLOTS	equ	23		; profiling: 0-11 images, 12 page shown,
 				; handshake, 21 a CLI fetch, 22 waiting for
 				; the TLS setup
 KEEP_PAGES	equ	4		; pages kept for Back/Forward
-KEEP_FREE	equ	384*1024	; memory left free when keeping one
+KEEP_FREE	equ	1024*1024	; fast memory left free when keeping one
+CHIP_RESERVE	equ	200*1024	; chip memory kept free (the screen,
+					; bitmaps, other programs)
 
 RC_OK		equ	0
 RC_WARN		equ	5
@@ -111,7 +113,9 @@ ERR_FILE	equ	13
 ERR_NOAMISSL	equ	14		; https without AmiSSL 6 or a proxy
 ERR_CERT	equ	15		; certificate not trusted
 ERR_FTP		equ	16		; ftp://: the text in g_FtpMsg
-ERR_COUNT	equ	17
+ERR_OLDSSL	equ	17		; amisslmaster.library older than AmiSSL 6
+ERR_SSLMEM	equ	18		; AmiSSL 6 there, but it did not load
+ERR_COUNT	equ	19
 
 ; ftp.s's buffers (g_FtpMem)
 	RSRESET
@@ -464,6 +468,12 @@ BAND_GAP	equ	6		; unchanged bands painted to join two
 STRIP_H		equ	32
 PIC_MAXSIDE	equ	8192		; images decoded at most this wide/high
 PIC_MAXPIX	equ	2*1024*1024	; ... and this many pixels (8 MB)
+PF_GIF		equ	1		; image formats (PicFormat)
+PF_PNG		equ	2
+PF_JPEG		equ	3
+PF_WEBP		equ	4
+PF_SVG		equ	5
+PF_ICO		equ	6
 DNS_ENTRIES	equ	4		; (a power of two)
 DNS_NAME	equ	60
 DNS_SIZEOF	equ	4+DNS_NAME
@@ -653,6 +663,8 @@ g_FtpMem	rs.l	1		; ... its buffers (fm_, allocated)
 g_WBMsg		rs.l	1		; WBStartup message, 0 when run from CLI
 g_StdOut	rs.l	1		; Output() handle for CLI printing
 g_AppPool	rs.l	1		; memory for the life of the program
+g_MemFast	rs.l	1		; MEMF_FAST if there is fast memory, else 0
+g_MainTask	rs.l	1		; Velox's task (only it frees kept pages)
 g_Window	rs.l	1		; main window
 g_WinSigMask	rs.l	1		; signal mask of the window's UserPort
 g_RDArgs	rs.l	1

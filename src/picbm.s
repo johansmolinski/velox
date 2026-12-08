@@ -28,7 +28,7 @@
 	IFD	PROFILE
 	xref	ProfRead
 	ENDC
-	xref	PicAlloc,PicFreeMem,LogEvent
+	xref	PicAlloc,PicFreeMem,LogEvent,MemVec
 
 DIT_CH		equ	5*4*256		; one channel: 4 rows (and the plain
 					; one), 4 columns (words)
@@ -788,8 +788,8 @@ PicToBitMap:
 	tst.l	g_CgxBase(a4)
 	beq.s	.k1
 	lsl.l	#2,d0
-.k1:	move.l	#MEMF_ANY,d1
-	EXEC	AllocVec
+.k1:	moveq	#MEMF_ANY,d1
+	jsr	MemVec
 	move.l	d0,g_PbmSave(a4)	; (none: not kept)
 .nk:	move.l	g_PbmW(a4),d0		; the mask (freed if not needed)
 	move.l	g_PbmH(a4),d1

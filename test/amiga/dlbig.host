@@ -2,7 +2,8 @@
 """Host side of dlbig.script: 400 MB saved (more than the Amiga's RAM)
 in the background while the tab goes to another page, the requester
 cancelled for an attachment, a download stopped (Stop downloads, not
-Escape), quitting asks while one goes on and deletes its file."""
+Escape), quitting asks while one goes on; a stopped one's file stays
+(the Downloads tab can fetch it again)."""
 import os
 import sys
 import time
@@ -31,7 +32,8 @@ def count(prefix):
 
 def page_is(url):
     """the page shown last is url"""
-    pages = [x for x in lines() if x.startswith("page ")]
+    pages = [x for x in lines() if x.startswith("page ")
+             and "about:downloads" not in x]  # (the Downloads tab)
     if pages[-1].rsplit(" ", 1)[0] != "page " + url:
         raise AssertionError("another page: %r" % pages[-1])
 
@@ -91,7 +93,7 @@ try:
     page_is(U + "second.html")
     step("an attachment: asked for (report.txt); cancelled, the page stays")
     # Escape stops the tab's load, not a download; Stop downloads does,
-    # and the partial file goes
+    # and the partial file stays
     go(U + "huge/1000")
     start("1000")
     n = count("dlprog ")
@@ -104,10 +106,13 @@ try:
     wait_log(log, "dlstopped VELOX:r/1000", timeout=60)
     time.sleep(2)
     page_is(U + "second.html")
-    if os.path.exists(os.path.join(r, "1000")):
-        raise AssertionError("the stopped download's file is still there")
-    step("not stopped by Escape; Stop downloads: the file deleted, the page stays")
-    # quitting while one goes on: asked; Cancel goes on, Quit deletes it
+    p = os.path.join(r, "1000")
+    if not os.path.exists(p) or os.path.getsize(p) == 0:
+        raise AssertionError("the stopped download's file is not kept")
+    os.remove(p)
+    step("not stopped by Escape; Stop downloads: the file kept, the page stays")
+    # quitting while one goes on: asked; Cancel goes on, Quit stops it
+    # (its file kept)
     go(U + "huge/2000")
     start("2000")
     a.key("ctrl+q")
@@ -125,9 +130,11 @@ try:
     a.key("lamiga+v")           # Quit
     wait_log(log, "dlstopped VELOX:r/2000", timeout=60)
     time.sleep(3)
-    if os.path.exists(os.path.join(r, "2000")):
-        raise AssertionError("the file of the download quit is still there")
-    step("quitting asked; cancelled it goes on, quit its file deleted")
+    p = os.path.join(r, "2000")
+    if not os.path.exists(p) or os.path.getsize(p) == 0:
+        raise AssertionError("the file of the download quit is not kept")
+    os.remove(p)
+    step("quitting asked; cancelled it goes on, quit its file kept")
     step("ok")
 except Exception as e:
     step("FAIL " + repr(e))

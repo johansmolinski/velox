@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Host side of dlresume.script (see there)."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "dlresume.log")
+log2 = os.path.join(r, "dlresume2.log")
+out = open(os.path.join(r, "dlresume.driver"), "w")
+U = "http://127.0.0.1:8080/dl/"
+DLS = "614 31"                  # the Dls button (Workbench, the window as tests have it)
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def lines(path):
+    return open(path, "rb").read().decode("latin-1").splitlines()
+
+
+def count(path, prefix):
+    return len([x for x in lines(path) if x.startswith(prefix)])
+
+
+def act(a, path, verb):
+    """Tab until the link about:dl?VERB... has the focus (the log says),
+    then Return"""
+    for _ in range(12):
+        n = len([x for x in lines(path) if x.startswith("focus ")])
+        a.key("Tab")
+        end = time.time() + 5   # (this Tab's focus, not one before)
+        while time.time() < end:
+            f = [x for x in lines(path) if x.startswith("focus ")]
+            if len(f) > n:
+                break
+            time.sleep(0.2)
+        if len(f) > n and f[-1].startswith("focus about:dl?" + verb):
+            a.key("Return")
+            return
+    raise AssertionError("no link about:dl?" + verb)
+
+
+
+def download(a, url):
+    """from the first tab: url typed; then the Downloads tab shown"""
+    a.key("amiga+,")
+    time.sleep(1)
+    a.key("ctrl+l")
+    a.key("amiga+x")
+    a.type(url)
+    a.key("Return")
+    name = url.split("/")[-1].split("?")[0]
+    wait_log(log, "dlbg VELOX:r/" + name, timeout=60)
+    time.sleep(1)
+    a.key("amiga+.")
+    time.sleep(1)
+
+
+def some(path):
+    """some progress (four more steps)"""
+    n = count(path, "dlprog ")
+    wait_log(path, "dlprog ", n + 4, timeout=60)
+
+
+try:
+    a = Amiga()
+    wait_log(log, "title Second page", timeout=60)
+    # A: stopped, resumed
+    a.key("ctrl+l")
+    a.key("amiga+x")
+    a.type(U + "two.bin?kb=1024&rate=40")
+    a.key("Return")
+    wait_log(log, "dlbg VELOX:r/two.bin", timeout=60)
+    wait_log(log, "page about:downloads", timeout=60)
+    a.key("amiga+.")
+    wait_log(log, "tab 1", timeout=30)
+    some(log)
+    act(a, log, "stop=")
+    wait_log(log, "dlitem VELOX:r/two.bin 2", timeout=30)
+    time.sleep(1)
+    act(a, log, "resume=")
+    wait_log(log, "dlresume VELOX:r/two.bin", timeout=30)
+    n = [x for x in lines(log) if x.startswith("dlresume VELOX:r/two.bin")][-1].split()[-1]
+    if n == "0":
+        raise AssertionError("resumed from 0")
+    wait_log(log, "dlitem VELOX:r/two.bin 3", timeout=120)
+    step("stopped, resumed from %s bytes, done" % n)
+    # B: the file changed: from its start
+    download(a, U + "three.bin?kb=512&rate=40&changes")
+    some(log)
+    act(a, log, "stop=")
+    wait_log(log, "dlitem VELOX:r/three.bin 2", timeout=30)
+    time.sleep(1)
+    act(a, log, "resume=")
+    wait_log(log, "dlfromstart VELOX:r/three.bin", timeout=30)
+    wait_log(log, "dlitem VELOX:r/three.bin 3", timeout=120)
+    step("a file that changed: from its start, done")
+    # C: quit while it comes; resumed in the next run
+    download(a, U + "four.bin?kb=1024&rate=40")
+    some(log)
+    a.key("ctrl+q")
+    wait_log(log, "quitask", timeout=30)
+    time.sleep(1)
+    a.key("lamiga+v")           # Quit
+    time.sleep(4)
+    open(os.path.join(r, "dlresume.end1"), "w").close()
+    wait_log(log2, "title Second page", timeout=60)
+    with open(os.path.join(r, "dlresume.go2"), "w") as f:
+        f.write("VELOX:mouse %s DOWN\nVELOX:mouse %s UP\n" % (DLS, DLS))
+    wait_log(log2, "dlitem VELOX:r/four.bin 2", timeout=60)
+    time.sleep(1)
+    act(a, log2, "resume=")
+    wait_log(log2, "dlresume VELOX:r/four.bin", timeout=30)
+    wait_log(log2, "dlitem VELOX:r/four.bin 3", timeout=120)
+    step("quit while it came: resumed in the next run, done")
+    a.key("ctrl+q")
+    time.sleep(3)
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        for _ in range(2):
+            Amiga().key("ctrl+q")
+            time.sleep(2)
+            Amiga().key("lamiga+v")
+            time.sleep(2)
+    except Exception:
+        pass
+open(os.path.join(r, "dlresume.end1"), "w").close()
+open(os.path.join(r, "dlresume.end2"), "w").close()

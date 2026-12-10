@@ -100,6 +100,7 @@ UA = {
     "sub": ("inline", "smaller"), "sup": ("inline", "smaller"),
     "img": ("iblock",), "input": ("iblock",), "select": ("iblock",),
     "textarea": ("iblock",), "button": ("iblock",), "iframe": ("iblock",),
+    "progress": ("iblock",),
 }
 
 

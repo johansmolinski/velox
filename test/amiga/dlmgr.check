@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""checks for dlmgr.script: the driver's steps; the file is all of it;
+the list file after the first run (done, 1 MB) and after the second
+(empty); the server was asked twice (the first time, Restart)"""
+import os
+import sys
+
+r = sys.argv[1]
+d = os.path.dirname(r)
+drv = open(os.path.join(d, "dlmgr.driver")).read()
+print("".join("driver: " + l + "\n" for l in drv.splitlines()), end="")
+fail = "ok" not in drv.splitlines()
+txt = open(r, encoding="latin-1").read()
+print(txt, end="")
+block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
+p = os.path.join(d, "one.bin")
+data = open(p, "rb").read() if os.path.exists(p) else b""
+if data != (block * 17)[:1 << 20]:
+    print("one.bin: %d bytes, not the file" % len(data))
+    fail = True
+after1 = txt.split("after1 ", 1)[1].split("after2 ", 1)[0] if "after1 " in txt else ""
+recs1 = [l for l in after1.splitlines() if l[:1].isdigit()]
+if len(recs1) != 1 or not recs1[0].startswith("3 1048576 1048577 ") or "VELOX:r/one.bin" not in recs1[0]:
+    print("after the first run:", recs1)
+    fail = True
+after2 = txt.split("after2 ", 1)[1] if "after2 " in txt else ""
+if [l for l in after2.splitlines() if l[:1].isdigit()]:
+    print("after Remove: records left")
+    fail = True
+srv = [l for l in open(os.path.join(d, "..", "server.log"), encoding="latin-1")
+       if "DL /dl/one.bin" in l]
+print("".join("server: " + l for l in srv), end="")
+if len(srv) != 2:
+    print("asked %d times, not 2" % len(srv))
+    fail = True
+sys.exit(1 if fail else 0)

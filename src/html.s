@@ -19,6 +19,7 @@
 	include	"velox.i"
 
 	xdef	AttrNames,AttrNamesEnd	; (pagefile.s: attributes point there)
+	xdef	AtMax,AtLabel,AtDl
 	xdef	AtSrc,AtWidth,AtHeight,AtLayW
 	xdef	AtHref,AtAlt,AtName,AtValue,AtId,AtClass,AtStyle,AtColspan
 	xdef	AtRowspan,AtAlign,AtSize,AtColor,AtBgcolor,AtFace,AtBorder,AtRel
@@ -1119,7 +1120,8 @@ AtRel:	dc.b	"rel",0
 	dc.b	"http-equiv",0,"charset",0,"lang",0
 AtStart:	dc.b	"start",0
 	dc.b	"for",0
-	dc.b	"placeholder",0,"multiple",0,"readonly",0,"label",0
+	dc.b	"placeholder",0,"multiple",0,"readonly",0
+AtLabel:	dc.b	"label",0
 AtHidden:	dc.b	"hidden",0
 AtCellpadding:	dc.b	"cellpadding",0
 AtCellspacing:	dc.b	"cellspacing",0
@@ -1133,6 +1135,8 @@ AtNowrap:	dc.b	"nowrap",0
 	dc.b	"aria-label",0,"aria-hidden",0,"data-src",0,"srcset",0
 	dc.b	"loading",0,"enctype",0,"accept-charset",0,"autocomplete",0
 AtLayW:	dc.b	1,"layw",0		; (not from pages: ImgNoteBasis)
+AtMax:	dc.b	"max",0
+AtDl:	dc.b	"dl",0			; (<progress dl=N>: Velox's downloads page)
 	dc.b	0
 AttrNamesEnd:
 	even

@@ -1,0 +1,8 @@
+; progress: <progress> bars (test/www/progress.html): filled as far as
+; value/max go, a label on one, and one without a value going to and fro
+; (test/amiga/progress.host: two screenshots, only its rows differ)
+Echo >VELOX:r/progress.txt "progress"
+Echo >VELOX:r/progress.start ""
+VELOX:velox http://127.0.0.1:8080/progress.html LOG=VELOX:r/progress.log
+Echo >>VELOX:r/progress.txt "exit rc=$RC"
+Echo >>VELOX:r/progress.txt "done"

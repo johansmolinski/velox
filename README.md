@@ -71,7 +71,13 @@ A small, fast web browser for classic AmigaOS 3.x, written entirely in
   (`ftp://user:password@host/`), the connection kept for the next page
 - A memory cache: Back and Forward, style sheets and images do not
   fetch again (Reload does)
-- Downloads of anything that is not a page, with a file requester
+- Downloads of anything that is not a page, straight into the download
+  folder, in the background (up to four at a time), with a Downloads
+  tab (the Dls button): each download's progress bar, Stop, Resume
+  (where the server allows it, also after Velox restarted), Restart,
+  Move... (another drawer or volume), Remove; the download folder
+  changed there; the list is kept over restarts
+- `<progress>` bars (a value, or moving to and fro without one)
 - History, bookmarks, local `file:` pages, a home page, find in page
 - Address completion: as an address is typed, a list under the field
   offers the pages visited that match (those beginning with it first,
@@ -129,6 +135,7 @@ parentheses to enable one) or environment variables
 | `HOME=url`           | `Velox/Home`        | the home page (also the start page) |
 | `URL=url`            |                     | the page to start with              |
 | `DOWNLOADDIR=drawer` | `Velox/DownloadDir` | where downloads go (default `RAM:`) |
+|                      | `Velox/DlAsk`       | set: ask where each download goes (the ASL requester) |
 | `NOIMAGES`           | `Velox/NoImages`    | do not load images                  |
 | `PUBSCREEN=name`     | `Velox/PubScreen`   | open on that public screen          |
 |                      | `Velox/ScreenMode`  | open on a screen of its own (set by Project › Screen mode...; it wins over `PUBSCREEN`) |

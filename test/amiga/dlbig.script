@@ -3,6 +3,8 @@
 ; stopped leaves the page as it was, and no file (test/amiga/dlbig.host)
 Echo >VELOX:r/dlbig.txt "dlbig"
 SetEnv Velox/DownloadDir VELOX:r
+SetEnv Velox/DlAsk 1			; (asked where: the ASL requester)
+Delete >NIL: ENVARC:Velox/Downloads
 Delete >NIL: VELOX:r/400 VELOX:r/1000 VELOX:r/2000 VELOX:r/report.txt VELOX:r/dlbig.go#?
 Echo >VELOX:r/dlbig.start ""
 Run >NIL: VELOX:velox http://127.0.0.1:8080/dlpage.html LOG=VELOX:r/dlbig.log
@@ -24,4 +26,5 @@ EndIF
 Lab done
 Wait 3
 UnSetEnv Velox/DownloadDir
+UnSetEnv Velox/DlAsk
 Echo >>VELOX:r/dlbig.txt "done"

@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""checks for dlmove.script: the driver's steps; RAM: has renamed.bin
+(the file, 256 KB) and not moved.bin, five.bin is gone; the download
+folder RAM: in ENV and ENVARC"""
+import os
+import sys
+
+r = sys.argv[1]
+d = os.path.dirname(r)
+drv = open(os.path.join(d, "dlmove.driver")).read()
+print("".join("driver: " + l + "\n" for l in drv.splitlines()), end="")
+fail = "ok" not in drv.splitlines()
+txt = open(r, encoding="latin-1").read()
+print(txt, end="")
+ram = sorted(l for l in txt.splitlines() if l.startswith("ram "))
+if ram != ["ram renamed.bin 262144"]:
+    print("RAM: has", ram)
+    fail = True
+if "five.bin still there" in txt:
+    fail = True
+block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
+p = os.path.join(d, "renamed.bin")
+data = open(p, "rb").read() if os.path.exists(p) else b""
+if data != (block * 5)[:256 << 10]:
+    print("renamed.bin: %d bytes, not the file" % len(data))
+    fail = True
+if "env RAM:" not in txt or "envarc RAM:" not in txt:
+    print("the download folder not RAM:")
+    fail = True
+sys.exit(1 if fail else 0)

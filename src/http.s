@@ -15,6 +15,7 @@
 	xref	ConnOpen,ConnClose,ConnWrite,ConnRead,ConnReadLine
 	xref	BufAppend,BufAppendByte,BufAppendStr,BufClear,BufReserve
 	xref	StrCopyN,StrIPrefix,StrIFind,SkipSpace,ParseDec,ParseHex,FmtDec
+	xref	DlFromStart
 	xref	CookieSet,CookieHeader,FtpGet,DlDetach
 
 	section	code,code
@@ -235,6 +236,8 @@ B64:	dc.b	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 RqAuth:	dc.b	13,10,"Authorization: Basic ",0
 RqIfNone:	dc.b	13,10,"If-None-Match: ",0
 RqIfMod:	dc.b	13,10,"If-Modified-Since: ",0
+RqRange:	dc.b	13,10,"Range: bytes=",0
+RqIfRange:	dc.b	13,10,"If-Range: ",0
 	even
 
 ;--------------------------------------------------------------------
@@ -455,7 +458,29 @@ BuildRequest:
 	lea	g_CondLM(a4),a1
 	jsr	BufAppendStr
 	beq	ReqNoMem
-.ncl:	REQSTR	RqTail			; (the language: Velox/Language)
+.ncl:	move.l	g_DlOffset(a4),d0	; a download resumed: the rest
+	beq.s	.nrg
+	REQSTR	RqRange
+	lea	-16(sp),sp		; (FmtDec: 12 bytes, then "-")
+	move.l	g_DlOffset(a4),d0
+	move.l	sp,a0
+	jsr	FmtDec
+	move.b	#'-',(a0)+
+	clr.b	(a0)
+	lea	g_ReqBuf(a4),a0
+	move.l	sp,a1
+	jsr	BufAppendStr
+	lea	16(sp),sp
+	tst.l	d0
+	beq	ReqNoMem
+	tst.b	g_DlIfRange(a4)		; (if the file is still the same)
+	beq.s	.nrg
+	REQSTR	RqIfRange
+	lea	g_ReqBuf(a4),a0
+	lea	g_DlIfRange(a4),a1
+	jsr	BufAppendStr
+	beq	ReqNoMem
+.nrg:	REQSTR	RqTail			; (the language: Velox/Language)
 	lea	g_ReqBuf(a4),a0
 	lea	g_AcceptLang(a4),a1
 	tst.b	(a1)
@@ -605,6 +630,12 @@ HttpReadResponse:
 	moveq	#1,d0
 	move.l	d0,r_Chunked(a3)
 	bra.s	.hdr
+.har:	lea	HBytes(pc),a1		; Accept-Ranges: bytes (a download
+	jsr	StrIFind		;  can be resumed)
+	beq	.hdr
+	moveq	#1,d0
+	move.l	d0,r_Ranges(a3)
+	bra	.hdr
 .hloc:	move.l	#r_Location<<16|(URL_MAX-1),d2	; values kept as they are
 	bra.s	.copy
 .hct:	move.l	#r_CType<<16|63,d2
@@ -676,7 +707,10 @@ HttpReadResponse:
 	cmp.l	#200,d0
 	blo	.status			; 1xx: another status line follows
 	bne.s	.nohook
-	move.l	g_HeadHook(a4),d0	; the page's: shown, or a download
+	tst.l	g_DlOffset(a4)		; a download resumed, but all of it
+	beq.s	.nres			; comes (the file changed, or no
+	jsr	DlFromStart		; ranges): from its start
+.nres:	move.l	g_HeadHook(a4),d0	; the page's: shown, or a download
 	beq.s	.nohook			; (its body into a file), or not
 	tst.l	g_DlFH(a4)		; wanted
 	bne.s	.nohook
@@ -717,6 +751,7 @@ HttpReadResponse:
 	dc.w	HDate-.tab,.hdt-.tab
 	dc.w	HExpires-.tab,.hex-.tab
 	dc.w	HDisposition-.tab,.hdi-.tab
+	dc.w	HRanges-.tab,.har-.tab
 	dc.w	0
 
 ;--------------------------------------------------------------------
@@ -738,6 +773,7 @@ RespReset:
 	move.l	d0,r_MaxAge(a3)
 	move.l	d0,r_Expires(a3)
 	clr.l	r_Date(a3)
+	clr.l	r_Ranges(a3)
 	clr.l	r_NoStore(a3)
 	rts
 
@@ -895,7 +931,12 @@ ReadBody:
 	beq.s	.ok			; end of stream
 	sub.l	d0,d2
 	tst.l	g_DlFH(a4)		; a download: into its file (the
-	beq.s	.mem			; buffer used again)
+	beq.s	.mem			; buffer used again), but not an
+	cmp.l	#200,r_Status(a3)	; error's or a redirect's body
+	beq.s	.file
+	cmp.l	#206,r_Status(a3)
+	bne.s	.mem
+.file:
 	move.l	r_Body+buf_Data(a3),a0
 	add.l	r_Body+buf_Len(a3),a0
 	bsr	DlWrite
@@ -1006,6 +1047,8 @@ SNoStore:		dc.b	"no-store",0
 SNoCache:		dc.b	"no-cache",0
 SMaxAge:		dc.b	"max-age=",0
 HDisposition:		dc.b	"content-disposition:",0
+HRanges:		dc.b	"accept-ranges:",0
+HBytes:			dc.b	"bytes",0
 SAttachment:		dc.b	"attachment",0
 SFilename:		dc.b	"filename=",0
 	even

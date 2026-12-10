@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Host side of progress.script: two screenshots half a second apart;
+the rows that differ must be those of one bar (the one going to and
+fro), and something must differ."""
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "progress.log")
+out = open(os.path.join(r, "progress.driver"), "w")
+
+
+def rows(path):
+    """The screenshot's rows as bytes (ImageMagick: raw RGB)."""
+    w, h = (int(v) for v in subprocess.run(
+        ["identify", "-format", "%w %h", path], capture_output=True,
+        text=True, check=True).stdout.split())
+    data = subprocess.run(["convert", path, "rgb:-"], capture_output=True,
+                          check=True).stdout
+    return [data[y * w * 3:(y + 1) * w * 3] for y in range(h)]
+
+
+try:
+    a = Amiga()
+    wait_log(log, "title Progress", timeout=60)
+    time.sleep(2)
+    p1 = os.path.join(r, "progress1.png")
+    p2 = os.path.join(r, "progress2.png")
+    a.shot(p1)
+    time.sleep(0.5)
+    a.shot(p2)
+    diff = [y for y, (x, z) in enumerate(zip(rows(p1), rows(p2))) if x != z]
+    out.write("rows that differ: %d (%s..%s)\n" % (
+        len(diff), diff[0] if diff else "-", diff[-1] if diff else "-"))
+    if not diff:
+        out.write("FAIL the bar without a value does not move\n")
+    elif diff[-1] - diff[0] > 40:
+        out.write("FAIL more than one bar changed\n")
+    else:
+        out.write("ok\n")
+except Exception as e:
+    out.write("FAIL %r\n" % e)
+time.sleep(1)
+Amiga().key("ctrl+q")

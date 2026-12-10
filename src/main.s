@@ -14,7 +14,7 @@
 	xref	PutStr,PutBuf,PutNum,PutNL,FlushOut,ErrorText
 	xref	GuiOpen,GuiClose,GuiEventLoop,NavGo,NavExit,StrIPrefix,ParseDec
 	xref	StrCopyN,CacheInit,CookiesLoad,CookiesSave,TaskInit,TaskExit,DcInit
-	xref	RestartTabs,ParseHex
+	xref	RestartTabs,ParseHex,DlRecsLoad,DlRecsSave
 	xref	TabInit,TabTemplate,TabExit,VisitsLoad,VisitsSave
 	xref	CrashInit,CrashDir,CrashExit,CrashTestN
 
@@ -123,6 +123,7 @@ Main:
 	beq	.cleanup
 	jsr	CacheInit
 	bsr	LoadSettings
+	jsr	DlRecsLoad		; (the Downloads tab's)
 	jsr	DcInit
 	jsr	CookiesLoad
 	jsr	VisitsLoad
@@ -223,6 +224,9 @@ Main:
 	beq.s	.nock
 	jsr	CookiesSave
 	jsr	VisitsSave
+	tst.l	g_DlDirty(a4)		; (the downloads' records: changed
+	beq.s	.nock			;  since saved)
+	jsr	DlRecsSave
 .nock:	jsr	NetExit
 	jsr	MemExit
 	bsr	CloseLibs
@@ -354,10 +358,14 @@ LoadSettings:
 	ble.s	.np
 	lea	g_VarBuf(a4),a0
 	bsr	SetProxy
-.np:	lea	VarDlDir(pc),a0		; Velox/DownloadDir (default RAM:)
-	lea	g_DownloadDir(a4),a1
-	bsr	GetEnv
-	bgt.s	.dl
+.np:	lea	VarDlDir(pc),a0		; Velox/DownloadDir (default RAM:;
+	lea	g_DownloadDir(a4),a1	;  it wins over DOWNLOADDIR: the
+	bsr	GetEnv			;  Downloads tab sets it)
+	ble.s	.nod
+	moveq	#1,d0
+	move.l	d0,g_DlDirEnv(a4)
+	bra.s	.dl
+.nod:
 	lea	g_DownloadDir(a4),a1
 	lea	SRam(pc),a0
 .dc:	move.b	(a0)+,(a1)+
@@ -384,7 +392,13 @@ LoadSettings:
 	ble.s	.nd
 	lea	g_VarBuf(a4),a0
 	bsr	SetDither
-.nd:	lea	VarNoImg(pc),a0		; Velox/NoImages: no images
+.nd:	lea	VarDlAsk(pc),a0		; Velox/DlAsk: where to save, asked
+	lea	g_VarBuf(a4),a1
+	bsr	GetEnv
+	bmi.s	.nask
+	moveq	#1,d0
+	move.l	d0,g_DlAsk(a4)
+.nask:	lea	VarNoImg(pc),a0		; Velox/NoImages: no images
 	lea	g_VarBuf(a4),a1
 	bsr	GetEnv
 	bmi.s	.img
@@ -461,6 +475,7 @@ VarInsecure:	dc.b	"Velox/InsecureTLS",0
 VarKeep:	dc.b	"Velox/KeepPages",0
 VarDlDir:	dc.b	"Velox/DownloadDir",0
 VarNoImg:	dc.b	"Velox/NoImages",0
+VarDlAsk:	dc.b	"Velox/DlAsk",0
 VarDither:	dc.b	"Velox/Dithering",0
 VarHome:	dc.b	"Velox/Home",0
 VarPubScr:	dc.b	"Velox/PubScreen",0
@@ -509,7 +524,9 @@ ToolTypes:
 	beq.s	.t3
 	lea	g_StartUrl(a4),a1
 	bsr.s	.cp
-.t3:	lea	TtDlDir(pc),a1
+.t3:	tst.l	g_DlDirEnv(a4)		; (Velox/DownloadDir wins)
+	bne.s	.t4
+	lea	TtDlDir(pc),a1
 	bsr	.find
 	beq.s	.t4
 	lea	g_DownloadDir(a4),a1

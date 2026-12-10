@@ -169,14 +169,16 @@ sheets never) is looked at when its headers are in, before its body:
 `NavHead` says whether Velox shows it (HTML, text, JSON/XML, images, an
 image file sent as octet-stream) or it is a file to save (any other
 type, or `Content-Disposition: attachment`, whose `filename=` names it).
-A file is asked for first, with the ASL requester (from the loader:
-its stack is big enough), while the page left comes back; then
+It goes straight into the download folder (`DlFreeName`, dlist.s:
+the name, or NAME_1.EXT ... if taken); with "Save as" (`g_SaveNext`) or
+`Velox/DlAsk` it is asked for first, with the ASL requester (from the
+loader: its stack is big enough), while the page left comes back; then
 `ReadBody` writes each piece into the file as it comes (`DlWrite`, the
 16 KB buffer used again), so a download is not limited by memory. It
 is never cached, nor retried on a new connection once begun (the file
 has its start). FTP does the same in its data hook, asking when the
 first data comes (a directory named without its `/` must not ask).
-Stopped or failed, `DlEnd` deletes what came.
+Stopped or failed, `DlEnd` keeps what came: its record says so.
 
 The tab's loader does not keep it: `DlDetach` (dl.s) hands it to a
 loader of its own, and the tab is free at once. That loader runs in a
@@ -198,6 +200,58 @@ quitting (asked first) stop them: `TabDrop`'s TaskAbort runs the loader
 to its end. With no slot free (four), the tab's loader saves it as
 before. The ASL requester is modal: while it is open, the other
 downloads wait.
+
+Each download has a record (dlist.s, `dr_`, `g_DlRecs` newest first):
+its address, file, bytes, length, state (running, stopped with the
+error, done). `NavHead` makes it (`g_DlRec`, a tab global: the loader
+reading it), `DlDetach` hands it to the slot with the connection
+(`dl_Rec` stays in the entry while it runs: `DlStopRec` finds it there;
+a save area is laid out as G only up to `g_TkEnd`), the progress hooks
+(`DlProg`, `PageHook`) keep its bytes, and `DlEnd` ends it
+(`DlRecEnd`). The records are kept in `ENVARC:Velox/Downloads` (a line
+each: numbers, then tab-separated validators, file, URL), read at the
+start (one running then is stopped), written when they change and at
+the end; the newest 100 finished ones are kept.
+
+The Downloads tab is the tab named `DlTabName` (a name no page can
+give: it starts with a byte 1), showing `about:downloads`, generated
+by `DlPage` from the records. A running download is a `<progress
+dl=N>`: gui.s fills it from record N (`DlBar`) when it paints it, and
+`GuiAnimTick` paints it again twice a second, so the bars move without
+a layout or a change to the DOM. Its links are `about:dl?VERB=N`:
+`NavGo` hands them to `DlAction` (stop, restart, remove, clear) without
+leaving the page, as `about:save`. A change sets `g_DlDirty`, a new
+download `g_DlNew`; `DlWork` (the event loop) then calls `DlTabWork`:
+the records saved, the tab opened behind if there is none, its page
+made again (`NavReload`: the scroll position kept) if it shows
+`about:downloads` and loads nothing. Restart fetches the URL again into
+the file in a slot of its own, as an FTP download is (`DlRestart`: the
+slot's `g_DlFH` is set, so the body goes into the file as it comes).
+The Dls button (`GID_DLS`) shows the tab, or opens it.
+
+Resume (`DlResume`): the file opened at its end, the slot asks for the
+rest: `Range: bytes=N-` with `If-Range` (the record's ETag, else its
+Last-Modified: kept when it began, `DlRecValid`) for HTTP, `REST N` for
+FTP (`g_DlOffset`). 206: appended; 200 (the file changed, or the
+server ignores ranges): the file emptied first (`DlFromStart`, from
+http.s as the headers come); 416 when resumed: it was whole. Only a
+200 or 206 body goes into a download's file (not an error's or a
+redirect's). The progress counts from the offset. Resume is offered
+when the server sent `Accept-Ranges: bytes` (`r_Ranges`, `DRF_RANGES`)
+or for FTP.
+
+Move... (`DlMove`): the ASL save requester (`AskPathIn`, nav.s), then
+`Rename`; across volumes the file is copied in a slot (`DLK_MOVE`,
+`DlCopy`: 16 KB pieces, `TaskPoll` between them), with a bar and Stop,
+then the original deleted; stopped or failed, the copy is deleted and
+the record is as it was. Change... (`DlFolder`): the ASL requester,
+drawers only; the drawer goes to `Velox/DownloadDir` (ENVARC too),
+which then wins over DOWNLOADDIR.
+
+`<progress>` (layout.s `LayoutReplaced`: a replaced box, 160 wide or as
+CSS says, a line high; `RT_PROGRESS`) is painted by `PaintProgress`:
+filled as far as value/max go; without a value a block goes to and fro
+(`g_AnimTicks`), painted again each tick; `label=` is drawn on it.
 
 ### ftp://
 

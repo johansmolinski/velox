@@ -205,6 +205,8 @@ r_MaxAge	rs.l	1		; Cache-Control max-age (s), -1 none
 r_NoStore	rs.l	1		; Cache-Control: no-store
 r_Date		rs.l	1		; Date (seconds since 1978) or 0
 r_Expires	rs.l	1		; Expires (seconds), -1 none
+r_Ranges	rs.l	1		; Accept-Ranges: bytes (a download can
+					; be resumed)
 RESP_SIZEOF	rs.b	0
 
 ;--------------------------------------------------------------------
@@ -487,6 +489,7 @@ RT_IMAGE	equ	5		; ru_Text = <img> node
 RT_BOX		equ	6		; 1 pixel outline
 RT_WIDGET	equ	7		; form control, ru_Text = element
 RT_MARQUEE	equ	8		; <marquee>: ru_Text its text, scrolled
+RT_PROGRESS	equ	9		; <progress>: ru_Text = element
 					; (ru_Flags: RFM_xxx)
 
 	RSRESET
@@ -633,9 +636,42 @@ dl_Length	rs.l	1		; its length, -1 not known
 dl_Chunked	rs.l	1		; (the response's r_Chunked, r_ConnHdr)
 dl_ConnHdr	rs.l	1
 dl_Bytes	rs.l	1		; bytes so far
+dl_Rec		rs.l	1		; its record (dlist.s)
+dl_Kind		rs.l	1		; DLK_xxx
+dl_Prev		rs.l	1		; DLK_MOVE: its record's state before
+dl_Offset	rs.l	1		; resumed: the bytes the file has
+dl_IfRange	rs.b	ETAG_MAX	; ... its ETag or Last-Modified (or "")
 dl_Path		rs.b	256		; the file's path
 dl_Url		rs.b	URL_MAX
+dl_Src		rs.b	256		; DLK_MOVE: the file moved (to dl_Path)
 DL_SIZEOF	rs.b	0
+DLK_GET		equ	0		; dl_Kind: a download
+DLK_MOVE	equ	1		; ... a file copied to another volume, then
+					; deleted (Move...: dl.s DlCopy)
+; A download's record (dlist.s): the Downloads tab's entries, kept in
+; ENVARC:Velox/Downloads, newest first
+DRS_RUN		equ	1		; dr_State: being downloaded
+DRS_STOP	equ	2		; ... stopped (dr_Error: why), the file
+					; as far as it came
+DRS_DONE	equ	3		; ... all of it
+DR_KEEPDONE	equ	100		; finished ones kept at most
+DRF_RANGES	equ	1		; dr_Flags: the server takes ranges (or
+					; FTP: REST)
+DRF_MOVING	equ	2		; ... its file is being moved (not kept)
+	RSRESET
+dr_Next		rs.l	1
+dr_Id		rs.l	1		; its number (about:dl?..., <progress dl=>)
+dr_State	rs.l	1		; DRS_xxx
+dr_Bytes	rs.l	1		; bytes in the file
+dr_Length	rs.l	1		; all of it, -1 not known
+dr_Error	rs.l	1		; ERR_xxx it stopped with (0: the user's
+					; Stop, or Velox ended)
+dr_Flags	rs.l	1		; DRF_RANGES: it can be resumed
+dr_ETag		rs.b	ETAG_MAX	; the server's validators (resuming)
+dr_LastMod	rs.b	LASTMOD_MAX
+dr_Path		rs.b	256		; the file
+dr_Url		rs.b	0		; then its URL (NUL)
+DR_SIZEOF	rs.b	0
 ; A save area begins with g_TabA .. g_TkEnd as they are in G: the
 ; scheduler reads any tab's loader state at x-g_TabA(area) (tabs.s).
 
@@ -853,6 +889,10 @@ g_DlBytes	rs.l	1		; ... bytes written so far
 g_DlAttach	rs.l	1		; Content-Disposition: attachment
 g_DlAsked	rs.l	1		; FTP: NavHead asked for this file
 g_DlSlot	rs.l	1		; a download's slot: its g_Dls entry
+g_DlRec		rs.l	1		; the download's record (dlist.s)
+g_DlOffset	rs.l	1		; resumed from this byte: Range (the
+					; file has them); 0 from the start
+g_DlIfRange	rs.b	ETAG_MAX	; ... If-Range: its ETag or date (or "")
 g_DlDisp	rs.b	108		; ... its filename= (or empty)
 g_DlPath	rs.b	256		; the file saved to (drawer and name)
 g_DownloadName	rs.b	108
@@ -1389,6 +1429,14 @@ g_DlCount	rs.l	1		; entries in use
 g_DlMsg		rs.b	STATUS_MAX	; a download's message, for the shown tab
 g_DlMsgNew	rs.l	1		; ... not shown yet
 g_DlShowT	rs.l	1		; its progress last shown (ticks)
+; the downloads' records (dlist.s)
+g_DlRecs	rs.l	1		; the first (newest)
+g_DlIdNext	rs.l	1		; the next one's dr_Id
+g_DlDirty	rs.l	1		; 1: changed (saved, the tab made anew)
+g_DlNew		rs.l	1		; 1: one began (the tab opened behind)
+g_DlAsk		rs.l	1		; Velox/DlAsk: the file asked for always
+g_DlDirEnv	rs.l	1		; Velox/DownloadDir set: DOWNLOADDIR ignored
+g_DlBarBuf	rs.b	64		; DlBar's label
 g_EdWid		rs.w	256		; edit.s: the width of each character,
 g_EdWFont	rs.l	1		; ... in this font | soft << 8, + 1
 g_Visits	rs.l	1		; visits.s: the pages visited (latest first),

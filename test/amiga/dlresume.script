@@ -1,0 +1,38 @@
+; dlresume: downloads resumed (test/amiga/dlresume.host drives it):
+; stopped, then Resume asks for the rest (Range, If-Range) and the file
+; is whole; a file that changed meanwhile (If-Range does not match)
+; comes again from its start; one that was coming when Velox quit is
+; resumed in the next run.  The host's mouse click (Dls, in the second
+; run) comes as VELOX:r/dlresume.go2.
+Echo >VELOX:r/dlresume.txt "dlresume"
+SetEnv Velox/DownloadDir VELOX:r
+Delete >NIL: ENVARC:Velox/Downloads VELOX:r/two.bin VELOX:r/three.bin VELOX:r/four.bin VELOX:r/dlresume.go#? VELOX:r/dlresume.end#?
+Echo >VELOX:r/dlresume.start ""
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/dlresume.log
+Lab l1
+IF NOT EXISTS VELOX:r/dlresume.end1
+  Wait 1
+  Skip l1 BACK
+EndIF
+Echo >>VELOX:r/dlresume.txt "after1 " NOLINE
+Type ENVARC:Velox/Downloads >>VELOX:r/dlresume.txt
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/dlresume2.log
+Lab l2
+IF EXISTS VELOX:r/dlresume.end2
+  Skip d2
+EndIF
+IF NOT EXISTS VELOX:r/dlresume.go2
+  Wait 1
+  Skip l2 BACK
+EndIF
+Execute VELOX:r/dlresume.go2
+Lab w2
+IF NOT EXISTS VELOX:r/dlresume.end2
+  Wait 1
+  Skip w2 BACK
+EndIF
+Lab d2
+Wait 2
+Delete >NIL: ENVARC:Velox/Downloads
+UnSetEnv Velox/DownloadDir
+Echo >>VELOX:r/dlresume.txt "done"

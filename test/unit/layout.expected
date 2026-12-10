@@ -352,3 +352,15 @@ text 10 136 48 10 8 f1 s0 c000000 "after."
 text 52 8 72 10 8 f1 s0 c000000 "Eager alt"
 img  30 88 40 30 30 f1 s0 c000000
 
+# <progress>: a box of its own (prog), 160 wide by default, a line and a
+# frame high; the CSS width (also a percent of the line), the CSS height;
+# its content (fallback text) is not shown
+layout test/unit/layout/progress.html 300 => 
+height 112
+text 12 8 56 10 8 f1 s0 c000000 "Default"
+prog 10 72 160 14 10 f1 s0 c000000
+text 12 240 40 10 8 f1 s0 c000000 "after"
+prog 34 8 160 14 10 f1 s0 c000000
+prog 58 8 142 20 13 f1 s0 c000000
+prog 88 8 80 14 10 f1 s0 c000000
+

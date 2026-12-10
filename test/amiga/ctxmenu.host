@@ -194,10 +194,10 @@ try:
         raise AssertionError("Find in page: not found")
     a.key("Escape")
     step("Find in page: started, 'amiga' found (%s)" % f)
-    # the Copy button at the right of the toolbar
+    # the Copy button near the right of the toolbar (left of Dls)
     n = count("copied ")
-    mouse(x + 605, y - 32, "DOWN")
-    mouse(x + 605, y - 32, "UP")
+    mouse(x + 563, y - 32, "DOWN")
+    mouse(x + 563, y - 32, "UP")
     wait_log(log, "copied ", n + 1, timeout=30)
     c = [l for l in lines() if l.startswith("copied ")][-1]
     if c != "copied " + U + "second.html":

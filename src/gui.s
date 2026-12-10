@@ -30,11 +30,12 @@
 	xref	NavGo,NavBack,NavForward,NavReload,NavHome,NavLink,UrlFixup
 	xref	NavIsHome
 	xref	DomGetAttr,LogEvent,FormStateOf,FormIsControl,FormActivate
+	xref	AtValue,AtMax,AtLabel,AtDl
 	xref	FormEditKey,FormLeave,FormFocus,StrIPrefix,BookmarkAdd,BookmarksShow
 	xref	PalFree,ImagesFree,ImagePaint
 	xref	KeepFreeAll
 	xref	ScreenOpen,ScreenClose,ScreenQuitOk,ScreenFailed,ScreenMenu,ScreenWbMenu
-	xref	RestartNote
+	xref	RestartNote,DlTabShow,DlBar
 	xref	TaskResume,TaskLoopWait,TaskBusy,TaskAbort,NavStop,ImagesReap,ImagesReapNow,ImagesQuit,FragCheck,TaskNow
 	xref	AnimOpen,AnimClose,AnimCheck,AnimKick,RexxOpen,RexxClose,RexxCheck
 	xref	RexxMenus,RexxRun,RexxMenuFree
@@ -58,6 +59,7 @@ GID_HOME	equ	4
 GID_URL		equ	5
 GID_SCROLL	equ	6
 GID_COPY	equ	7
+GID_DLS		equ	8
 
 RAW_UP		equ	$4c
 RAW_DOWN	equ	$4d
@@ -777,6 +779,14 @@ CreateGadgets:
 	ext.l	d0
 	add.l	#16,d0
 	move.l	d0,d5			; d5 = the copy button's width
+	lea	LDls(pc),a0		; and the Dls button's
+	jsr	StrLen
+	move.l	g_Window(a4),a1
+	move.l	wd_RPort(a1),a1
+	GFX	TextLength
+	ext.l	d0
+	add.l	#16,d0
+	move.l	d0,d4			; d4 = the Dls button's width
 	lea	g_NewGad(a4),a1
 	addq.l	#2,d2
 	move.w	d2,gng_LeftEdge(a1)
@@ -786,8 +796,9 @@ CreateGadgets:
 	move.b	wd_BorderRight(a0),d1
 	sub.w	d1,d0
 	sub.w	d2,d0
-	subq.w	#6,d0
+	subq.w	#8,d0
 	sub.w	d5,d0
+	sub.w	d4,d0
 	cmp.w	#40,d0
 	bge.s	.uw
 	moveq	#40,d0
@@ -810,6 +821,19 @@ CreateGadgets:
 	lea	LCopy(pc),a0
 	move.l	a0,gng_GadgetText(a1)
 	move.w	#GID_COPY,gng_GadgetID(a1)
+	moveq	#BUTTON_KIND,d0
+	move.l	a2,a0
+	suba.l	a2,a2
+	GT	CreateGadgetA
+	move.l	d0,a2
+	lea	g_NewGad(a4),a1		; the Dls button (the Downloads tab)
+	add.w	d5,d2
+	addq.w	#2,d2
+	move.w	d2,gng_LeftEdge(a1)
+	move.w	d4,gng_Width(a1)
+	lea	LDls(pc),a0
+	move.l	a0,gng_GadgetText(a1)
+	move.w	#GID_DLS,gng_GadgetID(a1)
 	moveq	#BUTTON_KIND,d0
 	move.l	a2,a0
 	suba.l	a2,a2
@@ -863,6 +887,7 @@ LFwd:		dc.b	">",0
 LReload:	dc.b	"Reload",0
 LHome:		dc.b	"Home",0
 LCopy:		dc.b	"Copy",0
+LDls:		dc.b	"Dls",0
 	even
 
 ; ClearChrome - clear the window inside its borders (toolbar, status)
@@ -1738,9 +1763,11 @@ GuiAnimTick:
 	addq.l	#1,d4
 	move.b	ru_Type(a0),d0
 	cmp.b	#RT_MARQUEE,d0
-	beq.s	.an
+	beq	.an
 	cmp.b	#RT_IMAGE,d0
 	beq.s	.img
+	cmp.b	#RT_PROGRESS,d0
+	beq.s	.prg
 	cmp.b	#RT_TEXT,d0
 	bne.s	.l
 	btst	#4,ru_Soft(a0)		; (SOFT_BLINK)
@@ -1760,6 +1787,16 @@ GuiAnimTick:
 	move.l	a1,a0
 	bsr	FrameStep
 	movem.l	(sp)+,a0
+	beq	.l
+	bra.s	.pt
+.prg:	move.l	a0,-(sp)		; a <progress>: going to and fro,
+	bsr	ProgAnim		; each tick; a download's, twice a
+	movem.l	(sp)+,a0		; second
+	beq	.l
+	addq.l	#1,d7
+	cmp.l	#1,d0
+	beq.s	.pt
+	tst.l	d6
 	beq	.l
 	bra.s	.pt
 .an:	addq.l	#1,d7
@@ -1788,8 +1825,9 @@ GuiAnimTick:
 	tst.l	d0
 	rts
 
-; GuiAnimFind - (anim.s, the shown tab in G) has the page blinking text
-; or marquees?  Out: d0 = 1 if so (CCR set)
+; GuiAnimFind - (anim.s, the shown tab in G) has the page blinking text,
+; marquees, animations or <progress> bars that move?  Out: d0 = 1 if so
+; (CCR set)
 GuiAnimFind:
 	movem.l	d2-d3,-(sp)
 	bsr	AnimOk
@@ -1814,7 +1852,14 @@ GuiAnimFind:
 	tst.l	im_Frames(a1)
 	bne.s	.y
 	bra.s	.l
-.ni:	cmp.b	#RT_TEXT,ru_Type(a0)
+.ni:	cmp.b	#RT_PROGRESS,ru_Type(a0)
+	bne.s	.nt
+	move.l	a0,-(sp)		; (going to and fro, or a download's)
+	bsr	ProgAnim
+	movem.l	(sp)+,a0
+	bne.s	.y
+	bra.s	.l
+.nt:	cmp.b	#RT_TEXT,ru_Type(a0)
 	bne.s	.l
 	btst	#4,ru_Soft(a0)
 	beq.s	.l
@@ -2231,7 +2276,11 @@ PaintRun:
 	bne.s	.notm
 	bsr	PaintMarquee
 	bra	.x
-.notm:
+.notm:	cmp.b	#RT_PROGRESS,d0
+	bne.s	.notp
+	bsr	PaintProgress
+	bra	.x
+.notp:
 	; boxes: clamp to the view so coordinates fit in words
 	moveq	#0,d4
 	move.w	ru_W(a2),d4
@@ -2363,6 +2412,199 @@ PaintRun:
 ; PaintWidget - draw a form control
 ; In: a2 = run, a3 = RastPort, d2/d3 = window x/y of the run
 ;--------------------------------------------------------------------
+;--------------------------------------------------------------------
+; PaintProgress - (PaintRun) <progress> run a2 at d2/d3 into RastPort
+; a3: a recessed box, filled as far as value/max goes, or (no value) a
+; block going to and fro (GuiAnimTick moves it), its label= on it
+;--------------------------------------------------------------------
+BAR_BACK	equ	$e8e8e8
+BAR_FILL	equ	$7799dd
+PaintProgress:
+	movem.l	d2-d7/a5,-(sp)
+	move.l	ru_Text(a2),a5		; a5 = the element
+	move.l	d2,d4
+	moveq	#0,d0
+	move.w	ru_W(a2),d0
+	add.l	d0,d4
+	subq.l	#1,d4			; x max
+	move.l	d3,d5
+	moveq	#0,d0
+	move.w	ru_H(a2),d0
+	add.l	d0,d5
+	subq.l	#1,d5			; y max
+	move.l	#BAR_BACK,d0
+	bsr	FillBox
+	moveq	#0,d6
+	bsr	Bevel
+	bsr	ProgFill		; d0 = how far, a0 = the label
+	move.l	a0,-(sp)
+	move.l	d4,d7
+	sub.l	d2,d7
+	subq.l	#1,d7			; d7 = the inside's width
+	ble	.lab
+	tst.l	d0
+	bmi.s	.pp
+	mulu.l	d7,d0			; filled: d0/4096 of it
+	moveq	#12,d1
+	lsr.l	d1,d0
+	tst.l	d0
+	beq	.lab
+	movem.l	d2-d5,-(sp)
+	addq.l	#1,d2
+	move.l	d2,d4
+	add.l	d0,d4
+	subq.l	#1,d4
+	bra.s	.fill
+.pp:	move.l	d7,d1			; to and fro: a quarter of it, across
+	lsr.l	#2,d1			; in about a second
+	sub.l	d7,d1
+	neg.l	d1			; d1 = the room it moves in
+	ble.s	.lab
+	move.l	d1,d0
+	lsr.l	#3,d0
+	addq.l	#1,d0
+	mulu.l	g_AnimTicks(a4),d0	; how far it went
+	add.l	d1,d1
+	divul.l	d1,d6:d0		; d6 = where in a there and back
+	move.l	d1,d0
+	lsr.l	#1,d0
+	cmp.l	d0,d6
+	blo.s	.th
+	sub.l	d6,d1			; on its way back
+	move.l	d1,d6
+.th:	movem.l	d2-d5,-(sp)
+	addq.l	#1,d2
+	add.l	d6,d2
+	move.l	d7,d4
+	lsr.l	#2,d4
+	add.l	d2,d4
+	subq.l	#1,d4
+.fill:	addq.l	#1,d3
+	subq.l	#1,d5
+	move.l	#BAR_FILL,d0
+	bsr	FillBox
+	movem.l	(sp)+,d2-d5
+.lab:	move.l	(sp)+,d0		; the label, in the middle
+	beq.s	.x
+	move.l	d0,a5
+	move.l	d0,a0
+	jsr	StrLen
+	move.l	d0,d7			; d7 = its length
+	bsr	RunFont
+	move.l	a5,a0
+	move.l	d7,d1
+	bsr	GuiMeasure
+	move.l	d4,d6
+	sub.l	d2,d6
+	sub.l	d0,d6
+	asr.l	#1,d6
+	bpl.s	.lx
+	moveq	#2,d6
+.lx:	add.l	d2,d6
+	move.l	a5,a0
+	move.l	d7,d0
+	bsr	WidgetText
+.x:	movem.l	(sp)+,d2-d7/a5
+	rts
+
+; ProgFill - (PaintProgress) how far <progress> a5 is
+; Out: d0 = 0..4096 (filled), -1 if no value (to and fro); a0 = its
+;      label= or 0
+ProgFill:
+	move.l	a5,a0			; dl=N: download N's (dlist.s)
+	lea	AtDl,a1
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.nodl
+	move.l	d0,a0
+	jsr	ParseDec
+	jmp	DlBar
+.nodl:	move.l	a5,a0
+	lea	AtValue,a1
+	jsr	DomGetAttr
+	tst.l	d0
+	bne.s	.v
+	moveq	#-1,d0
+	bra.s	.lab
+.v:	move.l	d0,a0
+	bsr.s	ProgNum
+	move.l	d0,-(sp)		; value (in thousandths)
+	move.l	a5,a0
+	lea	AtMax,a1
+	jsr	DomGetAttr
+	move.l	#1000,d1		; max: 1 if none (or not above 0)
+	tst.l	d0
+	beq.s	.m
+	move.l	d0,a0
+	bsr.s	ProgNum
+	tst.l	d0
+	beq.s	.m0
+	move.l	d0,d1
+	bra.s	.m
+.m0:	move.l	#1000,d1
+.m:	move.l	(sp)+,d0
+	cmp.l	d1,d0			; (no further than max)
+	bls.s	.f
+	move.l	d1,d0
+.f:	move.l	d2,-(sp)		; value / max in 4096ths
+	mulu.l	#4096,d2:d0
+	divu.l	d1,d2:d0
+	movem.l	(sp)+,d2
+.lab:	move.l	d0,-(sp)
+	move.l	a5,a0
+	lea	AtLabel,a1
+	jsr	DomGetAttr
+	move.l	d0,a0
+	move.l	(sp)+,d0
+	rts
+
+; ProgNum - a number of value= or max= ("12", "0.75") in thousandths
+; In: a0 = text; Out: d0
+ProgNum:
+	move.l	d2,-(sp)
+	jsr	ParseDec
+	cmp.l	#2000000,d0
+	bls.s	.i
+	move.l	#2000000,d0
+.i:	mulu.l	#1000,d0
+	cmp.b	#'.',(a0)+
+	bne.s	.x
+	moveq	#100,d2			; tenths, hundredths, thousandths
+.fd:	moveq	#0,d1
+	move.b	(a0)+,d1
+	sub.b	#'0',d1
+	cmp.b	#9,d1
+	bhi.s	.x
+	mulu.w	d2,d1
+	add.l	d1,d0
+	divu.w	#10,d2
+	and.l	#$ffff,d2
+	bne.s	.fd
+.x:	move.l	(sp)+,d2
+	rts
+
+; ProgAnim - does <progress> run a0 move?  Out: d0 = 0 no (a value),
+; 1 to and fro (no value), 2 a download's (dl=: dl.s fills it) (CCR set)
+ProgAnim:
+	move.l	a2,-(sp)
+	move.l	ru_Text(a0),a2
+	move.l	a2,a0
+	lea	AtDl,a1
+	jsr	DomGetAttr
+	tst.l	d0
+	beq.s	.v
+	moveq	#2,d0
+	bra.s	.x
+.v:	move.l	a2,a0
+	lea	AtValue,a1
+	jsr	DomGetAttr
+	tst.l	d0
+	seq	d0
+	and.l	#1,d0
+.x:	move.l	(sp)+,a2
+	tst.l	d0
+	rts
+
 PaintWidget:
 	movem.l	d2-d7/a2/a5,-(sp)
 	move.l	ru_Text(a2),a0
@@ -4742,7 +4984,10 @@ OnGadget:
 	cmp.w	#GID_COPY,d0		; the page's address to the clipboard
 	bne.s	.ncp
 	jmp	CopyPageAddr
-.ncp:	cmp.w	#GID_URL,d0
+.ncp:	cmp.w	#GID_DLS,d0		; the Downloads tab
+	bne.s	.ndl
+	jmp	DlTabShow
+.ndl:	cmp.w	#GID_URL,d0
 	bne.s	.x
 	jsr	DropChosen		; one chosen in the list: there
 	beq.s	.typed

@@ -107,6 +107,7 @@ A setting is a tool type in Velox's icon or an environment variable, set with Se
   HOME=url            Velox/Home         the home page (and start page)
   URL=url                                the page to start with
   DOWNLOADDIR=drawer  Velox/DownloadDir  where downloads go (RAM:)
+                      Velox/DlAsk        set: ask where each one goes
   NOIMAGES            Velox/NoImages     load no images
   PUBSCREEN=name      Velox/PubScreen    open on that public screen
                       Velox/ScreenMode   a screen of its own (Project/
@@ -253,7 +254,11 @@ Velox keeps cookies, and saves those a site wants kept (with an expiry date) in 
 
 @{b}Downloads@{ub}
 
-Anything that is not a page or an image (an archive, a program..., or a file the server sends as an attachment) is downloaded. A file requester asks where it goes first (DOWNLOADDIR, the name the server gives or the address's), and the file is written as it comes, so it can be larger than the Amiga's memory. Downloads go on in the background: the tab is free at once (follow links, load other pages, close it), and up to four can come at a time. While the shown tab loads nothing, its status line says how much has come; when one ends, it says where it was saved. "Stop downloads" in the Project menu (Amiga-J) stops them, and what came of them is deleted. Quitting while one goes on asks first, and deletes what came. Amiga-S saves the page or file shown (a page as the server sends it).
+Anything that is not a page or an image (an archive, a program..., or a file the server sends as an attachment) is downloaded, straight into the download folder (DOWNLOADDIR) under the name the server gives or the address's (NAME_1.EXT, NAME_2.EXT... if it is taken). With Velox/DlAsk set, or with Save link as, a file requester asks where it goes first. The file is written as it comes, so it can be larger than the Amiga's memory. Downloads go on in the background: the tab is free at once (follow links, load other pages, close it), and up to four can come at a time. While the shown tab loads nothing, its status line says how much has come; when one ends, it says where it was saved.
+
+@{b}The Downloads tab@{ub}
+
+The Dls button (right of Copy) shows the Downloads tab; a download that begins opens it behind the page. At the top it says where downloads go; Change... chooses another drawer (kept in Velox/DownloadDir, which then wins over the DOWNLOADDIR tool type). Then it lists the downloads, newest first: each file's name, where it is, its address, and a progress bar while it comes (how much of how much); then what can be done: Stop while it comes; for one that stopped, Resume (the rest of it, where the server allows that: most do, and FTP servers; if the file changed on the server, all of it again), Restart (all of it again), Move... (to another drawer or volume: a move to another volume copies it, with a progress bar, then deletes the original) and Remove (from the list; the file stays); for one that is done, Move... and Remove. Clear finished removes the finished ones. The list is kept in ENVARC:Velox/Downloads, so it is there when Velox starts again; the last 100 finished downloads are kept. "Stop downloads" in the Project menu (Amiga-J) stops them all; what came of them stays, and the Downloads tab has them. Quitting while one goes on asks first. Amiga-S saves the page or file shown (a page as the server sends it).
 
 @{b}Caches@{ub}
 

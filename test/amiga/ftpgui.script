@@ -2,9 +2,12 @@
 ; (ftpgui.host)
 Echo >VELOX:r/ftpgui.txt "ftpgui"
 SetEnv Velox/DownloadDir VELOX:r
+SetEnv Velox/DlAsk 1			; (asked where: the ASL requester)
+Delete >NIL: ENVARC:Velox/Downloads
 Delete >NIL: VELOX:r/big.bin
 Echo >VELOX:r/ftpgui.start ""
 VELOX:velox ftp://127.0.0.1:2121/pub/ LOG=VELOX:r/ftpgui.log
 Echo >>VELOX:r/ftpgui.txt "exit rc=$RC"
 UnSetEnv Velox/DownloadDir
+UnSetEnv Velox/DlAsk
 Echo >>VELOX:r/ftpgui.txt "done"

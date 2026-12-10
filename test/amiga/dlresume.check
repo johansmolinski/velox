@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""checks for dlresume.script: the driver's steps; the three files are
+whole; what the server was asked: two.bin and four.bin the rest
+(Range, If-Range with their ETag), three.bin with an ETag it no longer
+has"""
+import os
+import sys
+
+r = sys.argv[1]
+d = os.path.dirname(r)
+drv = open(os.path.join(d, "dlresume.driver")).read()
+print("".join("driver: " + l + "\n" for l in drv.splitlines()), end="")
+fail = "ok" not in drv.splitlines()
+block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
+for name, kb in (("two.bin", 1024), ("three.bin", 512), ("four.bin", 1024)):
+    p = os.path.join(d, name)
+    data = open(p, "rb").read() if os.path.exists(p) else b""
+    if data != (block * 17)[:kb << 10]:
+        print("%s: %d bytes, not the file" % (name, len(data)))
+        fail = True
+srv = [l.split("server: DL ", 1)[1].strip()
+       for l in open(os.path.join(d, "..", "server.log"), encoding="latin-1")
+       if "server: DL /dl/" in l]
+print("".join("server: " + l + "\n" for l in srv), end="")
+def asked(name):
+    return [l for l in srv if l.startswith("/dl/" + name + " ")]
+for name, etag in (("two.bin", '"dl-1048576"'), ("four.bin", '"dl-1048576"')):
+    a = asked(name)
+    if len(a) != 2 or not a[1].startswith("/dl/%s range=bytes=" % name) \
+            or not a[1].endswith("if-range=" + etag):
+        print(name, "not resumed with Range and If-Range:", a)
+        fail = True
+a = asked("three.bin")
+if len(a) != 2 or not a[1].endswith('if-range="dl-524288-1"'):
+    print("three.bin:", a)
+    fail = True
+sys.exit(1 if fail else 0)

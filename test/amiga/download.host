@@ -30,7 +30,7 @@ try:
     if not [l for l in lines if l.startswith("dlbg VELOX:r/big")]:
         raise AssertionError("not in the background")
     step("in the background: " + [l for l in lines if l.startswith("saved ")][-1])
-    if [l for l in lines if l.startswith("page ")]:
+    if [l for l in lines if l.startswith("page ") and "about:downloads" not in l]:
         raise AssertionError("a page was made of it")
     # chunked (no length): the same
     a.key("ctrl+l")

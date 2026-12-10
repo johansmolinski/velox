@@ -322,7 +322,7 @@ FetchFile:
 	clr.l	g_DlAsked(a4)		; (NavHead: when its data comes)
 	move.l	g_FtpSess(a4),a0
 	lea	fm_Url+vxu_Path(a5),a1
-	moveq	#0,d0
+	move.l	g_DlOffset(a4),d0	; (a download resumed: REST)
 	lea	DataHook(pc),a2
 	VX	VxRetr
 	move.l	(sp)+,a2

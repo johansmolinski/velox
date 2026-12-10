@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Host side of dlmove.script (see there)."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "dlmove.log")
+out = open(os.path.join(r, "dlmove.driver"), "w")
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def lines(path):
+    return open(path, "rb").read().decode("latin-1").splitlines()
+
+
+def act(a, path, verb):
+    """Tab until the link about:dl?VERB... has the focus, then Return"""
+    for _ in range(12):
+        n = len([x for x in lines(path) if x.startswith("focus ")])
+        a.key("Tab")
+        end = time.time() + 5
+        while time.time() < end:
+            f = [x for x in lines(path) if x.startswith("focus ")]
+            if len(f) > n:
+                break
+            time.sleep(0.2)
+        if len(f) > n and f[-1].startswith("focus about:dl?" + verb):
+            a.key("Return")
+            return
+    raise AssertionError("no link about:dl?" + verb)
+
+
+def answer(a, text, shot):
+    """the ASL requester (its active field): text, then Return (with a
+    drawer in it ASL goes there first: Return again)"""
+    time.sleep(3)
+    a.shot(os.path.join(r, shot))
+    a.key("amiga+x")            # (the field emptied)
+    a.type(text)
+    a.key("Return")
+    if ":" in text or "/" in text:
+        time.sleep(2)
+        a.key("Return")
+
+
+try:
+    a = Amiga()
+    wait_log(log, "title Second page", timeout=60)
+    a.key("ctrl+l")
+    a.key("amiga+x")
+    a.type("http://127.0.0.1:8080/dl/five.bin?kb=256&rate=128")
+    a.key("Return")
+    wait_log(log, "saved VELOX:r/five.bin 262144", timeout=60)
+    a.key("amiga+.")            # the Downloads tab
+    wait_log(log, "dlitem VELOX:r/five.bin 3", timeout=30)
+    time.sleep(1)
+    act(a, log, "move=")
+    answer(a, "RAM:moved.bin", "dlmove-asl.png")
+    wait_log(log, "dlmoved RAM:moved.bin 1", timeout=60)
+    wait_log(log, "dlitem RAM:moved.bin 3", timeout=30)
+    step("moved to RAM: (another volume): copied, done")
+    time.sleep(1)
+    act(a, log, "move=")
+    answer(a, "renamed.bin", "dlmove-asl2.png")
+    wait_log(log, "dlmoved RAM:renamed.bin 0", timeout=30)
+    wait_log(log, "dlitem RAM:renamed.bin 3", timeout=30)
+    step("renamed in RAM: (the same volume)")
+    time.sleep(1)
+    act(a, log, "folder")
+    answer(a, "RAM:", "dlmove-folder.png")
+    with open(os.path.join(r, "dlmove.go1"), "w") as f:   # OK
+        f.write("VELOX:mouse 68 180 DOWN\nVELOX:mouse 68 180 UP\n")
+    wait_log(log, "dlfolder RAM:", timeout=90)
+    step("the download folder changed to RAM:")
+    time.sleep(1)
+    a.key("ctrl+q")
+    time.sleep(3)
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        Amiga().key("Escape")
+        time.sleep(1)
+        Amiga().key("ctrl+q")
+        time.sleep(3)
+    except Exception:
+        pass
+open(os.path.join(r, "dlmove.end"), "w").close()

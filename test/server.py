@@ -19,6 +19,7 @@ LM_HITS = {}                    # requests for each file?lm
 IMG_HITS = {}                   # requests for each /imgpage/ file
 CACHED = {"v": 1, "200": 0, "304": 0}  # /cached: version, replies
 LAZY_HITS = []                  # /lazyimg/: the images asked for
+DL_HITS = {}                    # requests for each /dl/ file
 ANUBIS = {"n": 0, "issued": {}, "meta": {}, "old": set(), "opassed": 0, "passed": 0, "rejected": 0, "mpassed": 0, "mrejected": 0}  # /anubis/
 BGCHECK = {"n": 0, "issued": set(), "passed": 0, "rejected": 0}  # /bgcheck/
 BGCHECK_PAGE = """<!doctype html><html lang="sv"><head><meta charset="utf-8">
@@ -245,6 +246,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     n -= k
                 if chunked:
                     self.wfile.write(b"0\r\n\r\n")
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+        elif p.startswith("/dl/"):
+            # /dl/NAME?kb=N&rate=R: N KB of /big's pattern at R KB/s (a
+            # download to stop, restart, resume), with Accept-Ranges and an
+            # ETag; Range: bytes=A- gives 206 from A (If-Range must match,
+            # else all of it: 200); &norange: no ranges (200 always);
+            # &nolen: no Content-Length, the connection closes at the end;
+            # &changes: a new ETag each time it is asked for (a resume's
+            # If-Range does not match: all of it again)
+            q = dict(urllib.parse.parse_qsl(p.split("?", 1)[1] if "?" in p else "",
+                                            keep_blank_values=True))
+            n = int(q.get("kb", "256")) << 10
+            rate = int(q.get("rate", "256")) << 10
+            name = p.split("?")[0]
+            DL_HITS[name] = DL_HITS.get(name, 0) + 1
+            etag = '"dl-%d"' % n
+            if "changes" in q:
+                etag = '"dl-%d-%d"' % (n, DL_HITS[name])
+            block = bytes((i * 7 + 13) % 251 for i in range(251 * 256))
+            start = 0
+            rng = self.headers.get("Range", "")
+            ifr = self.headers.get("If-Range")
+            sys.stderr.write("server: DL %s range=%s if-range=%s\n" % (
+                p.split("?")[0], rng or "-", ifr or "-"))
+            if rng.startswith("bytes=") and "norange" not in q and (ifr is None or ifr == etag):
+                start = int(rng[6:].split("-")[0])
+            if start >= n and n:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % n)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Type", "application/zip")
+            if "norange" not in q:
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("ETag", etag)
+            if start:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, n - 1, n))
+            if "nolen" in q:
+                self.send_header("Connection", "close")
+                self.close_connection = True
+            else:
+                self.send_header("Content-Length", str(n - start))
+            self.end_headers()
+            try:
+                pos = start
+                while pos < n:
+                    k = min(n - pos, 4096, rate // 10 or 1)
+                    off = pos % len(block)
+                    chunk = (block[off:] + block)[:k]
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                    pos += k
+                    time.sleep(k / rate)
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
         elif p == "/attach":

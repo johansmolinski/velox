@@ -1,0 +1,41 @@
+; dlmgr: the download manager (test/amiga/dlmgr.host drives it): a file
+; saved straight into the download folder, the Downloads tab opened
+; behind it, Dls shows it, its bar moves; Stop, Restart (all of it
+; again); the list kept in ENVARC:Velox/Downloads: in a second run it is
+; there, Remove takes it out.  The host's mouse click (Dls, in the
+; second run) comes as VELOX:r/dlmgr.go2 (files the host makes are seen
+; here late, and are not deleted here: FS-UAE).
+Echo >VELOX:r/dlmgr.txt "dlmgr"
+SetEnv Velox/DownloadDir VELOX:r
+Delete >NIL: ENVARC:Velox/Downloads VELOX:r/one.bin VELOX:r/dlmgr.go#? VELOX:r/dlmgr.end#?
+Echo >VELOX:r/dlmgr.start ""
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/dlmgr.log
+Lab l1
+IF NOT EXISTS VELOX:r/dlmgr.end1
+  Wait 1
+  Skip l1 BACK
+EndIF
+Echo >>VELOX:r/dlmgr.txt "after1 " NOLINE
+Type ENVARC:Velox/Downloads >>VELOX:r/dlmgr.txt
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/dlmgr2.log
+Lab l2
+IF EXISTS VELOX:r/dlmgr.end2
+  Skip d2
+EndIF
+IF NOT EXISTS VELOX:r/dlmgr.go2
+  Wait 1
+  Skip l2 BACK
+EndIF
+Execute VELOX:r/dlmgr.go2
+Lab w2
+IF NOT EXISTS VELOX:r/dlmgr.end2
+  Wait 1
+  Skip w2 BACK
+EndIF
+Lab d2
+Wait 2
+Echo >>VELOX:r/dlmgr.txt "after2 " NOLINE
+Type ENVARC:Velox/Downloads >>VELOX:r/dlmgr.txt
+Delete >NIL: ENVARC:Velox/Downloads
+UnSetEnv Velox/DownloadDir
+Echo >>VELOX:r/dlmgr.txt "done"

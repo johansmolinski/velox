@@ -18,7 +18,9 @@
 	xref	ProfRead,ProfLog
 	ENDC
 	xdef	NavRefresh,PageFixups,CopyAddress,ViewSource,FragCheck
-	xdef	NavTabFree,NavTarget,NavIsHome,UrlHash,DlEnd,DlSay
+	xdef	NavTabFree,NavTarget,NavIsHome,UrlHash,DlEnd,DlSay,Gen,GenEsc
+	xdef	AskPathIn
+	xref	DlRecNew,DlFreeName,DlPage,DlAction
 	xref	PicInfo,StrIFind
 	xref	FormCopy,VisitAdd,ToLower
 	xref	TabNew,TabShow,TabByName,FrTargetOf,KeepFreeAll,PageFree,DcImgFree
@@ -54,7 +56,13 @@ NavGo:
 	move.l	d3,g_NavPending(a4)
 	bset	#31,g_NavPending(a4)
 	bra	.x0
-.main:	lea	g_NavNext(a4),a0	; "about:save": save the download,
+.main:	lea	g_NavNext(a4),a0	; "about:dl?...": the Downloads tab's
+	lea	AboutDl(pc),a1		; links (stay on the page)
+	jsr	StrIPrefix
+	beq.s	.nodl
+	jsr	DlAction
+	bra	.x0
+.nodl:	lea	g_NavNext(a4),a0	; "about:save": save the download,
 	lea	AboutSave(pc),a1	; stay on the page
 	jsr	StrIPrefix
 	beq.s	.go
@@ -189,11 +197,17 @@ FragCheck:
 ; not while the user scrolls.  NavLoad finishes it.
 ;--------------------------------------------------------------------
 
-; PageHook - g_ProgressHook of a page load
+; PageHook - g_ProgressHook of a page load (or of a download its tab
+; reads: no slot was free; its record too)
 ; In:  d0 = bytes received, d1 = length or -1
 ; Out: d0 = 1 to stop reading (the load stops)
 PageHook:
-	jsr	GuiProgress		; "Received 12 of 40 KB"
+	move.l	g_DlRec(a4),a0		; (d0/d1 stay for GuiProgress)
+	cmpa.w	#0,a0
+	beq.s	.nrec
+	move.l	d0,dr_Bytes(a0)
+	move.l	d1,dr_Length(a0)
+.nrec:	jsr	GuiProgress		; "Received 12 of 40 KB"
 	move.l	g_IncState(a4),d0
 	bmi.s	.x
 	bne.s	.feed
@@ -916,6 +930,8 @@ NavLoad:
 
 AboutPrefix:	dc.b	"about:",0
 AboutSave:	dc.b	"about:save",0
+AboutDl:	dc.b	"about:dl?",0
+AboutDownloads:	dc.b	"about:downloads",0
 FilePrefix:	dc.b	"file:",0
 LogGo:		dc.b	"go",0
 LogStop:	dc.b	"stopped",0
@@ -1290,7 +1306,13 @@ PgBin3:	dc.b	" bytes</p><p>Velox cannot display this file, but it can "
 ; AboutPage - internal pages (about:velox is the start page)
 AboutPage:
 	bsr	GenStart
-	lea	g_NavUrl(a4),a0
+	lea	g_NavUrl(a4),a0		; the Downloads tab's (dlist.s)
+	lea	AboutDownloads(pc),a1
+	jsr	StrIPrefix
+	beq.s	.nd
+	jsr	DlPage
+	bra.s	.end
+.nd:	lea	g_NavUrl(a4),a0
 	lea	AboutBlank(pc),a1
 	jsr	StrIPrefix
 	bne.s	.end
@@ -1857,21 +1879,38 @@ GuiStatusJ:
 
 ;--------------------------------------------------------------------
 ; AskPath - the ASL save requester (g_DownloadName in DOWNLOADDIR first)
-; Out: d0 = 1: the file chosen in g_DlPath; 0 cancelled; -1 no
-;      asl.library (said in the status line) (CCR set)
+; AskPathIn - the same, drawer a0 and file a1 first (a1 = 0: a drawer
+; is asked for), title a2
+; Out: d0 = 1: the file (or drawer) chosen in g_DlPath; 0 cancelled;
+;      -1 no asl.library (said in the status line) (CCR set)
 ;--------------------------------------------------------------------
 AskPath:
+	lea	g_DownloadDir(a4),a0
+	lea	g_DownloadName(a4),a1
+	move.l	a2,-(sp)
+	lea	AslTitle,a2
+	bsr.s	AskPathIn
+	movem.l	(sp)+,a2
+	tst.l	d0
+	rts
+AskPathIn:
 	movem.l	d2-d3/a2,-(sp)
+	move.l	a0,AslTagDir+4
+	move.l	a2,AslTagTitle+4
+	move.l	#ASLFR_DoSaveMode,AslTagSave
+	move.l	#TAG_IGNORE,AslTagDrw
+	move.l	a1,d0
+	bne.s	.file
+	move.l	#TAG_IGNORE,AslTagSave	; a drawer
+	move.l	#ASLFR_DrawersOnly,AslTagDrw
+	lea	AslNoFile,a1
+.file:	move.l	a1,AslTagFile+4
 	lea	AslName(pc),a1
 	moveq	#38,d0
 	EXEC	OpenLibrary
 	move.l	d0,g_AslBase(a4)
 	beq	.fail
 	move.l	g_Window(a4),AslTagWin+4
-	lea	g_DownloadName(a4),a0
-	move.l	a0,AslTagFile+4
-	lea	g_DownloadDir(a4),a0
-	move.l	a0,AslTagDir+4
 	moveq	#ASL_FileRequest,d0
 	suba.l	a0,a0
 	move.l	g_AslBase(a4),a6
@@ -1940,19 +1979,32 @@ NavHead:
 	bra.s	.ask
 .un:	bsr	DownloadName
 .ask:	jsr	GuiUnblank		; (the page left, meanwhile)
-	lea	LogAsk(pc),a0		; (for tests: the requester is open)
+	tst.l	g_SaveNext(a4)		; asked where: "Save as", Velox/DlAsk;
+	bne.s	.req			; else into the download folder
+	tst.l	g_DlAsk(a4)
+	bne.s	.req
+	jsr	DlFreeName
+	bra.s	.open
+.req:	lea	LogAsk(pc),a0		; (for tests: the requester is open)
 	lea	g_DownloadName(a4),a1
 	bsr	LogStr
 	bsr	AskPath
 	bmi.s	.no
 	beq.s	.cancel
-	lea	g_DlPath(a4),a0
+.open:	lea	g_DlPath(a4),a0
 	move.l	a0,d1
 	move.l	#MODE_NEWFILE,d2
 	DOS	Open
 	tst.l	d0
 	beq.s	.werr
 	move.l	d0,d2
+	lea	g_Resp+r_Url(a4),a0	; its record (the Downloads tab)
+	lea	g_DlPath(a4),a1
+	jsr	DlRecNew
+	move.l	d0,g_DlRec(a4)
+	beq.s	.norec
+	bsr	DlRecValid
+.norec:
 	moveq	#-1,d0			; (not parsed as it comes)
 	move.l	d0,g_IncState(a4)
 	lea	LogDl(pc),a0		; "Saving <path>"
@@ -1980,28 +2032,43 @@ NavHead:
 	rts
 
 ; DlEnd - (NavLoad, dl.s DlRun) a download ended (d0 = the status: 200
-; all of it): its file closed, or deleted if it is not whole
+; all of it): its file closed; its record done, or stopped (the file
+; as far as it came: Restart); without a record, a file not whole is
+; deleted
 DlEnd:
 	movem.l	d2,-(sp)
 	move.l	d0,d2
 	move.l	g_DlFH(a4),d1
 	clr.l	g_DlFH(a4)
 	tst.l	d1
-	bmi.s	.x			; (not wanted: said already)
+	bmi	.x			; (not wanted: said already)
 	DOS	Close
 	tst.l	g_TkAbort(a4)
 	bne.s	.bad
-	cmp.l	#200,d2
-	bne.s	.bad
+	cmp.l	#200,d2		; (206: the rest of a file resumed)
+	beq.s	.done
+	cmp.l	#206,d2
+	beq.s	.done
+	cmp.l	#416,d2			; resumed, but there is no more: it
+	bne.s	.bad			; was whole
+	tst.l	g_DlOffset(a4)
+	beq.s	.bad
+.done:	moveq	#DRS_DONE,d0		; its record: done
+	bsr	DlRecEnd
 	tst.l	g_Quit(a4)
-	bne.s	.x
+	bne	.x
 	move.l	g_DlBytes(a4),d0
 	bsr	SavedMsg
-	bra.s	.x
-.bad:	lea	g_DlPath(a4),a0		; not whole: gone
+	bra	.x
+.bad:	tst.l	g_DlRec(a4)		; a record: stopped, the file kept
+	beq.s	.del
+	moveq	#DRS_STOP,d0
+	bsr	DlRecEnd
+	bra.s	.said
+.del:	lea	g_DlPath(a4),a0		; not whole: gone
 	move.l	a0,d1
 	DOS	DeleteFile
-	lea	LogDlStop(pc),a0
+.said:	lea	LogDlStop(pc),a0
 	lea	g_DlPath(a4),a1
 	move.l	g_DlBytes(a4),d0
 	jsr	LogEvent
@@ -2031,6 +2098,64 @@ DlEnd:
 	jsr	GuiUnblank
 .q:	movem.l	(sp)+,d2
 	rts
+
+; DlRecEnd - (DlEnd) the download's record (if any) ends as state d0:
+; the bytes in the file (those it had, resumed, and those written),
+; the error it stopped with (not a Stop)
+DlRecEnd:
+	move.l	g_DlRec(a4),d1
+	beq.s	.x
+	clr.l	g_DlRec(a4)
+	move.l	d1,a0
+	move.l	d0,dr_State(a0)
+	move.l	g_DlBytes(a4),d1
+	add.l	g_DlOffset(a4),d1
+	move.l	d1,dr_Bytes(a0)
+	clr.l	dr_Error(a0)
+	cmp.l	#DRS_DONE,d0
+	bne.s	.st
+	move.l	d1,dr_Length(a0)
+	bra.s	.d
+.st:	tst.l	g_TkAbort(a4)		; stopped by the user, or by quitting
+	bne.s	.d
+	move.l	g_Error(a4),d0
+	cmp.l	#ERR_ABORT,d0
+	beq.s	.d
+	tst.l	d0			; (not 200: the server's answer)
+	bne.s	.e
+	moveq	#ERR_PROTOCOL,d0
+.e:	move.l	d0,dr_Error(a0)
+.d:	moveq	#1,d0
+	move.l	d0,g_DlDirty(a4)
+.x:	rts
+
+; DlRecValid - (NavHead) the new record d0 gets what resuming needs:
+; the server's validators (If-Range), whether it takes ranges (FTP:
+; always, REST)
+DlRecValid:
+	move.l	a2,-(sp)
+	move.l	d0,a2
+	lea	g_Resp+r_ETag(a4),a0
+	lea	dr_ETag(a2),a1
+	move.l	#ETAG_MAX-1,d0
+	jsr	StrCopyN
+	lea	g_Resp+r_LastMod(a4),a0
+	lea	dr_LastMod(a2),a1
+	moveq	#LASTMOD_MAX-1,d0
+	jsr	StrCopyN
+	tst.l	g_Resp+r_Ranges(a4)
+	bne.s	.r
+	lea	dr_Url(a2),a0
+	lea	FtpScheme(pc),a1
+	jsr	StrIPrefix
+	beq.s	.x
+.r:	moveq	#DRF_RANGES,d0
+	or.l	d0,dr_Flags(a2)
+.x:	move.l	(sp)+,a2
+	rts
+
+FtpScheme:	dc.b	"ftp:",0
+	even
 
 ;--------------------------------------------------------------------
 ; TypeShown - is Content-Type a0 one Velox shows: none (HTML), text/,
@@ -2162,14 +2287,16 @@ MsgNoAsl:	dc.b	"asl.library is missing",0
 
 	section	data,data
 AslTags:
-	dc.l	ASLFR_TitleText,AslTitle
+AslTagTitle:	dc.l	ASLFR_TitleText,AslTitle
 AslTagWin:	dc.l	ASLFR_Window,0
 AslTagFile:	dc.l	ASLFR_InitialFile,0
 AslTagDir:	dc.l	ASLFR_InitialDrawer,0
-	dc.l	ASLFR_DoSaveMode,1
+AslTagSave:	dc.l	ASLFR_DoSaveMode,1
+AslTagDrw:	dc.l	TAG_IGNORE,1		; (ASLFR_DrawersOnly: a drawer)
 	dc.l	ASLFR_SleepWindow,1
 	dc.l	TAG_DONE
 AslTitle:	dc.b	"Save file as",0
+AslNoFile:	dc.b	0
 	even
 	section	code,code
 

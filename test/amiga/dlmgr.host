@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Host side of dlmgr.script (see there)."""
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from xdrive import Amiga, wait_log  # noqa: E402
+
+r = sys.argv[1]
+log = os.path.join(r, "dlmgr.log")
+log2 = os.path.join(r, "dlmgr2.log")
+out = open(os.path.join(r, "dlmgr.driver"), "w")
+URL = "http://127.0.0.1:8080/dl/one.bin?kb=1024&rate=40"
+DLS = "614 31"                  # the Dls button (Workbench, the window as tests have it)
+
+
+def step(msg):
+    out.write(msg + "\n")
+    out.flush()
+
+
+def click(xy):
+    """The Amiga script's mouse click (dlmgr.go2: once)."""
+    with open(os.path.join(r, "dlmgr.go2"), "w") as f:
+        f.write("VELOX:mouse %s DOWN\nVELOX:mouse %s UP\n" % (xy, xy))
+
+
+def lines(path):
+    return open(path, "rb").read().decode("latin-1").splitlines()
+
+
+def act(a, path, verb):
+    """Tab until the link about:dl?VERB... has the focus (the log says),
+    then Return"""
+    for _ in range(12):
+        n = len([x for x in lines(path) if x.startswith("focus ")])
+        a.key("Tab")
+        end = time.time() + 5   # (this Tab's focus, not one before)
+        while time.time() < end:
+            f = [x for x in lines(path) if x.startswith("focus ")]
+            if len(f) > n:
+                break
+            time.sleep(0.2)
+        if len(f) > n and f[-1].startswith("focus about:dl?" + verb):
+            a.key("Return")
+            return
+    raise AssertionError("no link about:dl?" + verb)
+
+
+def rows(path):
+    w, h = (int(v) for v in subprocess.run(
+        ["identify", "-format", "%w %h", path], capture_output=True,
+        text=True, check=True).stdout.split())
+    data = subprocess.run(["convert", path, "rgb:-"], capture_output=True,
+                          check=True).stdout
+    return [data[y * w * 3:(y + 1) * w * 3] for y in range(h)]
+
+
+try:
+    a = Amiga()
+    wait_log(log, "title Second page", timeout=60)
+    a.key("ctrl+l")
+    a.key("amiga+x")
+    a.type(URL)
+    a.key("Return")
+    wait_log(log, "dlbg VELOX:r/one.bin", timeout=60)
+    if [x for x in lines(log) if x.startswith("saveas")]:
+        raise AssertionError("asked where to save it")
+    wait_log(log, "page about:downloads", timeout=60)
+    step("saved into the folder, not asked; the Downloads tab opened behind")
+    a.key("amiga+.")            # the next tab: Downloads (the Dls button: below)
+    wait_log(log, "tab 1", timeout=30)
+    time.sleep(2)
+    p1, p2 = os.path.join(r, "dlmgr1.png"), os.path.join(r, "dlmgr2.png")
+    a.shot(p1)
+    time.sleep(1.5)
+    a.shot(p2)
+    diff = [y for y, (x, z) in enumerate(zip(rows(p1), rows(p2)))
+            if x != z and y < 530]          # (not the status line)
+    if not diff:
+        raise AssertionError("its bar does not move")
+    if diff[-1] - diff[0] > 40:
+        raise AssertionError("more than its bar changed: rows %d..%d" % (diff[0], diff[-1]))
+    step("the Downloads tab: its bar moves (rows %d..%d)" % (diff[0], diff[-1]))
+    act(a, log, "stop=")
+    wait_log(log, "dlstopped VELOX:r/one.bin", timeout=30)
+    wait_log(log, "dlitem VELOX:r/one.bin 2", timeout=30)
+    if [x for x in lines(log) if x.startswith("saved VELOX:r/one.bin")]:
+        raise AssertionError("it ended before Stop")
+    step("Stop: stopped, the page says so")
+    time.sleep(2)
+    act(a, log, "restart=")
+    wait_log(log, "dlrestart VELOX:r/one.bin", timeout=30)
+    wait_log(log, "saved VELOX:r/one.bin 1048576", timeout=120)
+    wait_log(log, "dlitem VELOX:r/one.bin 3", timeout=30)
+    step("Restart: all of it again, done")
+    a.key("ctrl+q")
+    time.sleep(4)
+    open(os.path.join(r, "dlmgr.end1"), "w").close()
+    # a second run: the list is there; Remove
+    wait_log(log2, "title Second page", timeout=60)
+    click(DLS)
+    wait_log(log2, "dlitem VELOX:r/one.bin 3", timeout=60)
+    step("the second run: Dls opens the tab, the list kept")
+    time.sleep(1)
+    act(a, log2, "remove=")
+    wait_log(log2, "dlpage 0", timeout=30)
+    step("Remove: the list empty")
+    a.key("ctrl+q")
+    time.sleep(3)
+    step("ok")
+except Exception as e:
+    step("FAIL " + repr(e))
+    try:
+        for _ in range(2):          # (a download going on: Quit)
+            Amiga().key("ctrl+q")
+            time.sleep(2)
+            Amiga().key("lamiga+v")
+            time.sleep(2)
+    except Exception:
+        pass
+open(os.path.join(r, "dlmgr.end1"), "w").close()
+open(os.path.join(r, "dlmgr.end2"), "w").close()

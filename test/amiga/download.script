@@ -1,9 +1,12 @@
 ; download: save a file that is not a web page (test/amiga/download.host)
 Echo >VELOX:r/download.txt "download"
 SetEnv Velox/DownloadDir VELOX:r
+SetEnv Velox/DlAsk 1			; (asked where: the ASL requester)
+Delete >NIL: ENVARC:Velox/Downloads
 Delete >NIL: VELOX:r/big VELOX:r/2
 Echo >VELOX:r/download.start ""
 VELOX:velox http://127.0.0.1:8080/big LOG=VELOX:r/download.log
 Echo >>VELOX:r/download.txt "exit rc=$RC"
 UnSetEnv Velox/DownloadDir
+UnSetEnv Velox/DlAsk
 Echo >>VELOX:r/download.txt "done"

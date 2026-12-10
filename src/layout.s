@@ -1585,7 +1585,7 @@ EmitMarker:
 	rts
 
 ;--------------------------------------------------------------------
-; LayoutReplaced - images and form controls
+; LayoutReplaced - images, form controls, <progress>
 ; In: a0 = element, a1 = style
 ;--------------------------------------------------------------------
 LayoutReplaced:
@@ -1596,6 +1596,8 @@ LayoutReplaced:
 	move.b	st_Soft(a3),d6
 	lsl.w	#8,d6
 	move.b	st_Font(a3),d6
+	cmp.w	#TAG_PROGRESS,n_Tag(a5)
+	beq	.prog
 	cmp.w	#TAG_IMG,n_Tag(a5)
 	beq.s	.img
 	cmp.w	#TAG_SVG,n_Tag(a5)	; (an <svg> in the page: an image too)
@@ -1692,6 +1694,44 @@ LayoutReplaced:
 	bsr	LayoutChildren
 .x:	movem.l	(sp)+,d2-d6/a2-a3/a5
 	rts
+.prog:	; <progress>: 160 wide (or the CSS width: pixels, percent of the
+	moveq	#0,d0			; line), a line and a frame high (or
+	move.w	st_Width(a3),d0		; the CSS height); its content is not
+	ext.l	d0			; shown (gui.s PaintProgress)
+	beq.s	.pw
+	bpl.s	.pwx
+	neg.l	d0
+	move.l	g_LayRight(a4),d1
+	sub.l	g_LayLeft(a4),d1
+	mulu.l	d1,d0
+	divu.l	#100,d0
+	bra.s	.pwx
+.pw:	move.l	#160,d0
+.pwx:	cmp.l	#16,d0
+	bge.s	.pwok
+	moveq	#16,d0
+.pwok:	move.l	d0,d2			; d2 = width
+	moveq	#0,d0
+	move.b	d6,d0
+	add.w	d0,d0
+	moveq	#0,d1
+	move.w	g_FontH(a4,d0.w),d1
+	moveq	#0,d4
+	move.w	g_FontBase(a4,d0.w),d4
+	addq.l	#2,d4			; d4 = the baseline: the label's
+	addq.l	#4,d1
+	move.l	d1,d3			; d3 = height
+	move.w	st_Height(a3),d0
+	ext.l	d0
+	ble.s	.ph
+	sub.l	d1,d0			; (taller or lower: the label in the
+	asr.l	#1,d0			;  middle)
+	add.l	d0,d4
+	moveq	#0,d3
+	move.w	st_Height(a3),d3
+.ph:	moveq	#RT_PROGRESS,d5
+	bsr	PlaceBox
+	bra.s	.x
 
 ; PlaceFloat - an image floated to the left or right: it goes at the
 ; edge at the next line, and the lines beside it are made narrower

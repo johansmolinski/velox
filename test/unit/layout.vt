@@ -46,3 +46,7 @@ layout test/unit/layout/dlbox.html 640
 # loading=lazy: an image of unknown size gets an empty box where it is
 # (img.s loads it when the view comes near), then its alt text
 layout test/unit/layout/lazy.html 400
+# <progress>: a box of its own (prog), 160 wide by default, a line and a
+# frame high; the CSS width (also a percent of the line), the CSS height;
+# its content (fallback text) is not shown
+layout test/unit/layout/progress.html 300

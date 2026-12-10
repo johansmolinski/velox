@@ -215,7 +215,7 @@ UaStyle:
 	dc.w	$0000	; picture
 	dc.w	$8811	; plaintext
 	dc.w	$8811	; pre
-	dc.w	$0000	; progress
+	dc.w	$0007	; progress
 	dc.w	$0000	; q
 	dc.w	$0000	; s
 	dc.w	$0010	; samp

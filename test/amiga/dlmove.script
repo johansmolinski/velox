@@ -1,0 +1,40 @@
+; dlmove: Move... and Change... in the Downloads tab (test/amiga/
+; dlmove.host): a download moved to RAM: (another volume: copied, the
+; original deleted), then renamed there (the same volume); the download
+; folder changed to RAM: (Velox/DownloadDir, ENVARC too)
+Echo >VELOX:r/dlmove.txt "dlmove"
+SetEnv Velox/DownloadDir VELOX:r
+Delete >NIL: ENVARC:Velox/Downloads ENVARC:Velox/DownloadDir VELOX:r/five.bin VELOX:r/renamed.bin VELOX:r/dlmove.go1 VELOX:r/dlmove.end RAM:moved.bin RAM:renamed.bin
+Echo >VELOX:r/dlmove.start ""
+Run >NIL: VELOX:velox http://127.0.0.1:8080/second.html LOG=VELOX:r/dlmove.log
+; the host's mouse click (the folder requester's OK: Return in its
+; Drawer field only goes there)
+Lab w1
+IF EXISTS VELOX:r/dlmove.end
+  Skip done
+EndIF
+IF NOT EXISTS VELOX:r/dlmove.go1
+  Wait 1
+  Skip w1 BACK
+EndIF
+Execute VELOX:r/dlmove.go1
+Lab w2
+IF NOT EXISTS VELOX:r/dlmove.end
+  Wait 1
+  Skip w2 BACK
+EndIF
+Lab done
+Wait 3
+List RAM: PAT=#?.bin LFORMAT "ram %N %L" >>VELOX:r/dlmove.txt
+IF EXISTS VELOX:r/five.bin
+  Echo >>VELOX:r/dlmove.txt "five.bin still there"
+EndIF
+Copy RAM:renamed.bin VELOX:r/renamed.bin QUIET
+Echo >>VELOX:r/dlmove.txt "env " NOLINE
+GetEnv Velox/DownloadDir >>VELOX:r/dlmove.txt
+Echo >>VELOX:r/dlmove.txt "envarc " NOLINE
+Type ENVARC:Velox/DownloadDir >>VELOX:r/dlmove.txt
+Echo >>VELOX:r/dlmove.txt ""
+Delete >NIL: ENVARC:Velox/Downloads ENVARC:Velox/DownloadDir RAM:moved.bin RAM:renamed.bin
+UnSetEnv Velox/DownloadDir
+Echo >>VELOX:r/dlmove.txt "done"
